@@ -10,6 +10,13 @@
 
 ---
 
+### 2026-11-30 (EMA6 Bybit Live: Nadaraya–Watson Envelope, 1h)
+
+- Вход **полностью на NW Envelope (endpoint)**: cross **upper** → short, **lower** → long на закрытом **1h** баре; универс — **топ-200** по объёму 24h (REST).
+- EMA60 stretch / сетка / 1m FSM для входа **отключены** при `EM6_BYBIT_ENTRY_MODE=nw_envelope` (выход trailing ROE без изменений).
+- Журнал: колонка `entry_json`, таблица **`em6_bybit_trade_stats`**, API **`GET /api/em6-bybit/stats`**, экспорт `scripts/export_em6_bybit_stats.py`.
+- UI вкладки em6: претенденты и график **1h** с линиями NW upper/lower/out.
+
 ### 2026-10-26 (детект пампа: 1ч / 4ч / сутки)
 
 - Короткий: +20% за 1ч и объём ≥×3. Средний: +40% за 4ч и ≥×5. Длинный: +60% за сутки и ≥×8. Пик — хай окна, не 15m. На графике уровни H4/D1 за 30 дней. Paper `find_pump` не трогали.

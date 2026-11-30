@@ -113,26 +113,28 @@
 
   <section id="view-em6-bybit" class="paper-view">
     <p class="quiet paper-intro">
-      <strong>Bybit Demo</strong>: топ‑7 отрывов EMA60 (5m) ≥4%, сетка 0,25% к EMA и +3% от пика.
-      Вход после разворота к EMA и close 1m. Маржа <strong>$50 × 10</strong>. Претенденты — по колонкам отрыва.
+      <strong>Bybit Demo</strong>: вход <strong>Nadaraya–Watson Envelope</strong> на <strong>1h</strong>
+      (cross upper/lower), скан <strong>топ‑200</strong> по объёму. Маржа <strong>$50 × 10</strong>.
+      Статистика сделок — <code>/api/em6-bybit/stats</code>.
     </p>
     <div id="em6b-summary" class="paper-cards"></div>
     <section class="paper-panel">
-      <h3>Претенденты (по колонкам отрыва)</h3>
-      <p class="quiet">Клик по строке или монете в колонке — тот же график 5m ниже.</p>
+      <h3 id="em6b-cand-title">Претенденты (NW)</h3>
+      <p class="quiet">Клик по строке или монете — график <strong>1h</strong> с линиями NW.</p>
       <div id="em6b-candidates-grid" class="em6b-cand-grid"></div>
       <div class="table-wrap paper-scroll"><table id="em6b-candidates" class="paper-table"></table></div>
     </section>
     <section class="paper-panel">
       <h3>Открытые позиции (Bybit Demo)</h3>
       <p id="em6b-source-note" class="quiet em6b-source-note">—</p>
-      <p class="quiet">Клик по открытой сделке или претенденту — график (по умолчанию 1m), линия EMA60 с 5m и сетка отрыва.</p>
+      <p class="quiet">Клик по сделке или претенденту — график 1h (NW) или 1m/5m (legacy).</p>
       <div class="table-wrap paper-scroll"><table id="em6b-open" class="paper-table em6b-open-selectable"></table></div>
       <div id="em6b-chart-wrap" class="em6b-chart-wrap" hidden>
         <div class="em6b-chart-head">
           <h4 id="em6b-chart-title"></h4>
           <div class="em6b-chart-tf" role="group" aria-label="Таймфрейм">
-            <button type="button" class="em6b-iv-btn active" data-iv="1">1m</button>
+            <button type="button" class="em6b-iv-btn active" data-iv="60">1h</button>
+            <button type="button" class="em6b-iv-btn" data-iv="1">1m</button>
             <button type="button" class="em6b-iv-btn" data-iv="5">5m</button>
           </div>
         </div>

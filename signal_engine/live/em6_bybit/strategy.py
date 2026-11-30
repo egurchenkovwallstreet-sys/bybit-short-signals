@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -63,6 +64,7 @@ class LiveOpen:
     peak_stretch: float = 0.0
     grid_levels: list[dict[str, float]] = field(default_factory=list)
     trail_ladder_step: int = 0
+    entry_json: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -168,6 +170,18 @@ class Em6BybitStrategy:
                 row = db_open.get(sym) or {"id": live.id, "symbol": sym}
                 self._finalize_closed(sym, row, reason="exchange_flat")
 
+    @staticmethod
+    def _parse_entry_json(row: dict[str, Any]) -> dict[str, Any]:
+        raw = row.get("entry_json")
+        if not raw:
+            return {}
+        if isinstance(raw, dict):
+            return raw
+        try:
+            return json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            return {}
+
     def _load_live(self, row: dict[str, Any]) -> None:
         sym = str(row["symbol"])
         self.open_trades[sym] = LiveOpen(
@@ -191,6 +205,7 @@ class Em6BybitStrategy:
                 float(row.get("locked_stop_roe") or 0),
                 float(row.get("max_roe") or 0),
             ),
+            entry_json=self._parse_entry_json(row),
         )
 
     def _entry_fee(self, entry: float, qty: float) -> float:
@@ -330,6 +345,11 @@ class Em6BybitStrategy:
                 "source": "bybit",
                 "ema60": live.ema60 if live else 0.0,
                 "grid_levels": grid,
+                "entry_json": live.entry_json if live else {},
+                "nw_out": (live.entry_json or {}).get("nw_out") if live else None,
+                "nw_upper": (live.entry_json or {}).get("nw_upper") if live else None,
+                "nw_lower": (live.entry_json or {}).get("nw_lower") if live else None,
+                "nw_cross": (live.entry_json or {}).get("cross") if live else None,
                 **trail_fields,
             }
             if live is not None and live.last_trail_roe_pct > 0:
@@ -921,6 +941,7 @@ class Em6BybitStrategy:
             ema60=ema,
             peak_stretch=max(peak_st, stretch),
             grid_levels=grid_levels,
+            entry_json=dict(entry_json or {}),
         )
         self.open_trades[symbol] = live
         self.store.update_open(

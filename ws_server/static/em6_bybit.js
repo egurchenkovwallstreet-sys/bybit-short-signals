@@ -25,6 +25,24 @@
   let chartSeries = null;
   let ema60Series = null;
   let lineSeries = [];
+  let chartInterval = "60";
+
+  function isNwMode(data) {
+    const s = data?.summary || {};
+    const mode = String(s.entry_mode || "").toLowerCase();
+    if (mode.startsWith("nw")) return true;
+    return String(s.label || "").toLowerCase().includes("nw envelope");
+  }
+
+  function nwFields(ctx) {
+    if (!ctx) return {};
+    return {
+      out: Number(ctx.nw_out || ctx.entry_json?.nw_out || 0),
+      upper: Number(ctx.nw_upper || ctx.entry_json?.nw_upper || 0),
+      lower: Number(ctx.nw_lower || ctx.entry_json?.nw_lower || 0),
+      cross: ctx.nw_cross || ctx.cross || ctx.entry_json?.cross || "",
+    };
+  }
 
   function renderSummary(data) {
     const s = data.summary || {};
@@ -49,6 +67,11 @@
       <div class="paper-card"><span class="label">PnL закрытых</span><div class="value ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
       <div class="paper-card"><span class="label">Претенденты</span><div class="value">${s.watch_count ?? 0}</div></div>
       <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
+      ${
+        isNwMode({ summary: s })
+          ? `<div class="paper-card"><span class="label">NW · 1h</span><div class="value">top ${s.nw_universe_top ?? 200}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · mult=${num(s.nw_mult ?? 3)}</span></div>`
+          : ""
+      }
     `;
   }
 
@@ -108,7 +131,19 @@
     </tr>`;
   }
 
-  function rowCand(c) {
+  function rowCand(c, nw) {
+    if (nw) {
+      return `<tr class="em6b-cand-row" data-symbol="${c.symbol}">
+      <td><strong>${c.symbol}</strong></td>
+      <td>${sideLabel(c.side)}</td>
+      <td>${c.cross || "—"}</td>
+      <td>${num(c.close)}</td>
+      <td>${num(c.nw_out)}</td>
+      <td>${num(c.nw_upper)}</td>
+      <td>${num(c.nw_lower)}</td>
+      <td>${ts(c.signal_bar_ts)}</td>
+    </tr>`;
+    }
     return `<tr class="em6b-cand-row" data-symbol="${c.symbol}">
       <td><strong>${c.symbol}</strong></td>
       <td>${sideLabel(c.side)}</td>
@@ -123,6 +158,9 @@
   function renderCandidates(data) {
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
+    const title = document.getElementById("em6b-cand-title");
+    const nw = isNwMode(data);
+    if (title) title.textContent = nw ? "Претенденты (NW · 1h)" : "Претенденты (по колонкам отрыва)";
     const cols = data.candidate_columns || [];
     if (grid) {
       grid.innerHTML = cols
@@ -130,25 +168,35 @@
           (col) => `<div class="paper-panel em6b-col">
           <h4>${col.label}</h4>
           <ul>${(col.candidates || [])
-            .map(
-              (c) =>
-                `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${c.side} · ${Number(c.stretch_pct).toFixed(2)}% · ${c.phase}</li>`
-            )
+            .map((c) => {
+              const sub = nw
+                ? `${c.side} · ${c.cross || "—"} · close ${num(c.close)}`
+                : `${c.side} · ${Number(c.stretch_pct).toFixed(2)}% · ${c.phase}`;
+              return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
+            })
             .join("") || "<li class='quiet'>—</li>"}</ul>
         </div>`
         )
         .join("");
     }
     if (table) {
-      const rows = (data.candidates || []).map(rowCand).join("");
-      table.innerHTML = `<thead><tr>
+      const rows = (data.candidates || []).map((c) => rowCand(c, nw)).join("");
+      if (nw) {
+        table.innerHTML = `<thead><tr>
+        <th>Symbol</th><th>Сторона</th><th>Cross</th><th>Close</th><th>NW out</th>
+        <th>Upper</th><th>Lower</th><th>Бар сигнала</th></tr></thead><tbody>${
+          rows || "<tr><td colspan='8'>Нет сигналов NW на последнем закрытом 1h</td></tr>"
+        }</tbody>`;
+      } else {
+        table.innerHTML = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Отрыв</th><th>Колонка</th><th>Фаза</th>
-        <th>Пик</th><th>Arm band</th></tr></thead><tbody>${rows || "<tr><td colspan='7'>Нет претендентов (отрыв от EMA60 ≥6%)</td></tr>"}</tbody>`;
+        <th>Пик</th><th>Arm band</th></tr></thead><tbody>${
+          rows || "<tr><td colspan='7'>Нет претендентов (отрыв от EMA60 ≥6%)</td></tr>"
+        }</tbody>`;
+      }
     }
     bindChartClicks();
   }
-
-  let chartInterval = "1";
   let lastChartCtx = null;
   let selectedChartSymbol = null;
   let chartLoadSeq = 0;
@@ -486,7 +534,10 @@
     bindChartTf();
     wrap.hidden = false;
     const kind = base.kind === "candidate" ? "претендент" : "позиция";
-    const tfLabel = chartInterval === "1" ? "1m" : "5m";
+    const nw = isNwMode(lastData);
+    if (nw && chartInterval !== "60" && chartInterval !== "1" && chartInterval !== "5") chartInterval = "60";
+    const tfLabel =
+      chartInterval === "60" ? "1h" : chartInterval === "1" ? "1m" : chartInterval === "5" ? "5m" : chartInterval;
     const viewKey = `${base.symbol}:${chartInterval}`;
     const resetView = !!forceRefresh || viewKey !== chartViewKey;
     if (resetView) chartViewKey = viewKey;
@@ -512,7 +563,10 @@
       chartInterval === "5" ? bars : await fetchCandles(base.symbol, "5", refresh);
     if (loadSeq !== chartLoadSeq) return;
 
-    title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel} · EMA60 (5m) + сетка`;
+    const showNwBands = nw && chartInterval === "60";
+    title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
+      showNwBands ? " · NW bands" : " · EMA60 (5m) + сетка"
+    }`;
     if (!bars.length) {
       title.textContent += " — нет свечей (обновите позже)";
       if (resetView) chartSeries.setData([]);
@@ -525,6 +579,16 @@
       applyCandleBarUpdates(bars);
     }
 
+    const mark =
+      Number(base.mark_price || 0) > 0 ? Number(base.mark_price) : Number(bars[bars.length - 1].close);
+
+    if (showNwBands) {
+      if (ema60Series) ema60Series.setData([]);
+      const bands = nwFields(base);
+      if (bands.out > 0) addPriceLine(bands.out, "#f0b429", "NW out");
+      if (bands.upper > 0) addPriceLine(bands.upper, "#ff6b6b", "Upper");
+      if (bands.lower > 0) addPriceLine(bands.lower, "#51cf66", "Lower");
+    } else {
     const emaLine = ema60LineOnChart(bars, bars5, chartInterval);
     if (ema60Series && emaLine.length) {
       ema60Series.setData(emaLine);
@@ -533,9 +597,6 @@
       emaLine.length > 0
         ? Number(emaLine[emaLine.length - 1].value)
         : await resolveEma60(base.symbol, base, refresh);
-
-    const mark =
-      Number(base.mark_price || 0) > 0 ? Number(base.mark_price) : Number(bars[bars.length - 1].close);
 
     const side = base.side || "short";
     const bandRows = base.grid_levels?.length ? base.grid_levels : null;
@@ -553,6 +614,7 @@
       const p = priceAtStretch(ema, side, stretchPct);
       if (p > 0) addPriceLine(p, "rgba(160, 120, 255, 0.85)", `${stretchPct}%`);
     });
+  }
 
     const entry = Number(base.entry_price || 0);
     if (entry > 0) addPriceLine(entry, "#ffffff", "Entry");
@@ -648,6 +710,7 @@
   function onSnapshot(payload) {
     const data = payload && payload.data ? payload.data : payload;
     if (!data) return;
+    if (isNwMode(data) && !lastData) chartInterval = "60";
     lastData = data;
     renderSummary(data);
     renderCandidates(data);
