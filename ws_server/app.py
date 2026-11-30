@@ -80,6 +80,20 @@ async def em6_bybit_snapshot() -> dict[str, Any]:
     return await asyncio.to_thread(em6_bybit_db.snapshot_for_ui, cache)
 
 
+@app.get("/api/em6-bybit/stats")
+async def em6_bybit_stats(limit: int = 5000) -> dict[str, Any]:
+    from signal_engine.live.em6_bybit.store import Em6BybitStore
+
+    def _read() -> dict[str, Any]:
+        store = Em6BybitStore()
+        conn = store.open()
+        rows = store.list_stats(conn, limit=min(max(1, limit), 20_000))
+        conn.close()
+        return {"count": len(rows), "rows": rows}
+
+    return await asyncio.to_thread(_read)
+
+
 @app.get("/api/pump/signals")
 async def pump_signals_board() -> dict[str, Any]:
     columns = app.state.hub.cache.view_pump_signals_board()

@@ -95,6 +95,49 @@ def em6_bybit_enabled() -> bool:
     return EM6_BYBIT_ENABLED.strip().lower() in ("1", "true", "yes", "on")
 
 
+# EMA6 Bybit Live: вход по Nadaraya–Watson Envelope (endpoint) на 1h.
+EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_envelope")
+EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 200)
+EM6_BYBIT_NW_BANDWIDTH = _env_float("EM6_BYBIT_NW_BANDWIDTH", 8.0)
+EM6_BYBIT_NW_MULT = _env_float("EM6_BYBIT_NW_MULT", 3.0)
+EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)
+EM6_BYBIT_NW_MAE_LEN = _env_int("EM6_BYBIT_NW_MAE_LEN", 499)
+EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
+
+
+def em6_bybit_use_nw_entry() -> bool:
+    return EM6_BYBIT_ENTRY_MODE.strip().lower() in (
+        "nw",
+        "nw_envelope",
+        "nadaraya_watson",
+        "nwe",
+    )
+
+
+def em6_bybit_nw_universe_top() -> int:
+    return max(1, int(EM6_BYBIT_NW_UNIVERSE_TOP))
+
+
+def em6_bybit_nw_bandwidth() -> float:
+    return float(EM6_BYBIT_NW_BANDWIDTH)
+
+
+def em6_bybit_nw_mult() -> float:
+    return float(EM6_BYBIT_NW_MULT)
+
+
+def em6_bybit_nw_window() -> int:
+    return max(50, int(EM6_BYBIT_NW_WINDOW))
+
+
+def em6_bybit_nw_min_bars() -> int:
+    return em6_bybit_nw_window() + int(EM6_BYBIT_NW_MAE_LEN)
+
+
+def em6_bybit_nw_kline_limit() -> int:
+    return max(em6_bybit_nw_min_bars(), int(EM6_BYBIT_NW_KLINE_LIMIT))
+
+
 # EMA6 Bybit: адаптивный порог отрыва и pre-entry остывание (только live Demo).
 EM6_BYBIT_ADAPT_BUCKET_STEP_PCT = _env_float("EM6_BYBIT_ADAPT_BUCKET_STEP_PCT", 0.5)
 EM6_BYBIT_ADAPT_MIN_COINS = _env_int("EM6_BYBIT_ADAPT_MIN_COINS", 3)
@@ -113,7 +156,7 @@ EM6_BYBIT_STRETCH_FLOOR_PCT = _env_float("EM6_BYBIT_STRETCH_FLOOR_PCT", 6.0)
 EM6_BYBIT_MIN_ENTRY_STRETCH_PCT = _env_float("EM6_BYBIT_MIN_ENTRY_STRETCH_PCT", 5.0)
 EM6_BYBIT_BAND_STEP_PCT = _env_float("EM6_BYBIT_BAND_STEP_PCT", 0.5)
 EM6_BYBIT_AWAY_BANDS_PCT = _env_float("EM6_BYBIT_AWAY_BANDS_PCT", 3.0)
-EM6_BYBIT_UNIVERSE_SCAN_MS = _env_int("EM6_BYBIT_UNIVERSE_SCAN_MS", 150_000)
+EM6_BYBIT_UNIVERSE_SCAN_MS = _env_int("EM6_BYBIT_UNIVERSE_SCAN_MS", 300_000)
 # Претенденты и FSM: отдельный цикл signal_engine ~1 Гц (не ждать MARKET_SCAN 3 с).
 EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
 # Кэш closed PnL с Demo API для вкладки (не дёргать get_closed_pnl каждый тик).

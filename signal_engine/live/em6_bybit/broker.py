@@ -343,7 +343,7 @@ class Em6BybitBroker:
                 category="linear",
                 symbol=symbol,
                 interval=interval,
-                limit=min(limit, 200),
+                limit=min(limit, 1000),
             )
             rows = (resp.get("result") or {}).get("list") or []
             return kline_message(symbol, interval, rows)

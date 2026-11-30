@@ -32,10 +32,31 @@ CREATE TABLE IF NOT EXISTS em6_bybit_trades (
     roe_pct REAL,
     entry_order_id TEXT,
     last_exchange_stop REAL,
-    exit_json TEXT
+    exit_json TEXT,
+    entry_json TEXT
 );
 CREATE INDEX IF NOT EXISTS em6_bybit_trades_status ON em6_bybit_trades(status);
 CREATE INDEX IF NOT EXISTS em6_bybit_trades_symbol ON em6_bybit_trades(symbol);
+
+CREATE TABLE IF NOT EXISTS em6_bybit_trade_stats (
+    trade_id INTEGER PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    side TEXT NOT NULL,
+    opened_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    entry_mode TEXT,
+    signal_bar_ts INTEGER,
+    nw_cross TEXT,
+    entry_json TEXT,
+    exit_json TEXT,
+    pnl_usd REAL,
+    roe_pct REAL,
+    max_roe REAL,
+    min_roe REAL,
+    duration_ms INTEGER,
+    FOREIGN KEY (trade_id) REFERENCES em6_bybit_trades(id)
+);
+CREATE INDEX IF NOT EXISTS em6_bybit_trade_stats_closed ON em6_bybit_trade_stats(closed_at);
 """
 
 
@@ -66,6 +87,32 @@ class Em6BybitStore:
                 "ALTER TABLE em6_bybit_trades ADD COLUMN trail_ladder_step INTEGER NOT NULL DEFAULT 0"
             )
             conn.commit()
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(em6_bybit_trades)")}
+        if "entry_json" not in cols:
+            conn.execute("ALTER TABLE em6_bybit_trades ADD COLUMN entry_json TEXT")
+            conn.commit()
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS em6_bybit_trade_stats (
+                trade_id INTEGER PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                side TEXT NOT NULL,
+                opened_at INTEGER NOT NULL,
+                closed_at INTEGER,
+                entry_mode TEXT,
+                signal_bar_ts INTEGER,
+                nw_cross TEXT,
+                entry_json TEXT,
+                exit_json TEXT,
+                pnl_usd REAL,
+                roe_pct REAL,
+                max_roe REAL,
+                min_roe REAL,
+                duration_ms INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS em6_bybit_trade_stats_closed ON em6_bybit_trade_stats(closed_at);
+            """
+        )
         return conn
 
     def insert_open(self, conn: sqlite3.Connection, row: dict[str, Any]) -> int:
@@ -74,8 +121,8 @@ class Em6BybitStore:
             INSERT INTO em6_bybit_trades(
                 symbol, side, status, opened_at, entry_price, qty, margin, leverage,
                 stop_price, best_price, worst_price, max_roe, min_roe, entry_order_id,
-                last_exchange_stop
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                last_exchange_stop, entry_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             (
                 row["symbol"],
@@ -93,10 +140,13 @@ class Em6BybitStore:
                 row.get("min_roe", 0.0),
                 row.get("entry_order_id"),
                 row.get("last_exchange_stop"),
+                json.dumps(row.get("entry_json") or {}, ensure_ascii=False),
             ),
         )
         conn.commit()
-        return int(cur.lastrowid)
+        tid = int(cur.lastrowid)
+        self._upsert_stats_open(conn, tid, row)
+        return tid
 
     def update_open(self, conn: sqlite3.Connection, trade_id: int, fields: dict[str, Any]) -> None:
         allowed = {
@@ -150,6 +200,66 @@ class Em6BybitStore:
             ),
         )
         conn.commit()
+        self._finalize_stats(conn, trade_id, fields)
+
+    def _upsert_stats_open(self, conn: sqlite3.Connection, trade_id: int, row: dict[str, Any]) -> None:
+        ej = row.get("entry_json") or {}
+        if isinstance(ej, str):
+            ej = json.loads(ej) if ej else {}
+        mode = ej.get("entry_mode")
+        if not mode and config.em6_bybit_use_nw_entry():
+            mode = "nw_envelope"
+        conn.execute(
+            """
+            INSERT INTO em6_bybit_trade_stats(
+                trade_id, symbol, side, opened_at, entry_mode, signal_bar_ts,
+                nw_cross, entry_json
+            ) VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(trade_id) DO UPDATE SET
+                entry_json=excluded.entry_json,
+                entry_mode=excluded.entry_mode,
+                signal_bar_ts=excluded.signal_bar_ts,
+                nw_cross=excluded.nw_cross
+            """,
+            (
+                trade_id,
+                row["symbol"],
+                row["side"],
+                row["opened_at"],
+                mode,
+                ej.get("signal_bar_ts"),
+                ej.get("cross"),
+                json.dumps(ej, ensure_ascii=False),
+            ),
+        )
+        conn.commit()
+
+    def _finalize_stats(self, conn: sqlite3.Connection, trade_id: int, fields: dict[str, Any]) -> None:
+        closed_at = fields.get("closed_at")
+        duration = None
+        row = conn.execute(
+            "SELECT opened_at FROM em6_bybit_trade_stats WHERE trade_id=?", (trade_id,)
+        ).fetchone()
+        if row and closed_at:
+            duration = int(closed_at) - int(row["opened_at"])
+        conn.execute(
+            """
+            UPDATE em6_bybit_trade_stats SET
+                closed_at=?, exit_json=?, pnl_usd=?, roe_pct=?, max_roe=?, min_roe=?, duration_ms=?
+            WHERE trade_id=?
+            """,
+            (
+                closed_at,
+                json.dumps(fields.get("exit_json") or {}, ensure_ascii=False),
+                fields.get("pnl_usd"),
+                fields.get("roe_pct"),
+                fields.get("max_roe"),
+                fields.get("min_roe"),
+                duration,
+                trade_id,
+            ),
+        )
+        conn.commit()
 
     def list_trades(
         self, conn: sqlite3.Connection, status: str | None, limit: int = 500
@@ -178,5 +288,17 @@ class Em6BybitStore:
     def all_open(self, conn: sqlite3.Connection) -> list[dict[str, Any]]:
         rows = conn.execute(
             "SELECT * FROM em6_bybit_trades WHERE status='open' ORDER BY opened_at"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_stats(
+        self, conn: sqlite3.Connection, *, limit: int = 5000
+    ) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT * FROM em6_bybit_trade_stats
+            ORDER BY COALESCE(closed_at, opened_at) DESC LIMIT ?
+            """,
+            (limit,),
         ).fetchall()
         return [dict(r) for r in rows]
