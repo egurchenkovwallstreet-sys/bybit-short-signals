@@ -97,7 +97,7 @@ def em6_bybit_enabled() -> bool:
 
 # EMA6 Bybit Live: вход по Nadaraya–Watson Envelope (endpoint) на 1h.
 EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_envelope")
-EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 200)
+EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 400)
 EM6_BYBIT_NW_BANDWIDTH = _env_float("EM6_BYBIT_NW_BANDWIDTH", 8.0)
 EM6_BYBIT_NW_MULT = _env_float("EM6_BYBIT_NW_MULT", 3.0)
 EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)

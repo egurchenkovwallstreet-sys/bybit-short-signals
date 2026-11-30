@@ -69,7 +69,7 @@
       <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       ${
         isNwMode({ summary: s })
-          ? `<div class="paper-card"><span class="label">NW · 1h</span><div class="value">top ${s.nw_universe_top ?? 200}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · mult=${num(s.nw_mult ?? 3)}</span></div>`
+          ? `<div class="paper-card"><span class="label">NW · 1h</span><div class="value">top ${s.nw_universe_top ?? 400}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · mult=${num(s.nw_mult ?? 3)}</span></div>`
           : ""
       }
     `;

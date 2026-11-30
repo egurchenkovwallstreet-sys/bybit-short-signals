@@ -10,9 +10,13 @@
 
 ---
 
+### 2026-11-30 (EMA6 Bybit NW: универс 400)
+
+- `EM6_BYBIT_NW_UNIVERSE_TOP` по умолчанию **400** (деплой `.env` + UI).
+
 ### 2026-11-30 (EMA6 Bybit Live: Nadaraya–Watson Envelope, 1h)
 
-- Вход **полностью на NW Envelope (endpoint)**: cross **upper** → short, **lower** → long на закрытом **1h** баре; универс — **топ-200** по объёму 24h (REST).
+- Вход **полностью на NW Envelope (endpoint)**: cross **upper** → short, **lower** → long на закрытом **1h** баре; универс — **топ-400** по объёму 24h (REST).
 - EMA60 stretch / сетка / 1m FSM для входа **отключены** при `EM6_BYBIT_ENTRY_MODE=nw_envelope` (выход trailing ROE без изменений).
 - Журнал: колонка `entry_json`, таблица **`em6_bybit_trade_stats`**, API **`GET /api/em6-bybit/stats`**, экспорт `scripts/export_em6_bybit_stats.py`.
 - UI вкладки em6: претенденты и график **1h** с линиями NW upper/lower/out.
