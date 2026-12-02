@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+import config
 from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal, NwSignal
 
 
@@ -48,6 +49,31 @@ class NwCandidateWatch:
         )
 
     @classmethod
+    def from_stoch(
+        cls,
+        cand: Any,
+        now_ms: int,
+        *,
+        since_ms: int | None = None,
+    ) -> NwCandidateWatch:
+        side = cand.side
+        ef = dict(cand.entry_filters or {})
+        arrow = "up" if side == "long" else "down"
+        return cls(
+            symbol=cand.symbol,
+            side=side,
+            since_ms=since_ms if since_ms is not None else now_ms,
+            signal_bar_ts=0,
+            cross=arrow,
+            close=float(cand.close),
+            nw_out=float(ef.get("nw_out") or 0),
+            bandwidth=float(config.em6_bybit_nw_bandwidth()),
+            phase="stoch_watch",
+            pending=False,
+            entry_filters=ef,
+        )
+
+    @classmethod
     def from_arrow(cls, sig: NwArrowSignal, now_ms: int) -> NwCandidateWatch:
         return cls(
             symbol=sig.symbol,
@@ -72,7 +98,10 @@ class NwCandidateWatch:
             arrow_label = "▲"
         elif self.side == "short":
             arrow_label = "▼"
-        col = f"NW·{arrow_label}"
+        if self.phase == "stoch_watch":
+            col = f"STOCH·{arrow_label}"
+        else:
+            col = f"NW·{arrow_label}"
         if self.pending:
             col += "·форм."
         return {

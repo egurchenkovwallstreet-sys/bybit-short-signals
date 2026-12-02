@@ -151,6 +151,17 @@ def stochastic_k_smoothed(
     return sum(raw[-smooth_k:]) / smooth_k
 
 
+def stoch_watch_side(k: float | None) -> Side | None:
+    """Перекуп/перепрод на последнем закрытом M15 → ожидаемая сторона сделки."""
+    if k is None or not np.isfinite(k):
+        return None
+    if k + 1e-9 >= config.em6_bybit_stoch_short_min():
+        return "short"
+    if k <= config.em6_bybit_stoch_long_max() + 1e-9:
+        return "long"
+    return None
+
+
 def stoch_entry_ok(side: Side, k: float | None) -> bool:
     if k is None or not np.isfinite(k):
         return False

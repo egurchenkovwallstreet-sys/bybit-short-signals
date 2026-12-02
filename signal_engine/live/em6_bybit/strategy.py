@@ -21,7 +21,11 @@ from signal_engine.live.em6_bybit.grid_entry import (
     stretch_column_label,
 )
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
-from signal_engine.live.em6_bybit.rest_nw_universe import scan_nw_arrows, scan_nw_signals
+from signal_engine.live.em6_bybit.rest_nw_universe import (
+    scan_nw_arrows,
+    scan_nw_signals,
+    scan_stoch_nw_universe,
+)
 from signal_engine.live.em6_bybit.stoch_trail import m15_stoch_cross_event
 from signal_engine.live.em6_bybit.store import Em6BybitStore
 from signal_engine.paper.ema60_stretch_detect import evaluate_ema60_stretch
@@ -1024,30 +1028,28 @@ class Em6BybitStrategy:
             return
         try:
             if config.em6_bybit_use_nw_smoother():
-                scan = scan_nw_arrows(self.broker._client(), now_ms=now_ms)
+                stoch_scan = scan_stoch_nw_universe(self.broker._client(), now_ms=now_ms)
             else:
-                scan = None
+                stoch_scan = None
                 signals = scan_nw_signals(self.broker._client(), now_ms=now_ms)
         except Exception:
             log.exception("em6 bybit NW universe scan")
             return
         if config.em6_bybit_use_nw_smoother():
-            assert scan is not None
-            keep = (
-                {s.symbol for s in scan.pending}
-                | {s.symbol for s in scan.closed}
-                | set(self.open_trades.keys())
-            )
+            assert stoch_scan is not None
+            keep = {c.symbol for c in stoch_scan.watch} | set(self.open_trades.keys())
             for sym in list(self._watch.keys()):
                 if sym not in keep:
                     del self._watch[sym]
-            for sig in scan.pending:
-                if sig.symbol in self.open_trades:
+            for cand in stoch_scan.watch:
+                if cand.symbol in self.open_trades:
                     continue
-                if (sig.entry_filters or {}).get("stoch_ok") is False:
-                    continue
-                self._watch[sig.symbol] = NwCandidateWatch.from_arrow(sig, now_ms)
-            for sig in scan.closed:
+                prev = self._watch.get(cand.symbol)
+                since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
+                self._watch[cand.symbol] = NwCandidateWatch.from_stoch(
+                    cand, now_ms, since_ms=since
+                )
+            for sig in stoch_scan.entries:
                 self._handle_closed_arrow(states, sig, now_ms)
             return
         keep = {s.symbol for s in signals} | set(self.open_trades.keys())

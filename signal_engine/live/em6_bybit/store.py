@@ -295,6 +295,15 @@ class Em6BybitStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def purge_closed_journal(self, conn: sqlite3.Connection) -> tuple[int, int]:
+        """Удалить закрытые сделки и статистику EM6 (demo журнал)."""
+        n_stats = conn.execute("DELETE FROM em6_bybit_trade_stats").rowcount
+        n_trades = conn.execute(
+            "DELETE FROM em6_bybit_trades WHERE status='closed'"
+        ).rowcount
+        conn.commit()
+        return n_trades, n_stats
+
     def list_stats(
         self, conn: sqlite3.Connection, *, limit: int = 5000
     ) -> list[dict[str, Any]]:

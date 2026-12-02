@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from typing import Any
 
 import config
-from signal_engine.live.em6_bybit.nw_entry_filters import nw_entry_allowed, stoch_meta_last_closed
+from signal_engine.live.em6_bybit.nw_entry_filters import (
+    nw_entry_allowed,
+    stoch_entry_ok,
+    stoch_meta_last_closed,
+    stoch_watch_side,
+    stochastic_k_smoothed,
+)
 from signal_engine.live.em6_bybit.nadaraya_watson import (
     NwArrowSignal,
     NwSignal,
@@ -387,3 +393,175 @@ def scan_nw_arrows(
                 )
             )
     return NwArrowScan(pending=pending, closed=closed)
+
+
+@dataclass
+class StochWatchCandidate:
+    symbol: str
+    side: Side
+    close: float
+    entry_filters: dict[str, Any]
+
+
+@dataclass
+class StochNwUniverseScan:
+    """Топ-N: watch по стоху M15+4H; вход — стрелка NW на закрытом M15."""
+
+    watch: list[StochWatchCandidate]
+    entries: list[NwArrowSignal]
+
+
+def nw_last_closed_arrow_signal(
+    symbol: str,
+    closes: list[float],
+    timestamps: list[int],
+    now_ms: int,
+    *,
+    interval: str,
+    highs: list[float],
+    lows: list[float],
+    required_side: Side,
+) -> NwArrowSignal | None:
+    """Стрелка NW только на последнем закрытом баре; без фильтров флэта/структуры."""
+    h = config.em6_bybit_nw_bandwidth()
+    window = config.em6_bybit_nw_window()
+    min_need = config.em6_bybit_nw_smoother_min_bars()
+    bars = [
+        Bar(timestamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
+        for i in range(len(closes))
+    ]
+    closed = closed_bars(bars, interval, now_ms)
+    if len(closed) < min_need:
+        return None
+    c_list = [b.close for b in closed]
+    h_list = [b.high for b in closed]
+    l_list = [b.low for b in closed]
+    t_list = [b.timestamp for b in closed]
+    i = len(c_list) - 1
+    nw_out, side, arrow, bar_ts = arrow_on_bar(
+        c_list, t_list, i, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
+    )
+    if not side or not arrow or bar_ts is None or side != required_side:
+        return None
+    out_line = nw_smoother_line(
+        np.asarray(c_list, dtype=float),
+        h=h,
+        window=window,
+        repaint=config.em6_bybit_nw_use_repaint(),
+    )
+    cur_nw = float(nw_out or out_line[i])
+    k = stochastic_k_smoothed(h_list, l_list, c_list, i)
+    if not stoch_entry_ok(required_side, k):
+        return None
+    stoch = stoch_meta_last_closed(required_side, h_list, l_list, c_list, bar_index=i)
+    return NwArrowSignal(
+        symbol=symbol,
+        side=side,
+        arrow=arrow,
+        bar_ts=bar_ts,
+        close=float(c_list[i]),
+        nw_out=cur_nw,
+        bandwidth=h,
+        pending=False,
+        entry_filters={
+            **stoch,
+            "signal_tf": interval,
+            "entry_logic": "stoch_watch_m15_nw",
+            "nw_out": cur_nw,
+        },
+    )
+
+
+def scan_stoch_nw_universe(
+    http: Any,
+    *,
+    now_ms: int,
+    symbol_limit: int | None = None,
+) -> StochNwUniverseScan:
+    """Топ-400: претендент = стох M15 (зона) + 4H; вход = NW M15 + стох + 4H."""
+    lim = symbol_limit or config.em6_bybit_nw_universe_top()
+    need = config.em6_bybit_nw_kline_limit()
+    entry_iv = config.em6_bybit_entry_interval()
+    htf_iv = config.em6_bybit_htf_interval()
+    watch: list[StochWatchCandidate] = []
+    entries: list[NwArrowSignal] = []
+    for sym in top_linear_usdt_symbols(http, limit=lim):
+        pack = fetch_klines_ohlc(http, sym, interval=entry_iv, limit=need)
+        if pack is None:
+            continue
+        closes, stamps, highs, lows = pack
+        bars = [
+            Bar(stamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
+            for i in range(len(closes))
+        ]
+        closed = closed_bars(bars, entry_iv, now_ms)
+        if len(closed) < config.em6_bybit_stoch_k_len():
+            continue
+        h_list = [b.high for b in closed]
+        l_list = [b.low for b in closed]
+        c_list = [b.close for b in closed]
+        i = len(c_list) - 1
+        k = stochastic_k_smoothed(h_list, l_list, c_list, i)
+        expected = stoch_watch_side(k)
+        if expected is None:
+            continue
+        pack_htf = fetch_klines_ohlc(http, sym, interval=htf_iv, limit=need)
+        if pack_htf is None:
+            continue
+        htf_closes, htf_stamps, _, _ = pack_htf
+        ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, expected)
+        if not ok:
+            continue
+        stoch = stoch_meta_last_closed(expected, h_list, l_list, c_list, bar_index=i)
+        filt = {
+            **stoch,
+            **hmeta,
+            "signal_tf": entry_iv,
+            "watch_mode": "stoch_m15",
+            "expected_side": expected,
+        }
+        watch.append(
+            StochWatchCandidate(
+                symbol=sym,
+                side=expected,
+                close=float(c_list[i]),
+                entry_filters=filt,
+            )
+        )
+        sig = nw_last_closed_arrow_signal(
+            sym,
+            closes,
+            stamps,
+            now_ms,
+            interval=entry_iv,
+            highs=highs,
+            lows=lows,
+            required_side=expected,
+        )
+        if sig is None:
+            continue
+        ok2, hmeta2 = htf_confirms_last_arrow(htf_closes, htf_stamps, sig.side)
+        if not ok2:
+            continue
+        ef = dict(sig.entry_filters)
+        ef.update(hmeta2)
+        entries.append(
+            NwArrowSignal(
+                symbol=sig.symbol,
+                side=sig.side,
+                arrow=sig.arrow,
+                bar_ts=sig.bar_ts,
+                close=sig.close,
+                nw_out=sig.nw_out,
+                bandwidth=sig.bandwidth,
+                pending=False,
+                entry_filters=ef,
+            )
+        )
+    log.info(
+        "em6 stoch watch: %s candidates, %s entry signals (universe %s)",
+        len(watch),
+        len(entries),
+        lim,
+    )
+    return StochNwUniverseScan(watch=watch, entries=entries)
