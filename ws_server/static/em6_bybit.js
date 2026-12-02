@@ -69,7 +69,7 @@
     el.innerHTML = `
       <div class="paper-card em6b-balance-main"><span class="label">Доступная маржа USDT</span><div class="value">${balText}</div><span class="hint">${src}</span></div>
       <div class="paper-card"><span class="label">uPnL открытых</span><div class="value ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
-      <div class="paper-card"><span class="label">Открыто</span><div class="value">${s.open_trades ?? 0} / ${s.max_open_trades ?? 10}</div></div>
+      <div class="paper-card"><span class="label">Открыто</span><div class="value">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
       <div class="paper-card"><span class="label">Закрыто</span><div class="value">${s.closed_trades ?? 0}</div></div>
       <div class="paper-card"><span class="label">Win rate</span><div class="value">${pct(s.win_rate)}</div></div>
       <div class="paper-card"><span class="label">PnL закрытых</span><div class="value ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
