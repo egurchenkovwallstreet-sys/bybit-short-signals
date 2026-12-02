@@ -206,6 +206,12 @@
   let chartViewKey = "";
   let lastCandleBars = [];
   let priceLines = [];
+  let lastChartVisualRefresh = 0;
+  let nwOverlayFetchedAt = 0;
+  let chartScaleSubscribed = false;
+  const CHART_LIVE_MS = 60_000;
+  const NW_OVERLAY_MS = 120_000;
+  const MAX_NW_ARROWS = 60;
   const candleCache = new Map();
   const ema60Cache = new Map();
   const CHART_GRID_LINE_CAP = 55;
@@ -357,18 +363,27 @@
     });
   }
 
+  async function refreshChartCandlesOnly() {
+    if (!selectedChartSymbol || !chartSeries) return;
+    const bars = await fetchCandles(selectedChartSymbol, chartInterval, true);
+    if (!bars.length) return;
+    applyCandleBarUpdates(bars);
+  }
+
   function scheduleChartRefreshFromSnapshot() {
-    if (!selectedChartSymbol) return;
+    if (!selectedChartSymbol || !lastChartCtx) return;
+    const now = Date.now();
+    refreshChartCandlesOnly();
+    if (now - lastChartVisualRefresh < CHART_LIVE_MS) return;
+    lastChartVisualRefresh = now;
     clearTimeout(chartRefreshTimer);
     chartRefreshTimer = setTimeout(() => {
       const trade = findOpenTrade(selectedChartSymbol);
-      if (trade) {
-        showEm6Chart({ ...trade, kind: "open" }, false);
-        return;
-      }
-      const cand = findCandidate(selectedChartSymbol);
-      if (cand) showEm6Chart({ ...cand, kind: "candidate" }, false);
-    }, 400);
+      const ctx = trade
+        ? { ...trade, kind: "open" }
+        : { ...(findCandidate(selectedChartSymbol) || lastChartCtx), kind: "candidate" };
+      showEm6Chart(ctx, false);
+    }, 300);
   }
 
   function bindChartTf() {
@@ -498,8 +513,18 @@
     }
   }
 
-  async function applyNwSmootherOverlay(bars, symbol, loadSeq) {
+  async function applyNwSmootherOverlay(bars, symbol, loadSeq, force) {
+    const now = Date.now();
+    if (
+      !force &&
+      nwOverlayFetchedAt > 0 &&
+      now - nwOverlayFetchedAt < NW_OVERLAY_MS &&
+      nwSmootherSeries
+    ) {
+      return;
+    }
     const ov = await fetchNwOverlay(symbol);
+    nwOverlayFetchedAt = now;
     if (loadSeq !== chartLoadSeq || !ov || !chartApi || !chartSeries) return;
     if (!nwSmootherSeries) {
       nwSmootherSeries = chartApi.addLineSeries({
@@ -518,14 +543,19 @@
       }))
       .filter((r) => r.time && Number.isFinite(r.value));
     nwSmootherSeries.setData(line);
-    const markers = (ov.arrows || [])
-      .map((a) => ({
-        time: candleTime(a.bar_ts, "60"),
+    const byTime = new Map();
+    for (const a of (ov.arrows || []).slice(-MAX_NW_ARROWS)) {
+      const time = candleTime(a.bar_ts, "60");
+      if (!time) continue;
+      const key = typeof time === "object" ? JSON.stringify(time) : String(time);
+      byTime.set(key, {
+        time,
         position: a.side === "long" ? "belowBar" : "aboveBar",
         color: a.side === "long" ? "#22c55e" : "#ef4444",
         shape: a.side === "long" ? "arrowUp" : "arrowDown",
-      }))
-      .filter((m) => m.time);
+      });
+    }
+    const markers = [...byTime.values()];
     try {
       chartSeries.setMarkers(markers);
     } catch (_) {
@@ -593,12 +623,20 @@
     if (resetView) chartViewKey = viewKey;
 
     ensureChart(el);
+    if (chartApi && !chartScaleSubscribed) {
+      chartScaleSubscribed = true;
+      chartApi.timeScale().subscribeVisibleLogicalRangeChange(() => {
+        lastChartVisualRefresh = Date.now();
+      });
+    }
     const prevVisibleRange =
       !resetView && chartApi
         ? chartApi.timeScale().getVisibleLogicalRange()
         : null;
 
     if (resetView) {
+      lastChartVisualRefresh = 0;
+      nwOverlayFetchedAt = 0;
       title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel} · загрузка…`;
       clearOverlays();
       if (chartSeries) chartSeries.setData([]);
@@ -641,7 +679,7 @@
     if (showNwBands) {
       if (ema60Series) ema60Series.setData([]);
       if (smootherUi) {
-        await applyNwSmootherOverlay(bars, base.symbol, loadSeq);
+        await applyNwSmootherOverlay(bars, base.symbol, loadSeq, forceRefresh || resetView);
       } else {
         const bands = nwFields(base);
         if (bands.out > 0) addPriceLine(bands.out, "#f0b429", "NW out");
@@ -689,17 +727,9 @@
         /* ignore */
       }
     }
-    requestAnimationFrame(() => {
-      if (loadSeq !== chartLoadSeq) return;
-      if (chartApi && el.clientWidth > 0) chartApi.resize(el.clientWidth, 360);
-      if (!resetView && prevVisibleRange) {
-        try {
-          chartApi.timeScale().setVisibleLogicalRange(prevVisibleRange);
-        } catch (_) {
-          /* ignore */
-        }
-      }
-    });
+    if (loadSeq === chartLoadSeq && chartApi && el.clientWidth > 0) {
+      chartApi.resize(el.clientWidth, 360);
+    }
   }
 
   function openChartForSymbol(symbol) {
