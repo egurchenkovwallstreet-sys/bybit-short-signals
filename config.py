@@ -122,6 +122,9 @@ EM6_BYBIT_STOCH_K_LEN = _env_int("EM6_BYBIT_STOCH_K_LEN", 14)
 EM6_BYBIT_STOCH_SMOOTH_K = _env_int("EM6_BYBIT_STOCH_SMOOTH_K", 3)
 EM6_BYBIT_STOCH_LONG_MAX = _env_float("EM6_BYBIT_STOCH_LONG_MAX", 30.0)
 EM6_BYBIT_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_STOCH_SHORT_MIN", 70.0)
+EM6_BYBIT_STOCH_TRAIL_DIST_ROE = _env_float("EM6_BYBIT_STOCH_TRAIL_DIST_ROE", 10.0)
+EM6_BYBIT_STOCH_TRAIL_LONG_MIN = _env_float("EM6_BYBIT_STOCH_TRAIL_LONG_MIN", 80.0)
+EM6_BYBIT_STOCH_TRAIL_SHORT_MAX = _env_float("EM6_BYBIT_STOCH_TRAIL_SHORT_MAX", 20.0)
 
 
 def em6_bybit_use_nw_entry() -> bool:
@@ -244,6 +247,18 @@ def em6_bybit_stoch_long_max() -> float:
 
 def em6_bybit_stoch_short_min() -> float:
     return float(EM6_BYBIT_STOCH_SHORT_MIN)
+
+
+def em6_bybit_stoch_trail_dist_roe() -> float:
+    return max(1.0, float(EM6_BYBIT_STOCH_TRAIL_DIST_ROE))
+
+
+def em6_bybit_stoch_trail_long_min() -> float:
+    return float(EM6_BYBIT_STOCH_TRAIL_LONG_MIN)
+
+
+def em6_bybit_stoch_trail_short_max() -> float:
+    return float(EM6_BYBIT_STOCH_TRAIL_SHORT_MAX)
 
 
 # EMA6 Bybit: адаптивный порог отрыва и pre-entry остывание (только live Demo).

@@ -103,6 +103,7 @@ def normalize_locked_trail_gap(raw: float | None) -> float:
         config.em6_bybit_trail_be_dist_roe(),
         config.em6_bybit_trail_mid_dist_roe(),
         config.em6_bybit_trail_tight_dist_roe(),
+        config.em6_bybit_stoch_trail_dist_roe(),
     ):
         if abs(v - ok) < 0.05:
             return ok
@@ -119,6 +120,8 @@ def infer_trail_ladder_step(locked_gap: float, max_roe: float) -> int:
         return 0
     if abs(gap - config.em6_bybit_trail_mid_dist_roe()) < 0.05:
         return 2
+    if abs(gap - config.em6_bybit_stoch_trail_dist_roe()) < 0.05:
+        return 1
     if abs(gap - config.em6_bybit_trail_be_dist_roe()) < 0.05:
         if max_roe + 1e-6 >= config.em6_bybit_trail_tight_arm_roe():
             return 3

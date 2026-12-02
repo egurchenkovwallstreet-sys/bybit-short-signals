@@ -162,13 +162,17 @@ class Em6BybitStore:
             "profit_lock_armed",
             "locked_stop_roe",
             "trail_ladder_step",
+            "entry_json",
         }
         parts = []
         vals: list[Any] = []
         for k, v in fields.items():
             if k in allowed:
                 parts.append(f"{k}=?")
-                vals.append(v)
+                if k == "entry_json" and isinstance(v, dict):
+                    vals.append(json.dumps(v, ensure_ascii=False))
+                else:
+                    vals.append(v)
         if not parts:
             return
         vals.append(trade_id)
