@@ -13,7 +13,9 @@ from signal_engine.live.em6_bybit.history import (
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.stops import (
+    em6_bybit_initial_trail_roe_pct,
     em6_bybit_ladder_trail_gap_candidate,
+    stop_price_for_trail_gap,
     trail_roe_pct_from_trailing_distance,
 )
 from signal_engine.live.em6_bybit.store import Em6BybitStore
@@ -46,22 +48,31 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
         trail_dist = float(pos.get("trailing_stop") or 0)
         sl = float(pos.get("stop_loss") or 0)
         target = em6_bybit_ladder_trail_gap_candidate(roe)
-        if config.em6_bybit_use_nw_smoother() and roe + 1e-6 < config.em6_bybit_trail_be_arm_roe():
-            target = config.em6_bybit_hard_stop_roe()
         exchange_trail = (
             trail_roe_pct_from_trailing_distance(mark, trail_dist)
             if mark > 0 and trail_dist > 0
             else 0.0
         )
-        stop_hint = (
-            f"SL −{config.em6_bybit_hard_stop_roe():.0f}% ROE"
-            if config.em6_bybit_use_nw_smoother() and sl > 0 and exchange_trail <= 0
-            else (
+        gap = exchange_trail if exchange_trail > 0 else target
+        trail_armed = abs(gap - config.em6_bybit_trail_be_dist_roe()) < 0.55
+        if config.em6_bybit_use_nw_smoother():
+            stop_hint = f"trail {gap:.0f}% ROE" + (
+                " от пика" if trail_armed else " старт"
+            )
+            chart_trail = stop_price_for_trail_gap(
+                pos["side"],
+                entry,
+                mark,
+                margin,
+                gap,
+            )
+        else:
+            stop_hint = (
                 f"trail {exchange_trail or target:.1f}% ROE"
                 if exchange_trail > 0 or target < 50
                 else f"trail цель {target:.1f}%"
             )
-        )
+            chart_trail = sl if sl > 0 else 0.0
         rows.append(
             {
                 "symbol": pos["symbol"],
@@ -83,6 +94,7 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
                 "trail_roe_pct": round(exchange_trail if exchange_trail > 0 else target, 4),
                 "trail_armed": roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe(),
                 "stop_hint": stop_hint,
+                "chart_trail_price": round(chart_trail, 8) if chart_trail > 0 else 0.0,
                 "source": "bybit",
             }
         )
@@ -163,6 +175,10 @@ def _merge_open_with_engine(
             "trail_armed",
             "entry_json",
             "stop_hint",
+            "chart_trail_price",
+            "max_roe",
+            "unrealised_pnl",
+            "roe_pct",
         ):
             if eng.get(key) not in (None, "", 0, 0.0, []):
                 row[key] = eng[key]

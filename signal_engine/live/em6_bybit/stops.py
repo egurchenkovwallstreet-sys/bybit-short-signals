@@ -1,4 +1,4 @@
-"""EMA6 Bybit: NW smoother — жёсткий SL −50% ROE; с +15% → trail 10% ROE."""
+"""EMA6 Bybit: NW smoother — trail 50% ROE при открытии; с max +20% → trail 20% ROE от пика."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def em6_bybit_ladder_trail_gap_candidate(current_roe: float) -> float:
     if config.em6_bybit_use_nw_smoother():
         if current_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
             return config.em6_bybit_trail_be_dist_roe()
-        return config.em6_bybit_hard_stop_roe()
+        return em6_bybit_initial_trail_roe_pct()
     if current_roe + 1e-6 >= config.em6_bybit_trail_tight_arm_roe():
         return config.em6_bybit_trail_tight_dist_roe()
     if current_roe + 1e-6 >= config.em6_bybit_trail_profit_arm_roe():

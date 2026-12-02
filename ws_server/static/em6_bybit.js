@@ -77,7 +77,7 @@
       <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       ${
         isNwMode({ summary: s })
-          ? `<div class="paper-card"><span class="label">NW Smoothers · 1h</span><div class="value">top ${s.nw_universe_top ?? 400}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · SL −50% · trail +15%→10%</span></div>`
+          ? `<div class="paper-card"><span class="label">NW Smoothers · 1h</span><div class="value">top ${s.nw_universe_top ?? 400}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · trail 50% · +20%→trail 20%</span></div>`
           : ""
       }
     `;
@@ -350,11 +350,63 @@
     const sym = ctx?.symbol;
     if (!sym) return ctx;
     const cand = findCandidate(sym);
+    const open = findOpenTrade(sym);
     const out = { ...ctx };
+    if (open) {
+      Object.assign(out, open);
+    }
     if ((!out.ema60 || out.ema60 <= 0) && cand?.ema60) out.ema60 = cand.ema60;
     if (!out.peak_stretch && cand?.peak_stretch) out.peak_stretch = cand.peak_stretch;
     if (!out.levels?.length && cand?.levels?.length) out.levels = cand.levels;
     return out;
+  }
+
+  function chartTrailPrice(trade) {
+    if (!trade) return 0;
+    const px = Number(trade.chart_trail_price);
+    if (px > 0) return px;
+    const side = trade.side;
+    const mark = Number(trade.mark_price);
+    const entry = Number(trade.entry_price);
+    const dist = Number(trade.trailing_stop);
+    const sl = Number(trade.stop_loss);
+    if (mark <= 0) return 0;
+    if (dist > 0) {
+      return side === "short" ? mark + dist : mark - dist;
+    }
+    if (sl > 0) return sl;
+    const gap = Number(trade.trail_roe_target || trade.trail_roe_pct || 50);
+    const lev = Number(trade.leverage || 10);
+    const move = entry * (gap / 100) / lev;
+    return side === "short" ? entry + move : entry - move;
+  }
+
+  function updateChartTradeHud(base, titleEl, hudEl) {
+    if (!base || (base.kind !== "open" && !base.entry_price)) {
+      if (hudEl) hudEl.hidden = true;
+      return;
+    }
+    const upnl = base.unrealised_pnl;
+    const roe = base.roe_pct;
+    const u = upnl == null || upnl === "" ? null : Number(upnl);
+    const r = roe == null || roe === "" ? null : Number(roe);
+    if (hudEl) {
+      hudEl.hidden = false;
+      hudEl.innerHTML = `
+        <span class="em6b-chart-hud-entry">Вход <strong>${num(base.entry_price)}</strong></span>
+        <span class="em6b-chart-hud-trail">Трейл <strong>${num(chartTrailPrice(base))}</strong> · ${base.stop_hint || fmtStop(base)}</span>
+        <span class="em6b-chart-hud-pnl ${pnlClass(u)}">${
+          u != null && !Number.isNaN(u) ? `$${num(u)} (${pct(r)})` : "—"
+        }</span>`;
+    }
+  }
+
+  function paintTradePriceLines(base, mark) {
+    const entry = Number(base.entry_price || 0);
+    if (entry > 0) addPriceLine(entry, "#ffffff", "Entry");
+    if (mark > 0) addPriceLine(mark, "#58a6ff", "Mark");
+    const trail = chartTrailPrice(base);
+    if (trail > 0) addPriceLine(trail, "#f97316", "Trail");
   }
 
   function markChartSelectedRow(symbol) {
@@ -370,6 +422,20 @@
     const bars = await fetchCandles(selectedChartSymbol, chartInterval, true);
     if (!bars.length) return;
     applyCandleBarUpdates(bars);
+    const trade = findOpenTrade(selectedChartSymbol);
+    if (trade && lastChartCtx) {
+      const mark =
+        Number(trade.mark_price) > 0
+          ? Number(trade.mark_price)
+          : Number(bars[bars.length - 1].close);
+      clearPriceLinesOnly();
+      paintTradePriceLines({ ...lastChartCtx, ...trade, kind: "open" }, mark);
+      updateChartTradeHud(
+        { ...lastChartCtx, ...trade, kind: "open" },
+        document.getElementById("em6b-chart-title"),
+        document.getElementById("em6b-chart-hud")
+      );
+    }
   }
 
   function scheduleChartRefreshFromSnapshot() {
@@ -740,13 +806,17 @@
     const smootherUi =
       nw && String(lastData?.summary?.entry_mode || "").toLowerCase().includes("smoother");
     const showNwBands = nw && chartInterval === "60";
+    const upnlHint =
+      base.kind === "open" && base.unrealised_pnl != null
+        ? ` · uPnL $${num(base.unrealised_pnl)} (${pct(base.roe_pct)})`
+        : "";
     title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
       showNwBands
         ? smootherUi
           ? " · NW Smoothers (repaint)"
           : " · NW bands"
         : " · EMA60 (5m) + сетка"
-    }`;
+    }${upnlHint}`;
     if (!bars.length) {
       title.textContent += " — нет свечей (обновите позже)";
       if (resetView) chartSeries.setData([]);
@@ -801,12 +871,17 @@
   }
 
     const entry = Number(base.entry_price || 0);
-    if (entry > 0) addPriceLine(entry, "#ffffff", "Entry");
-    if (mark > 0) addPriceLine(mark, "#58a6ff", "Mark");
+    const trailPx = chartTrailPrice(base);
+    paintTradePriceLines(base, mark);
+    updateChartTradeHud(
+      base,
+      document.getElementById("em6b-chart-title"),
+      document.getElementById("em6b-chart-hud")
+    );
 
     if (loadSeq !== chartLoadSeq) return;
 
-    const scaleExtras = [entry, mark];
+    const scaleExtras = [entry, mark, trailPx];
     if (resetView) {
       syncChartViewport(el, bars, loadSeq, true, viewKey, scaleExtras);
     } else if (prevVisibleRange) {

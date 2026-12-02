@@ -22,7 +22,6 @@ from signal_engine.live.em6_bybit.grid_entry import (
 )
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
 from signal_engine.live.em6_bybit.rest_nw_universe import scan_nw_arrows, scan_nw_signals
-from signal_engine.live.em6_bybit.stops import hard_stop_price
 from signal_engine.live.em6_bybit.store import Em6BybitStore
 from signal_engine.paper.ema60_stretch_detect import evaluate_ema60_stretch
 from signal_engine.live.em6_bybit.rest_stretch import scan_top_stretches
@@ -323,6 +322,28 @@ class Em6BybitStrategy:
                 live.locked_trail_gap_roe if live else None,
             )
             max_roe = self._max_roe(live) if live else roe
+            gap_roe = (
+                float(live.last_trail_roe_pct)
+                if live and live.last_trail_roe_pct > 0
+                else float(trail_fields.get("trail_roe_exchange") or trail_fields.get("trail_roe_target") or em6_bybit_initial_trail_roe_pct())
+            )
+            ref_px = live.best_price if live and live.best_price > 0 else mark
+            fee = self._entry_fee(entry, qty) if qty > 0 else 0.0
+            chart_trail = stop_price_for_trail_gap(
+                pos["side"],
+                entry,
+                ref_px,
+                margin,
+                gap_roe,
+                entry_fee=fee,
+            )
+            trail_armed = bool(
+                live and live.profit_lock_armed
+            ) or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
+            stop_hint = (
+                f"trail {gap_roe:.0f}% ROE"
+                + (" от пика" if trail_armed else " старт")
+            )
             if live is not None and live.ema60 > 0:
                 self._refresh_live_grid(live, live.ema60, mark)
             grid = live.grid_levels if live else []
@@ -346,8 +367,9 @@ class Em6BybitStrategy:
                 "max_roe": round(max_roe, 2),
                 "min_roe": round(self._min_roe(live), 2) if live else round(min(0.0, roe), 2),
                 "opened_at": int(live.opened_at if live else pos.get("open_time_ms") or 0),
-                "trail_armed": bool(live and live.profit_lock_armed)
-                or roe + 1e-6 >= config.em6_bybit_trail_arm_roe(),
+                "trail_armed": trail_armed,
+                "stop_hint": stop_hint,
+                "chart_trail_price": round(chart_trail, 8),
                 "source": "bybit",
                 "ema60": live.ema60 if live else 0.0,
                 "grid_levels": grid,
@@ -1008,12 +1030,19 @@ class Em6BybitStrategy:
                 log.warning("em6 bybit open %s: %s", symbol, resp)
                 return
             if config.em6_bybit_use_nw_smoother():
-                stop = hard_stop_price(side, price, margin, qty)
-                sl = self.broker.set_stop_loss(
-                    symbol, stop, side=side, ref_price=price
+                init_gap = em6_bybit_initial_trail_roe_pct()
+                fee = self._entry_fee(price, qty)
+                stop = stop_price_for_trail_gap(
+                    side, price, price, margin, init_gap, entry_fee=fee
                 )
-                if sl.get("retCode") not in (0, "0", None):
-                    log.warning("em6 bybit hard SL after open %s: %s", symbol, sl)
+                tr = self.broker.set_trailing_stop_roe(
+                    symbol,
+                    ref_price=price,
+                    side=side,
+                    trail_roe_pct=init_gap,
+                )
+                if tr.get("retCode") not in (0, "0", None):
+                    log.warning("em6 bybit trailing after open %s: %s", symbol, tr)
             else:
                 stop = self._compute_stop_for(side, price, price, margin, qty)
                 tr = self.broker.set_trailing_stop_roe(
@@ -1047,11 +1076,7 @@ class Em6BybitStrategy:
                 "entry_json": entry_json or {},
             },
         )
-        init_trail = (
-            0.0
-            if config.em6_bybit_use_nw_smoother()
-            else em6_bybit_initial_trail_roe_pct()
-        )
+        init_trail = em6_bybit_initial_trail_roe_pct()
         live = LiveOpen(
             id=tid,
             symbol=symbol,
@@ -1066,11 +1091,7 @@ class Em6BybitStrategy:
             opened_at=now_ms,
             last_exchange_stop=stop,
             last_trail_roe_pct=init_trail,
-            locked_trail_gap_roe=(
-                config.em6_bybit_hard_stop_roe()
-                if config.em6_bybit_use_nw_smoother()
-                else init_trail
-            ),
+            locked_trail_gap_roe=init_trail,
             trail_ladder_step=0,
             ema60=ema,
             peak_stretch=max(peak_st, stretch),
