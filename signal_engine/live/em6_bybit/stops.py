@@ -129,6 +129,35 @@ def infer_trail_ladder_step(locked_gap: float, max_roe: float) -> int:
     return 0
 
 
+def em6_bybit_be_plus_stop_price(
+    side: str,
+    entry: float,
+    margin: float,
+    *,
+    entry_fee: float = 0.0,
+    funding_paid: float = 0.0,
+    net_roe: float | None = None,
+) -> float:
+    """SL: нетто ROE = be_plus_net (по умолчанию +1%) после комиссии."""
+    target = net_roe if net_roe is not None else config.em6_bybit_be_plus_net_roe()
+    lev = config.em6_bybit_leverage()
+    if side == "long":
+        return net_roe_stop_price_long(
+            entry, margin, target, lev, entry_fee, funding_paid
+        )
+    return net_roe_stop_price(entry, margin, target, lev, entry_fee, funding_paid)
+
+
+def em6_bybit_stop_with_be_plus_floor(
+    side: str, trail_stop: float, floor_stop: float
+) -> float:
+    if floor_stop <= 0:
+        return trail_stop
+    if side == "long":
+        return max(trail_stop, floor_stop)
+    return min(trail_stop, floor_stop)
+
+
 def stop_price_for_trail_gap(
     side: str,
     entry: float,

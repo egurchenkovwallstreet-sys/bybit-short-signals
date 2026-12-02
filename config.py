@@ -290,6 +290,8 @@ EM6_BYBIT_PEAK_TICK_MS = _env_int("EM6_BYBIT_PEAK_TICK_MS", 1_000)
 EM6_BYBIT_TOP_CANDIDATES = _env_int("EM6_BYBIT_TOP_CANDIDATES", 7)
 # Trailing NW smoother: при открытии trail 50% ROE; с max ROE +20% → trail 20% ROE от пика.
 EM6_BYBIT_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_TRAIL_INITIAL_ROE", 50.0)
+EM6_BYBIT_BE_PLUS_ARM_ROE = _env_float("EM6_BYBIT_BE_PLUS_ARM_ROE", 10.0)
+EM6_BYBIT_BE_PLUS_NET_ROE = _env_float("EM6_BYBIT_BE_PLUS_NET_ROE", 1.0)
 EM6_BYBIT_TRAIL_BE_ARM_ROE = _env_float("EM6_BYBIT_TRAIL_BE_ARM_ROE", 20.0)
 EM6_BYBIT_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_TRAIL_BE_DIST_ROE", 20.0)
 EM6_BYBIT_TRAIL_PROFIT_ARM_ROE = _env_float("EM6_BYBIT_TRAIL_PROFIT_ARM_ROE", 20.0)
@@ -339,6 +341,14 @@ def em6_bybit_trail_ladder_tighten_roe() -> float:
 
 def em6_bybit_trail_min_roe() -> float:
     return abs(float(EM6_BYBIT_TRAIL_MIN_ROE))
+
+
+def em6_bybit_be_plus_arm_roe() -> float:
+    return float(EM6_BYBIT_BE_PLUS_ARM_ROE)
+
+
+def em6_bybit_be_plus_net_roe() -> float:
+    return max(0.1, float(EM6_BYBIT_BE_PLUS_NET_ROE))
 
 
 def em6_bybit_trail_be_arm_roe() -> float:

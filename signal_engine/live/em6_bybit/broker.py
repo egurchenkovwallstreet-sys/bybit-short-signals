@@ -431,15 +431,22 @@ class Em6BybitBroker:
         ref_price: float,
         side: str,
         trail_roe_pct: float | None = None,
+        floor_stop_price: float | None = None,
     ) -> dict[str, Any]:
         dist = trailing_stop_distance_price(ref_price, trail_roe_pct)
         _, tick = self._instrument(symbol)
         dist = max(dist, tick * 2)
         dist_s = self.format_price(symbol, dist)
+        sl = "0"
+        if floor_stop_price is not None and floor_stop_price > 0:
+            floor = self.clamp_stop_for_exchange(
+                symbol, side, floor_stop_price, ref_price
+            )
+            sl = self.format_price(symbol, floor)
         return self._client().set_trading_stop(
             category="linear",
             symbol=symbol,
-            stopLoss="0",
+            stopLoss=sl,
             trailingStop=dist_s,
             slTriggerBy="LastPrice",
             positionIdx=0,
