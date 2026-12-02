@@ -150,7 +150,10 @@ class Em6BybitBroker:
             return None
         value = n * step
         decimals = max(0, min(8, int(round(-math.log10(step))) if step < 1 else 0))
-        return f"{value:.{decimals}f}".rstrip("0").rstrip(".") or str(value)
+        s = f"{value:.{decimals}f}"
+        if decimals > 0:
+            s = s.rstrip("0").rstrip(".")
+        return s or str(value)
 
     def format_price(self, symbol: str, price: float) -> str:
         _, tick = self._instrument(symbol)
