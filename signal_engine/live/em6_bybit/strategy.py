@@ -1629,10 +1629,16 @@ class Em6BybitStrategy:
                 "watch_count": len(cand_rows),
                 "max_open_trades": config.em6_bybit_max_open_trades(),
                 "nw_universe_top": config.em6_bybit_nw_universe_top()
-                if config.em6_bybit_use_nw_entry()
+                if (
+                    config.em6_bybit_use_nw_entry()
+                    or config.em6_bybit_use_nw_smoother()
+                )
                 else None,
                 "nw_bandwidth": config.em6_bybit_nw_bandwidth()
-                if config.em6_bybit_use_nw_entry()
+                if (
+                    config.em6_bybit_use_nw_entry()
+                    or config.em6_bybit_use_nw_smoother()
+                )
                 else None,
                 "stretch_floor_pct": config.EM6_BYBIT_STRETCH_FLOOR_PCT,
                 "data_source": "bybit"

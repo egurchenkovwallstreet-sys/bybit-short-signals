@@ -35,14 +35,24 @@
     return true;
   }
 
-  function nwCandidates(list) {
-    return (list || []).filter(
-      (c) =>
-        c.phase?.startsWith("nw") ||
-        c.pending === true ||
-        (c.nw_out != null && c.nw_out !== 0) ||
-        String(c.stretch_column || "").includes("NW")
+  function isEm6WatchCandidate(c) {
+    const col = String(c?.stretch_column || "");
+    const ph = String(c?.phase || "");
+  return (
+      ph.startsWith("nw") ||
+      ph === "stoch_watch" ||
+      ph.startsWith("stoch") ||
+      c.pending === true ||
+      (c.nw_out != null && c.nw_out !== 0) ||
+      col.includes("NW") ||
+      col.includes("STOCH") ||
+      c.stoch_k != null ||
+      c.stoch_ok != null
     );
+  }
+
+  function nwCandidates(list) {
+    return (list || []).filter(isEm6WatchCandidate);
   }
 
   function nwFields(ctx) {
@@ -147,18 +157,29 @@
     const arrow =
       c.side === "long" ? "▲" : c.side === "short" ? "▼" : c.cross || "—";
     const phase =
-      c.phase === "nw_pending" || c.pending ? "формируется 15m" : c.phase || "—";
+      c.phase === "stoch_watch"
+        ? "стох · ждём NW 15m"
+        : c.phase === "nw_pending" || c.pending
+          ? "формируется 15m"
+          : c.phase || "—";
     const htfOk =
       c.htf_ok === true || c.entry_json?.htf_ok === true || c.entry_json?.htf_would_ok === true;
     const htfLbl = htfOk ? "4h ✓" : "4h —";
+    const sk =
+      c.stoch_k != null
+        ? c.stoch_k
+        : c.entry_json?.stoch_k != null
+          ? c.entry_json.stoch_k
+          : null;
+    const stochLbl = sk != null ? `K ${Number(sk).toFixed(1)}` : "—";
     return `<tr class="em6b-cand-row" data-symbol="${c.symbol}">
       <td><strong>${c.symbol}</strong></td>
       <td>${sideLabel(c.side)}</td>
       <td>${arrow}</td>
-      <td>${num(c.nw_out)}</td>
+      <td>${stochLbl}</td>
       <td>${num(c.close)}</td>
       <td>${phase} · ${htfLbl}</td>
-      <td>${ts(c.signal_bar_ts)}</td>
+      <td>${c.signal_bar_ts ? ts(c.signal_bar_ts) : "—"}</td>
     </tr>`;
   }
 
@@ -167,11 +188,12 @@
     const table = document.getElementById("em6b-candidates");
     const title = document.getElementById("em6b-cand-title");
     const cands = nwCandidates(data.candidates);
-    const cols = (data.candidate_columns || []).filter((col) =>
-      String(col.label || "").includes("NW")
-    );
+    const cols = (data.candidate_columns || []).filter((col) => {
+      const l = String(col.label || "");
+      return l.includes("NW") || l.includes("STOCH");
+    });
     if (title) {
-      title.textContent = "Претенденты (NW · 15m, подтверждение 4h)";
+      title.textContent = "Претенденты (стох M15 + 4h, вход по NW M15)";
     }
     if (grid) {
       const blocks =
@@ -198,7 +220,7 @@
     if (table) {
       const rows = cands.map((c) => rowCand(c)).join("");
       table.innerHTML = `<thead><tr>
-        <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>NW out</th>
+        <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>Стох %K</th>
         <th>Close</th><th>Фаза</th><th>Бар 15m</th></tr></thead><tbody>${
           rows || "<tr><td colspan='7'>Нет претендентов (15m + 4h)</td></tr>"
         }</tbody>`;
