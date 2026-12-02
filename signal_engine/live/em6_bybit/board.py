@@ -1,23 +1,32 @@
-"""Снимок вкладки EMA6 Bybit: биржа + претенденты (REST при необходимости)."""
+"""Снимок вкладки NW Bybit: биржа + претенденты только из движка (без EMA60)."""
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
-from signal_engine.live.em6_bybit.grid_entry import CandidateWatch, band_lo, stretch_column_label
 from signal_engine.live.em6_bybit.history import (
     load_closed_for_dashboard,
     summary_from_closed,
 )
-from signal_engine.live.em6_bybit.rest_stretch import scan_top_stretches
 from signal_engine.live.em6_bybit.stops import (
-    em6_bybit_active_trail_roe_pct,
+    em6_bybit_ladder_trail_gap_candidate,
     trail_roe_pct_from_trailing_distance,
 )
 from signal_engine.live.em6_bybit.store import Em6BybitStore
+
+log = logging.getLogger(__name__)
+
+
+def _summary_label() -> str:
+    if config.em6_bybit_use_nw_smoother():
+        return "NW Smoothers · Bybit Demo · 1h"
+    if config.em6_bybit_use_nw_entry():
+        return "NW · Bybit Demo · 1h"
+    return "Bybit Demo"
 
 
 def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -35,11 +44,23 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
         roe = (upnl / margin * 100.0) if margin > 0 else 0.0
         max_roe = roe
         trail_dist = float(pos.get("trailing_stop") or 0)
-        target = em6_bybit_active_trail_roe_pct(roe)
+        sl = float(pos.get("stop_loss") or 0)
+        target = em6_bybit_ladder_trail_gap_candidate(roe)
+        if config.em6_bybit_use_nw_smoother() and roe + 1e-6 < config.em6_bybit_trail_be_arm_roe():
+            target = config.em6_bybit_hard_stop_roe()
         exchange_trail = (
             trail_roe_pct_from_trailing_distance(mark, trail_dist)
             if mark > 0 and trail_dist > 0
             else 0.0
+        )
+        stop_hint = (
+            f"SL −{config.em6_bybit_hard_stop_roe():.0f}% ROE"
+            if config.em6_bybit_use_nw_smoother() and sl > 0 and exchange_trail <= 0
+            else (
+                f"trail {exchange_trail or target:.1f}% ROE"
+                if exchange_trail > 0 or target < 50
+                else f"trail цель {target:.1f}%"
+            )
         )
         rows.append(
             {
@@ -53,55 +74,27 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
                 "notional_usd": round(notional, 2),
                 "unrealised_pnl": round(upnl, 4),
                 "roe_pct": round(roe, 2),
-                "stop_loss": float(pos.get("stop_loss") or 0),
-                "trailing_stop": float(pos.get("trailing_stop") or 0),
+                "stop_loss": sl,
+                "trailing_stop": trail_dist,
                 "max_roe": round(max_roe, 2),
                 "opened_at": int(pos.get("open_time_ms") or 0),
                 "trail_roe_target": round(target, 4),
                 "trail_roe_exchange": round(exchange_trail, 4),
                 "trail_roe_pct": round(exchange_trail if exchange_trail > 0 else target, 4),
-                "trail_armed": roe + 1e-6 >= config.em6_bybit_trail_arm_roe(),
+                "trail_armed": roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe(),
+                "stop_hint": stop_hint,
                 "source": "bybit",
-                "grid_levels": [],
-                "ema60": 0.0,
             }
         )
     return rows
 
 
-def _candidate_views_from_rest(broker: Em6BybitBroker) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    now_ms = int(time.time() * 1000)
-    try:
-        hits = scan_top_stretches(broker._client(), symbol_limit=80)
-    except Exception:
-        return [], []
-    views: list[dict[str, Any]] = []
-    by_column: dict[str, list[dict[str, Any]]] = {}
-    for sym, side, stretch, ema, _price in hits[: config.EM6_BYBIT_TOP_CANDIDATES]:
-        w = CandidateWatch(symbol=sym, side=side, since_ms=now_ms)
-        w.ema60 = ema
-        w.last_stretch = stretch
-        w.peak_stretch = stretch
-        w.last_band_lo = band_lo(stretch)
-        v = w.to_view()
-        col = stretch_column_label(stretch)
-        v["stretch_column"] = col
-        views.append(v)
-        by_column.setdefault(col, []).append(v)
-    columns = [
-        {"label": label, "candidates": by_column[label]}
-        for label in sorted(by_column.keys(), key=lambda s: float(s.split("–")[0]), reverse=True)
-    ]
-    return views, columns
-
-
 def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
+    """Только биржа/журнал. Претендентов EMA60 REST больше нет."""
     broker = Em6BybitBroker()
     wallet = {"equity": 0.0, "available": 0.0}
     positions: list[dict[str, Any]] = []
     closed: list[dict[str, Any]] = []
-    candidates: list[dict[str, Any]] = []
-    candidate_columns: list[dict[str, Any]] = []
     if broker.configured():
         try:
             wallet = broker.wallet_usdt()
@@ -111,7 +104,6 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
             positions = broker.linear_positions()
         except Exception:
             pass
-        candidates, candidate_columns = _candidate_views_from_rest(broker)
     open_rows = _open_rows_from_positions(positions)
     syms = [p["symbol"] for p in positions]
     closed = load_closed_for_dashboard(
@@ -119,13 +111,11 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
     )
     unrealized = sum(float(r.get("unrealised_pnl") or 0) for r in open_rows)
     closed_stats = summary_from_closed(closed)
-    n = int(closed_stats["closed_trades"])
-    pnl = float(closed_stats["total_pnl_closed"])
-    wins_rate = float(closed_stats["win_rate"])
     avail = round(float(wallet.get("available") or 0), 2)
     return {
         "summary": {
-            "label": "EMA6 Bybit Demo",
+            "label": _summary_label(),
+            "entry_mode": config.EM6_BYBIT_ENTRY_MODE,
             "wallet_equity": avail,
             "wallet_available": avail,
             "margin_usd": config.em6_bybit_margin_usd(),
@@ -134,40 +124,24 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
                 config.em6_bybit_margin_usd() * config.em6_bybit_leverage(), 2
             ),
             "open_trades": len(open_rows),
-            "closed_trades": n,
-            "win_rate": wins_rate,
-            "total_pnl_closed": round(pnl, 2),
+            "closed_trades": int(closed_stats["closed_trades"]),
+            "win_rate": closed_stats["win_rate"],
+            "total_pnl_closed": closed_stats["total_pnl_closed"],
             "total_unrealised_pnl": round(unrealized, 2),
-            "watch_count": len(candidates),
+            "watch_count": 0,
+            "max_open_trades": config.em6_bybit_max_open_trades(),
+            "nw_universe_top": config.em6_bybit_nw_universe_top(),
+            "nw_bandwidth": config.em6_bybit_nw_bandwidth(),
             "data_source": "bybit" if broker.configured() else "local",
+            "closed_stats_source": "journal"
+            if config.em6_bybit_stats_journal_only()
+            else "bybit",
         },
-        "candidates": candidates,
-        "candidate_columns": candidate_columns,
+        "candidates": [],
+        "candidate_columns": [],
         "open_trades": open_rows,
         "closed_trades": closed,
     }
-
-
-def _merge_open_with_candidates(
-    rows: list[dict[str, Any]], candidates: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    by_sym = {str(c["symbol"]): c for c in candidates if c.get("symbol")}
-    out: list[dict[str, Any]] = []
-    for row in rows:
-        sym = str(row.get("symbol") or "")
-        cand = by_sym.get(sym)
-        if not cand:
-            out.append(row)
-            continue
-        merged = dict(row)
-        if not merged.get("ema60") and cand.get("ema60"):
-            merged["ema60"] = cand["ema60"]
-        if not merged.get("peak_stretch") and cand.get("peak_stretch"):
-            merged["peak_stretch"] = cand["peak_stretch"]
-        if not merged.get("grid_levels") and cand.get("levels"):
-            merged["levels"] = cand["levels"]
-        out.append(merged)
-    return out
 
 
 def _merge_open_with_engine(
@@ -183,22 +157,23 @@ def _merge_open_with_engine(
             continue
         row = dict(er)
         for key in (
-            "grid_levels",
-            "ema60",
-            "peak_stretch",
             "trail_roe_pct",
             "trail_roe_target",
             "trail_roe_exchange",
             "trail_armed",
+            "entry_json",
+            "stop_hint",
         ):
             if eng.get(key) not in (None, "", 0, 0.0, []):
                 row[key] = eng[key]
+        if eng.get("opened_at"):
+            row["opened_at"] = eng["opened_at"]
         merged.append(row)
     return merged
 
 
 def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]:
-    """Снимок движка + лёгкое обновление кошелька/позиций (без REST-скана 80 монет)."""
+    """Снимок движка + кошелёк/позиции. Без REST EMA60."""
     if not engine_cache:
         return snapshot_from_exchange()
     out: dict[str, Any] = {
@@ -208,6 +183,9 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         "open_trades": list(engine_cache.get("open_trades") or []),
         "closed_trades": list(engine_cache.get("closed_trades") or []),
     }
+    if config.em6_bybit_use_nw_entry():
+        out["summary"]["entry_mode"] = config.EM6_BYBIT_ENTRY_MODE
+        out["summary"].setdefault("label", _summary_label())
     broker = Em6BybitBroker()
     if not broker.configured():
         return out
@@ -222,8 +200,7 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     try:
         positions = broker.linear_positions()
         ex_open = _open_rows_from_positions(positions)
-        merged = _merge_open_with_engine(ex_open, out["open_trades"])
-        out["open_trades"] = _merge_open_with_candidates(merged, out.get("candidates") or [])
+        out["open_trades"] = _merge_open_with_engine(ex_open, out["open_trades"])
         out["summary"]["open_trades"] = len(out["open_trades"])
         out["summary"]["total_unrealised_pnl"] = round(
             sum(float(r.get("unrealised_pnl") or 0) for r in out["open_trades"]), 2
@@ -232,12 +209,14 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         pass
     try:
         hints = [str(r["symbol"]) for r in out["open_trades"]]
-        hints += [str(r["symbol"]) for r in out.get("closed_trades") or []]
         closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=200)
         out["closed_trades"] = closed
         out["summary"].update(summary_from_closed(closed))
+        if config.em6_bybit_stats_journal_only():
+            out["summary"]["closed_stats_source"] = "journal"
     except Exception:
         log.exception("em6 bybit merge closed")
+    out["summary"]["watch_count"] = len(out.get("candidates") or [])
     return out
 
 
@@ -251,10 +230,10 @@ def snapshot_from_db_fallback() -> dict[str, Any]:
     conn = store.open()
     try:
         open_rows = store.list_trades(conn, "open", 50)
-        n = int(closed_stats["closed_trades"])
         return {
             "summary": {
-                "label": "EMA6 Bybit Demo",
+                "label": _summary_label(),
+                "entry_mode": config.EM6_BYBIT_ENTRY_MODE,
                 "wallet_equity": 0.0,
                 "wallet_available": 0.0,
                 "margin_usd": config.em6_bybit_margin_usd(),
@@ -263,7 +242,7 @@ def snapshot_from_db_fallback() -> dict[str, Any]:
                     config.em6_bybit_margin_usd() * config.em6_bybit_leverage(), 2
                 ),
                 "open_trades": len(open_rows),
-                "closed_trades": n,
+                "closed_trades": int(closed_stats["closed_trades"]),
                 "win_rate": closed_stats["win_rate"],
                 "total_pnl_closed": closed_stats["total_pnl_closed"],
                 "total_unrealised_pnl": 0.0,
