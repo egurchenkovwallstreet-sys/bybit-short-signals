@@ -8,6 +8,7 @@ from typing import Any
 
 import config
 from signal_engine.live.em6_bybit.nw_entry_filters import (
+    em6_entry_flat_blocked,
     nw_entry_allowed,
     stoch_entry_ok,
     stoch_meta_last_closed,
@@ -453,6 +454,11 @@ def nw_last_closed_arrow_signal(
     k = stochastic_k_smoothed(h_list, l_list, c_list, i)
     if not stoch_entry_ok(required_side, k):
         return None
+    flat_block, flat_meta = em6_entry_flat_blocked(
+        h_list, l_list, i, interval=interval
+    )
+    if flat_block:
+        return None
     stoch = stoch_meta_last_closed(required_side, h_list, l_list, c_list, bar_index=i)
     return NwArrowSignal(
         symbol=symbol,
@@ -465,6 +471,7 @@ def nw_last_closed_arrow_signal(
         pending=False,
         entry_filters={
             **stoch,
+            **flat_meta,
             "signal_tf": interval,
             "entry_logic": "stoch_watch_m15_nw",
             "nw_out": cur_nw,
@@ -512,10 +519,22 @@ def scan_stoch_nw_universe(
         ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, expected)
         if not ok:
             continue
+        flat_block, flat_meta = em6_entry_flat_blocked(
+            h_list, l_list, i, interval=entry_iv
+        )
+        if flat_block:
+            log.debug(
+                "em6 flat skip %s: range %.2f%% <= %.2f%%",
+                sym,
+                flat_meta.get("flat_range_pct"),
+                flat_meta.get("flat_max_range_pct"),
+            )
+            continue
         stoch = stoch_meta_last_closed(expected, h_list, l_list, c_list, bar_index=i)
         filt = {
             **stoch,
             **hmeta,
+            **flat_meta,
             "signal_tf": entry_iv,
             "watch_mode": "stoch_m15",
             "expected_side": expected,

@@ -117,6 +117,9 @@ EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
 EM6_BYBIT_NW_FLAT_BARS = _env_int("EM6_BYBIT_NW_FLAT_BARS", 24)
 EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 2.8)
 EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT", 0.4)
+# Флэт M15: если за N часов диапазон high–low ≤ pct — не входим.
+EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 48.0)
+EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 6.0)
 # Стохастик на баре входа (M15): long ≤ max, short ≥ min (K 14/3).
 EM6_BYBIT_STOCH_K_LEN = _env_int("EM6_BYBIT_STOCH_K_LEN", 14)
 EM6_BYBIT_STOCH_SMOOTH_K = _env_int("EM6_BYBIT_STOCH_SMOOTH_K", 3)
@@ -231,6 +234,22 @@ def em6_bybit_nw_flat_min_range_pct() -> float:
 
 def em6_bybit_nw_flat_min_nw_swing_pct() -> float:
     return max(0.05, float(EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT))
+
+
+def em6_bybit_flat_lookback_hours() -> float:
+    return max(1.0, float(EM6_BYBIT_FLAT_LOOKBACK_HOURS))
+
+
+def em6_bybit_flat_max_range_pct() -> float:
+    return max(0.1, float(EM6_BYBIT_FLAT_MAX_RANGE_PCT))
+
+
+def em6_bybit_flat_lookback_bars(entry_interval: str | None = None) -> int:
+    iv = str(entry_interval or em6_bybit_entry_interval())
+    mins = {"1": 1, "5": 5, "15": 15, "30": 30, "60": 60, "240": 240, "D": 1440}.get(
+        iv, 15
+    )
+    return max(8, int(em6_bybit_flat_lookback_hours() * 60.0 / mins))
 
 
 def em6_bybit_stoch_k_len() -> int:

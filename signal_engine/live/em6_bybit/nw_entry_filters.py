@@ -69,6 +69,42 @@ def nw_flat_swing_pct(out: np.ndarray, *, start: int, end: int) -> float | None:
     return abs(b - a) / abs(b) * 100.0
 
 
+def em6_entry_flat_blocked(
+    highs: list[float],
+    lows: list[float],
+    bar_index: int,
+    *,
+    interval: str | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """
+    True = флэт (диапазон за lookback ≤ порога) → вход/претендент пропускаем.
+    """
+    iv = interval or config.em6_bybit_entry_interval()
+    lookback = config.em6_bybit_flat_lookback_bars(iv)
+    max_range = config.em6_bybit_flat_max_range_pct()
+    start = max(0, bar_index - lookback + 1)
+    bars_used = bar_index - start + 1
+    if bars_used < max(8, lookback // 4):
+        return False, {
+            "flat_block": False,
+            "flat_reason": "warmup",
+            "flat_bars_used": bars_used,
+            "flat_bars_need": lookback,
+        }
+    range_pct = nw_flat_range_pct(highs, lows, start=start, end=bar_index)
+    if range_pct is None:
+        return False, {"flat_block": False, "flat_reason": "nan"}
+    is_flat = range_pct + 1e-9 <= max_range
+    return is_flat, {
+        "flat_block": is_flat,
+        "flat_range_pct": round(range_pct, 4),
+        "flat_max_range_pct": max_range,
+        "flat_lookback_hours": config.em6_bybit_flat_lookback_hours(),
+        "flat_bars_used": bars_used,
+        "flat_interval": iv,
+    }
+
+
 def nw_market_not_flat(
     highs: list[float],
     lows: list[float],
