@@ -213,6 +213,7 @@
   const NW_OVERLAY_MS = 120_000;
   const MAX_NW_ARROWS = 60;
   const CHART_VISIBLE_BARS = 180;
+  const CHART_HEIGHT = 720;
   const candleCache = new Map();
   const ema60Cache = new Map();
   const CHART_GRID_LINE_CAP = 55;
@@ -438,7 +439,17 @@
   function resizeChartEl(el) {
     if (!chartApi || !el) return;
     const w = el.clientWidth || el.parentElement?.clientWidth || 640;
-    if (w > 0) chartApi.resize(w, 360);
+    if (w > 0) chartApi.resize(w, CHART_HEIGHT);
+  }
+
+  function trimSeriesToBars(points, bars) {
+    if (!points.length || !bars.length) return points;
+    const t0 = timeSortKey(bars[0].time);
+    const t1 = timeSortKey(bars[bars.length - 1].time);
+    return points.filter((r) => {
+      const k = timeSortKey(r.time);
+      return k >= t0 && k <= t1;
+    });
   }
 
   function applyChartDefaultView(barCount) {
@@ -457,13 +468,60 @@
     }
   }
 
+  function applyVisiblePriceScale(bars, extraPrices) {
+    if (!chartApi || !chartSeries || !bars.length) return;
+    const visBars = bars.slice(-CHART_VISIBLE_BARS);
+    const extras = (extraPrices || []).filter((p) => p > 0);
+    chartSeries.applyOptions({
+      autoscaleInfoProvider: () => {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const b of visBars) {
+          lo = Math.min(lo, b.low);
+          hi = Math.max(hi, b.high);
+        }
+        for (const p of extras) {
+          lo = Math.min(lo, p);
+          hi = Math.max(hi, p);
+        }
+        if (!Number.isFinite(lo) || !Number.isFinite(hi)) return null;
+        const span = Math.max(hi - lo, hi * 0.008, 1e-12);
+        const pad = span * 0.08;
+        return { priceRange: { minValue: lo - pad, maxValue: hi + pad } };
+      },
+    });
+    try {
+      chartApi.priceScale("right").applyOptions({
+        autoScale: true,
+        scaleMargins: { top: 0.08, bottom: 0.12 },
+      });
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function syncChartViewport(el, bars, loadSeq, resetView, viewKey, extraPrices) {
+    if (loadSeq !== chartLoadSeq || !chartApi) return;
+    resizeChartEl(el);
+    if (!resetView) return;
+    applyVisiblePriceScale(bars, extraPrices);
+    applyChartDefaultView(bars.length);
+    chartViewKey = viewKey;
+    requestAnimationFrame(() => {
+      if (loadSeq !== chartLoadSeq) return;
+      resizeChartEl(el);
+      applyVisiblePriceScale(bars, extraPrices);
+      applyChartDefaultView(bars.length);
+    });
+  }
+
   function ensureChart(el) {
     if (chartApi) return;
     el.innerHTML = "";
     const w = el.clientWidth || el.parentElement?.clientWidth || 640;
     chartApi = window.LightweightCharts.createChart(el, {
       width: w,
-      height: 360,
+      height: CHART_HEIGHT,
       layout: { background: { color: "#0f1419" }, textColor: "#9aa4b2" },
       grid: { vertLines: { color: "#1e2834" }, horzLines: { color: "#1e2834" } },
     });
@@ -482,7 +540,7 @@
       title: "EMA60 5m",
     });
     const resize = () => {
-      if (chartApi && el.clientWidth > 0) chartApi.resize(el.clientWidth, 360);
+      if (chartApi && el.clientWidth > 0) chartApi.resize(el.clientWidth, CHART_HEIGHT);
     };
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(el);
     requestAnimationFrame(resize);
@@ -556,16 +614,18 @@
         title: ov.repaint ? "NW repaint (Vela)" : "NW",
         priceLineVisible: false,
         lastValueVisible: false,
+        autoscaleInfoProvider: () => null,
       });
       lineSeries.push(nwSmootherSeries);
     }
-    const line = (ov.smoother || [])
+    const fullLine = (ov.smoother || [])
       .map((p) => ({
         time: candleTime(p.t, "60"),
         value: Number(p.v),
       }))
       .filter((r) => r.time && Number.isFinite(r.value));
-    nwSmootherSeries.setData(line);
+    const viewBars = bars.slice(-CHART_VISIBLE_BARS);
+    nwSmootherSeries.setData(trimSeriesToBars(fullLine, viewBars));
     const byTime = new Map();
     for (const a of (ov.arrows || []).slice(-MAX_NW_ARROWS)) {
       const time = candleTime(a.bar_ts, "60");
@@ -746,15 +806,9 @@
 
     if (loadSeq !== chartLoadSeq) return;
 
-    resizeChartEl(el);
+    const scaleExtras = [entry, mark];
     if (resetView) {
-      applyChartDefaultView(bars.length);
-      chartViewKey = viewKey;
-      requestAnimationFrame(() => {
-        if (loadSeq !== chartLoadSeq) return;
-        resizeChartEl(el);
-        applyChartDefaultView(bars.length);
-      });
+      syncChartViewport(el, bars, loadSeq, true, viewKey, scaleExtras);
     } else if (prevVisibleRange) {
       try {
         chartApi.timeScale().setVisibleLogicalRange(prevVisibleRange);

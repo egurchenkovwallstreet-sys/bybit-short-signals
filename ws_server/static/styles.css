@@ -2008,7 +2008,7 @@ th { cursor: pointer; color: var(--muted); }
   cursor: pointer;
 }
 .em6b-iv-btn.active { background: rgba(88, 166, 255, 0.2); color: #58a6ff; border-color: rgba(88, 166, 255, 0.45); }
-.em6b-chart { width: 100%; min-height: 360px; border-radius: 10px; overflow: hidden; }
+.em6b-chart { width: 100%; min-height: 720px; border-radius: 10px; overflow: hidden; }
 .em6b-source-note { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
 .paper-card .hint { display: block; font-size: 10px; color: var(--muted); margin-top: 4px; }
 .em6b-side {
