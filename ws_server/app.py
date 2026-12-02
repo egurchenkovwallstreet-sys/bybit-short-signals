@@ -80,12 +80,22 @@ async def em6_bybit_snapshot() -> dict[str, Any]:
     return await asyncio.to_thread(em6_bybit_db.snapshot_for_ui, cache)
 
 
+_EM6_NW_CHART_INTERVALS = frozenset({"15", "30", "60", "240"})
+
+
 @app.get("/api/em6-bybit/nw-chart/{symbol}")
-async def em6_bybit_nw_chart(symbol: str, limit: int = 1000) -> dict[str, Any]:
-    """Линия NW Smoothers (repaint как Vela) и стрелки по закрытым 1h."""
+async def em6_bybit_nw_chart(
+    symbol: str,
+    limit: int = 1000,
+    interval: str = "60",
+) -> dict[str, Any]:
+    """Линия NW Smoothers (repaint как Vela) и стрелки по закрытым барам ТФ."""
     sym = symbol.strip().upper()
     if not sym.endswith("USDT") or not re.match(r"^[A-Z0-9]+USDT$", sym):
         raise HTTPException(400, "symbol")
+    iv = str(interval or "60").strip()
+    if iv not in _EM6_NW_CHART_INTERVALS:
+        raise HTTPException(400, "interval")
     from collector.rest_client import BybitRest
     from signal_engine.live.em6_bybit.nw_chart import build_nw_chart
 
@@ -95,7 +105,7 @@ async def em6_bybit_nw_chart(symbol: str, limit: int = 1000) -> dict[str, Any]:
         await rest.open()
     lim = min(max(int(limit), 100), 1000)
     try:
-        msg = await rest.fetch_klines(sym, "60", limit=lim)
+        msg = await rest.fetch_klines(sym, iv, limit=lim)
     except Exception as exc:
         raise HTTPException(502, str(exc)) from exc
     candles = (msg.get("data") or {}).get("candles") or []
@@ -107,6 +117,7 @@ async def em6_bybit_nw_chart(symbol: str, limit: int = 1000) -> dict[str, Any]:
     def _pack() -> dict[str, Any]:
         pack = build_nw_chart(closes, stamps)
         pack["symbol"] = sym
+        pack["interval"] = iv
         return pack
 
     return await asyncio.to_thread(_pack)

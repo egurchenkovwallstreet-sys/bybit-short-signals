@@ -208,9 +208,11 @@
   let priceLines = [];
   let lastChartVisualRefresh = 0;
   let nwOverlayFetchedAt = 0;
+  let nwOverlayCacheKey = "";
   let chartScaleSubscribed = false;
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
+  const NW_CHART_INTERVALS = new Set(["15", "30", "60", "240"]);
   const MAX_NW_ARROWS = 60;
   const CHART_VISIBLE_BARS = 180;
   const CHART_HEIGHT = 720;
@@ -227,6 +229,21 @@
 
   function findCandidate(symbol) {
     return (lastData?.candidates || []).find((r) => r.symbol === symbol);
+  }
+
+  function isNwChartInterval(iv) {
+    return NW_CHART_INTERVALS.has(String(iv || ""));
+  }
+
+  function chartTfLabel(iv) {
+    const x = String(iv || chartInterval);
+    if (x === "60") return "1h";
+    if (x === "240") return "4h";
+    if (x === "15") return "15m";
+    if (x === "30") return "30m";
+    if (x === "5") return "5m";
+    if (x === "1") return "1m";
+    return x;
   }
 
   function candleTime(raw, interval) {
@@ -266,7 +283,7 @@
   }
 
   async function fetchCandles(symbol, interval, forceRefresh) {
-    const bars = interval === "1" ? "360" : "240";
+    const bars = interval === "1" ? "360" : isNwChartInterval(interval) ? "500" : "240";
     const key = `${symbol}:${interval}`;
     if (!forceRefresh && candleCache.has(key)) {
       return candleCache.get(key);
@@ -454,21 +471,28 @@
     }, 300);
   }
 
+  function syncChartTfButtons() {
+    const wrap = document.getElementById("em6b-chart-wrap");
+    if (!wrap) return;
+    wrap.querySelectorAll(".em6b-iv-btn").forEach((b) => {
+      b.classList.toggle("active", b.getAttribute("data-iv") === chartInterval);
+    });
+  }
+
   function bindChartTf() {
     const wrap = document.getElementById("em6b-chart-wrap");
     if (!wrap || wrap.dataset.tfBound) return;
     wrap.dataset.tfBound = "1";
     wrap.querySelectorAll(".em6b-iv-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const iv = btn.getAttribute("data-iv") || "1";
+        const iv = btn.getAttribute("data-iv") || "60";
         if (iv === chartInterval) return;
         chartInterval = iv;
-        wrap.querySelectorAll(".em6b-iv-btn").forEach((b) => {
-          b.classList.toggle("active", b.getAttribute("data-iv") === iv);
-        });
+        syncChartTfButtons();
         if (lastChartCtx) showEm6Chart(lastChartCtx, true);
       });
     });
+    syncChartTfButtons();
   }
 
   function priceAtStretch(ema, side, stretchPct) {
@@ -648,10 +672,12 @@
     priceLines = [];
   }
 
-  async function fetchNwOverlay(symbol) {
+  async function fetchNwOverlay(symbol, interval) {
+    const iv = String(interval || chartInterval);
     try {
+      const q = new URLSearchParams({ limit: "1000", interval: iv });
       const resp = await fetch(
-        `/api/em6-bybit/nw-chart/${encodeURIComponent(symbol)}?limit=1000`
+        `/api/em6-bybit/nw-chart/${encodeURIComponent(symbol)}?${q}`
       );
       if (!resp.ok) return null;
       return await resp.json();
@@ -660,33 +686,42 @@
     }
   }
 
-  async function applyNwSmootherOverlay(bars, symbol, loadSeq, force) {
+  async function applyNwSmootherOverlay(bars, symbol, interval, loadSeq, force) {
+    const iv = String(interval || chartInterval);
+    const cacheKey = `${symbol}:${iv}`;
     const now = Date.now();
     if (
       !force &&
+      nwOverlayCacheKey === cacheKey &&
       nwOverlayFetchedAt > 0 &&
       now - nwOverlayFetchedAt < NW_OVERLAY_MS &&
       nwSmootherSeries
     ) {
       return;
     }
-    const ov = await fetchNwOverlay(symbol);
+    const ov = await fetchNwOverlay(symbol, iv);
     nwOverlayFetchedAt = now;
+    nwOverlayCacheKey = cacheKey;
     if (loadSeq !== chartLoadSeq || !ov || !chartApi || !chartSeries) return;
+    const lineTitle = ov.repaint
+      ? `NW ${chartTfLabel(iv)} repaint`
+      : `NW ${chartTfLabel(iv)}`;
     if (!nwSmootherSeries) {
       nwSmootherSeries = chartApi.addLineSeries({
         color: "#c084fc",
         lineWidth: 2,
-        title: ov.repaint ? "NW repaint (Vela)" : "NW",
+        title: lineTitle,
         priceLineVisible: false,
         lastValueVisible: false,
         autoscaleInfoProvider: () => null,
       });
       lineSeries.push(nwSmootherSeries);
+    } else {
+      nwSmootherSeries.applyOptions({ title: lineTitle });
     }
     const fullLine = (ov.smoother || [])
       .map((p) => ({
-        time: candleTime(p.t, "60"),
+        time: candleTime(p.t, iv),
         value: Number(p.v),
       }))
       .filter((r) => r.time && Number.isFinite(r.value));
@@ -694,7 +729,7 @@
     nwSmootherSeries.setData(trimSeriesToBars(fullLine, viewBars));
     const byTime = new Map();
     for (const a of (ov.arrows || []).slice(-MAX_NW_ARROWS)) {
-      const time = candleTime(a.bar_ts, "60");
+      const time = candleTime(a.bar_ts, iv);
       if (!time) continue;
       const key = typeof time === "object" ? JSON.stringify(time) : String(time);
       byTime.set(key, {
@@ -761,12 +796,12 @@
     selectedChartSymbol = base.symbol;
     markChartSelectedRow(base.symbol);
     bindChartTf();
+    syncChartTfButtons();
     wrap.hidden = false;
     const kind = base.kind === "candidate" ? "претендент" : "позиция";
     const nw = isNwMode(lastData);
-    if (nw && chartInterval !== "60" && chartInterval !== "1" && chartInterval !== "5") chartInterval = "60";
-    const tfLabel =
-      chartInterval === "60" ? "1h" : chartInterval === "1" ? "1m" : chartInterval === "5" ? "5m" : chartInterval;
+    if (nw && !isNwChartInterval(chartInterval)) chartInterval = "60";
+    const tfLabel = chartTfLabel(chartInterval);
     const viewKey = `${base.symbol}:${chartInterval}`;
     const resetView = !!forceRefresh || viewKey !== chartViewKey;
     if (resetView) {
@@ -789,6 +824,7 @@
     if (resetView) {
       lastChartVisualRefresh = 0;
       nwOverlayFetchedAt = 0;
+      nwOverlayCacheKey = "";
       title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel} · загрузка…`;
       clearOverlays();
       if (chartSeries) chartSeries.setData([]);
@@ -805,7 +841,7 @@
 
     const smootherUi =
       nw && String(lastData?.summary?.entry_mode || "").toLowerCase().includes("smoother");
-    const showNwBands = nw && chartInterval === "60";
+    const showNwBands = nw && isNwChartInterval(chartInterval);
     const upnlHint =
       base.kind === "open" && base.unrealised_pnl != null
         ? ` · uPnL $${num(base.unrealised_pnl)} (${pct(base.roe_pct)})`
@@ -835,7 +871,13 @@
     if (showNwBands) {
       if (ema60Series) ema60Series.setData([]);
       if (smootherUi) {
-        await applyNwSmootherOverlay(bars, base.symbol, loadSeq, forceRefresh || resetView);
+        await applyNwSmootherOverlay(
+          bars,
+          base.symbol,
+          chartInterval,
+          loadSeq,
+          forceRefresh || resetView
+        );
       } else {
         const bands = nwFields(base);
         if (bands.out > 0) addPriceLine(bands.out, "#f0b429", "NW out");

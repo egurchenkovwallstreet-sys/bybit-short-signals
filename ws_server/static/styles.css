@@ -1996,7 +1996,7 @@ th { cursor: pointer; color: var(--muted); }
 .em6b-cand-grid .em6b-cand-pick:hover { color: #58a6ff; }
 .em6b-chart-wrap { margin-top: 12px; }
 .em6b-chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.em6b-chart-head h4 { margin: 0; flex: 1 1 200px; }
+.em6b-chart-head h4 { margin: 0; flex: 1 1 200px; min-width: 0; }
 .em6b-chart-hud {
   display: flex;
   flex-wrap: wrap;

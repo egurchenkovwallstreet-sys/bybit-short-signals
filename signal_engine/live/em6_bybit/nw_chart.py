@@ -34,4 +34,5 @@ def build_nw_chart(
         "repaint": repaint,
         "smoother": smoother,
         "arrows": arrows,
+        "interval": None,
     }
