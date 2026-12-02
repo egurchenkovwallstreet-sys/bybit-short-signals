@@ -29,6 +29,7 @@
   let chartInterval = "15";
   let stochKSeries = null;
   let stochDSeries = null;
+  let stochPriceLines = [];
 
   function isNwMode(_data) {
     return true;
@@ -535,6 +536,26 @@
     } catch (_) {
       /* ignore */
     }
+    stochPriceLines = [];
+    for (const [price, title, color] of [
+      [80, "перекуп", "rgba(239, 68, 68, 0.7)"],
+      [20, "перепрод", "rgba(34, 197, 94, 0.7)"],
+    ]) {
+      try {
+        stochPriceLines.push(
+          stochKSeries.createPriceLine({
+            price,
+            color,
+            lineWidth: 1,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title,
+          })
+        );
+      } catch (_) {
+        /* ignore */
+      }
+    }
   }
 
   function applyStochasticOverlay(bars) {
@@ -834,6 +855,7 @@
     }
     stochKSeries = null;
     stochDSeries = null;
+    stochPriceLines = [];
     lineSeries.forEach((s) => {
       try {
         chartApi.removeSeries(s);
