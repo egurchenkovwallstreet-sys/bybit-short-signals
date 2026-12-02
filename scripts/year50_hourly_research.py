@@ -20,6 +20,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "year50_cache"
 OUT = ROOT / "data" / "year50_research_report.json"
+MIN_TEST_TRADES = 8
+STRICT_WR = 60.0
+STRICT_PF = 1.0
+STRICT_MIN_SYMBOLS = 8
+RELAX_WR = 58.0
+RELAX_PF = 0.98
+RELAX_MIN_SYMBOLS = 5
 CACHE.mkdir(parents=True, exist_ok=True)
 (ROOT / "data").mkdir(parents=True, exist_ok=True)
 
@@ -411,9 +418,21 @@ def build_grid() -> list[tuple[RuleSpec, ExitSpec]]:
         )
 
     exits: list[ExitSpec] = []
-    for sa, ta in ((1.2, 2.4), (1.5, 2.0), (1.8, 2.5), (1.5, 3.0)):
-        exits.append(ExitSpec("atr_bracket", {"atr_lb": 14, "stop_atr": sa, "tp_atr": ta, "max_bars": 36}))
-        exits.append(ExitSpec("atr_trail", {"atr_lb": 14, "stop_atr": sa, "tp_atr": ta, "max_bars": 48, "trail_atr": 1.0}))
+    for sa, ta in ((1.0, 2.0), (1.2, 2.4), (1.5, 2.0), (1.8, 2.5), (1.5, 3.0), (2.0, 3.0)):
+        for mb in (24, 36, 48):
+            exits.append(ExitSpec("atr_bracket", {"atr_lb": 14, "stop_atr": sa, "tp_atr": ta, "max_bars": mb}))
+        exits.append(
+            ExitSpec(
+                "atr_trail",
+                {"atr_lb": 14, "stop_atr": sa, "tp_atr": ta, "max_bars": 48, "trail_atr": 0.8},
+            )
+        )
+        exits.append(
+            ExitSpec(
+                "atr_trail",
+                {"atr_lb": 14, "stop_atr": sa, "tp_atr": ta, "max_bars": 72, "trail_atr": 1.2},
+            )
+        )
     pairs = []
     for r in rules:
         for e in exits:
@@ -421,19 +440,71 @@ def build_grid() -> list[tuple[RuleSpec, ExitSpec]]:
     return pairs
 
 
+def row_key(row: dict) -> str:
+    return json.dumps(
+        {
+            "rule": row["rule"],
+            "rp": row["rule_params"],
+            "exit": row["exit"],
+            "ep": row["exit_params"],
+            "kind": row["kind"],
+        },
+        sort_keys=True,
+    )
+
+
+def aggregate_rows(rows: list[dict]) -> dict:
+    n_sym = len(rows)
+    tot_n = sum(r["all"]["n"] for r in rows)
+    test_n = sum(r["test"]["n"] for r in rows)
+    avg_wr = statistics.mean(r["test"]["wr"] for r in rows)
+    avg_pf = statistics.mean(r["test"]["pf"] for r in rows)
+    avg_all_wr = statistics.mean(r["all"]["wr"] for r in rows)
+    avg_all_pf = statistics.mean(r["all"]["pf"] for r in rows)
+    return {
+        "symbols_ok": n_sym,
+        "trades_all": tot_n,
+        "trades_test": test_n,
+        "avg_test_wr": round(avg_wr, 2),
+        "avg_test_pf": round(avg_pf, 3),
+        "avg_all_wr": round(avg_all_wr, 2),
+        "avg_all_pf": round(avg_all_pf, 3),
+        "sample_symbols": [r["symbol"] for r in rows[:5]],
+    }
+
+
+def rank_score(agg: dict) -> float:
+    wr = float(agg["avg_test_wr"])
+    pf = max(float(agg["avg_test_pf"]), 0.01)
+    n = float(agg["trades_test"])
+    sym = float(agg["symbols_ok"])
+    if wr < 52 or pf < 0.85:
+        return -1.0
+    return (wr / 100.0) * math.log(pf) * math.sqrt(n) * (1.0 + sym / 50.0)
+
+
 def main() -> None:
     print("=== Year-50 hourly rule mining ===", flush=True)
-    syms = linear_usdt_symbols()
-    print(f"linear USDT symbols: {len(syms)}", flush=True)
-    top50 = rank_top50(syms)
+    top50: list[str] = []
+    if OUT.is_file():
+        try:
+            prev = json.loads(OUT.read_text(encoding="utf-8"))
+            top50 = list(prev.get("top50") or [])
+        except (json.JSONDecodeError, OSError):
+            top50 = []
+    if len(top50) < 50:
+        syms = linear_usdt_symbols()
+        print(f"linear USDT symbols: {len(syms)}", flush=True)
+        top50 = rank_top50(syms)
     print(f"TOP50: {top50}", flush=True)
 
     pairs = build_grid()
-    best_valid: list[dict] = []
+    print(f"grid pairs: {len(pairs)}", flush=True)
+    pool: list[dict] = []
 
     for sym_i, sym in enumerate(top50):
         bars = fetch_1h(sym)
-        if len(bars) < 4000:
+        if len(bars) < 3500:
             continue
         b = bars_to_np(bars)
         split = int(len(b["c"]) * TRAIN_FRAC)
@@ -445,13 +516,11 @@ def main() -> None:
             st_te = stats(test_pnls)
             comb = train_pnls + test_pnls
             st_all = stats(comb)
-            if st_te["n"] < 15:
+            if st_te["n"] < MIN_TEST_TRADES:
                 continue
-            if st_te["wr"] < 60.0 or st_te["pf"] < 1.0:
+            if st_all["n"] < 20:
                 continue
-            if st_all["wr"] < 58.0 or st_all["pf"] < 0.95:
-                continue
-            best_valid.append(
+            pool.append(
                 {
                     "symbol": sym,
                     "rule": rule.name,
@@ -464,55 +533,87 @@ def main() -> None:
                     "all": st_all,
                 }
             )
-        print(f"  done {sym_i+1}/{len(top50)} {sym} valid_rows={len(best_valid)}", flush=True)
+        print(f"  done {sym_i+1}/{len(top50)} {sym} pool={len(pool)}", flush=True)
 
     by_key: dict[str, list] = {}
-    for row in best_valid:
-        key = json.dumps(
-            {
-                "rule": row["rule"],
-                "rp": row["rule_params"],
-                "exit": row["exit"],
-                "ep": row["exit_params"],
-                "kind": row["kind"],
-            },
-            sort_keys=True,
-        )
-        by_key.setdefault(key, []).append(row)
+    for row in pool:
+        by_key.setdefault(row_key(row), []).append(row)
 
-    aggregated = []
+    all_aggs: list[dict] = []
     for key, rows in by_key.items():
-        n_sym = len(rows)
-        if n_sym < 8:
-            continue
-        tot_n = sum(r["all"]["n"] for r in rows)
-        avg_wr = statistics.mean(r["test"]["wr"] for r in rows)
-        avg_pf = statistics.mean(r["test"]["pf"] for r in rows)
-        if avg_wr < 60 or avg_pf < 1.0:
-            continue
         meta = json.loads(key)
-        aggregated.append(
+        agg = {**meta, **aggregate_rows(rows)}
+        agg["score"] = round(rank_score(agg), 4)
+        all_aggs.append(agg)
+
+    strict = [
+        a
+        for a in all_aggs
+        if a["symbols_ok"] >= STRICT_MIN_SYMBOLS
+        and a["avg_test_wr"] >= STRICT_WR
+        and a["avg_test_pf"] >= STRICT_PF
+    ]
+    relaxed = [
+        a
+        for a in all_aggs
+        if a["symbols_ok"] >= RELAX_MIN_SYMBOLS
+        and a["avg_test_wr"] >= RELAX_WR
+        and a["avg_test_pf"] >= RELAX_PF
+        and a["trades_test"] >= 60
+    ]
+
+    near_miss = sorted(
+        [a for a in all_aggs if a["score"] > 0],
+        key=lambda x: (-x["score"], -x["trades_all"]),
+    )[:40]
+
+    strict.sort(key=lambda x: (-x["trades_all"], -x["avg_test_wr"]))
+    relaxed.sort(key=lambda x: (-x["trades_all"], -x["avg_test_wr"]))
+
+    proposed: list[dict] = []
+    src = strict[:5] if strict else relaxed[:8] if relaxed else near_miss[:5]
+    for a in src:
+        proposed.append(
             {
-                **meta,
-                "symbols_ok": n_sym,
-                "trades_all": tot_n,
-                "avg_test_wr": avg_wr,
-                "avg_test_pf": avg_pf,
-                "sample_symbols": [r["symbol"] for r in rows[:5]],
+                "kind": a["kind"],
+                "entry_rule": a["rule"],
+                "entry_params": a["rp"],
+                "exit_rule": a["exit"],
+                "exit_params": a["ep"],
+                "evidence": {
+                    "symbols_ok": a["symbols_ok"],
+                    "trades_test": a["trades_test"],
+                    "avg_test_wr": a["avg_test_wr"],
+                    "avg_test_pf": a["avg_test_pf"],
+                },
             }
         )
 
-    aggregated.sort(key=lambda x: (-x["trades_all"], -x["avg_test_wr"]))
     report = {
         "top50": top50,
         "start_ms": START_MS,
         "end_ms": NOW_MS,
-        "constraints": {"min_wr_test_pct": 60, "min_pf_test": 1.0, "min_symbols": 8},
-        "rule_sets_passing": aggregated[:25],
-        "per_symbol_hits": len(best_valid),
+        "pool_rows": len(pool),
+        "constraints": {
+            "strict": {
+                "min_wr_test_pct": STRICT_WR,
+                "min_pf_test": STRICT_PF,
+                "min_symbols": STRICT_MIN_SYMBOLS,
+            },
+            "relaxed": {
+                "min_wr_test_pct": RELAX_WR,
+                "min_pf_test": RELAX_PF,
+                "min_symbols": RELAX_MIN_SYMBOLS,
+                "min_trades_test": 60,
+            },
+        },
+        "rule_sets_passing_strict": strict[:25],
+        "rule_sets_passing_relaxed": relaxed[:25],
+        "rule_sets_near_miss": near_miss,
+        "proposed_rules_draft": proposed,
     }
     OUT.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps(report, indent=2)[:12000], flush=True)
+    print(json.dumps(report, indent=2)[:14000], flush=True)
     print(f"\nWrote {OUT}", flush=True)
 
 
