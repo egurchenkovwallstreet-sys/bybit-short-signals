@@ -104,6 +104,61 @@ def nw_market_not_flat(
     return ok, meta
 
 
+def _stoch_raw_k(
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    i: int,
+    k_len: int,
+) -> float | None:
+    if i < k_len - 1:
+        return None
+    seg_h = highs[i - k_len + 1 : i + 1]
+    seg_l = lows[i - k_len + 1 : i + 1]
+    if not seg_h:
+        return None
+    hh = max(seg_h)
+    ll = min(seg_l)
+    c = float(closes[i])
+    if hh <= ll:
+        return 50.0
+    return (c - ll) / (hh - ll) * 100.0
+
+
+def stochastic_k_smoothed(
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    bar_index: int,
+    *,
+    k_len: int | None = None,
+    smooth_k: int | None = None,
+) -> float | None:
+    """%K (14,3) на close бара bar_index — как на графике."""
+    k_len = k_len or config.em6_bybit_stoch_k_len()
+    smooth_k = smooth_k or config.em6_bybit_stoch_smooth_k()
+    need = k_len - 1 + max(smooth_k, 1) - 1
+    if bar_index < need:
+        return None
+    raw: list[float] = []
+    for i in range(k_len - 1, bar_index + 1):
+        v = _stoch_raw_k(highs, lows, closes, i, k_len)
+        if v is None:
+            return None
+        raw.append(v)
+    if len(raw) < smooth_k:
+        return None
+    return sum(raw[-smooth_k:]) / smooth_k
+
+
+def stoch_entry_ok(side: Side, k: float | None) -> bool:
+    if k is None or not np.isfinite(k):
+        return False
+    if side == "long":
+        return k <= config.em6_bybit_stoch_long_max()
+    return k >= config.em6_bybit_stoch_short_min()
+
+
 def nw_entry_allowed(
     *,
     side: Side,
@@ -111,17 +166,26 @@ def nw_entry_allowed(
     current_nw: float,
     highs: list[float],
     lows: list[float],
+    closes: list[float],
     out: np.ndarray,
+    interval: str = "60",
 ) -> tuple[bool, dict[str, Any]]:
     flat_ok, flat_meta = nw_market_not_flat(highs, lows, out, bar_index)
     prev_nw = nw_previous_same_side_out(out, bar_index, side)
     struct_ok = nw_arrow_structure_ok(side, current_nw, prev_nw)
+    stoch_k = stochastic_k_smoothed(highs, lows, closes, bar_index)
+    apply_stoch = interval == config.em6_bybit_entry_interval()
+    stoch_ok = stoch_entry_ok(side, stoch_k) if apply_stoch else True
     meta: dict[str, Any] = {
         **flat_meta,
         "structure_ok": struct_ok,
         "nw_out": current_nw,
         "prev_same_side_nw_out": prev_nw,
+        "stoch_k": round(stoch_k, 2) if stoch_k is not None else None,
+        "stoch_ok": stoch_ok if apply_stoch else None,
+        "stoch_long_max": config.em6_bybit_stoch_long_max(),
+        "stoch_short_min": config.em6_bybit_stoch_short_min(),
     }
-    ok = flat_ok and struct_ok
+    ok = flat_ok and struct_ok and stoch_ok
     meta["entry_filters_ok"] = ok
     return ok, meta

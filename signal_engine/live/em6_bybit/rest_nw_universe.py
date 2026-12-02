@@ -211,7 +211,9 @@ def nw_arrows_for_closes(
                 current_nw=cur_nw,
                 highs=h_list,
                 lows=l_list,
+                closes=c_list,
                 out=out_line,
+                interval=interval,
             )
             if allowed:
                 filt["signal_tf"] = interval

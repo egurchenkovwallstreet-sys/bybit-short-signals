@@ -117,6 +117,11 @@ EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
 EM6_BYBIT_NW_FLAT_BARS = _env_int("EM6_BYBIT_NW_FLAT_BARS", 24)
 EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 2.8)
 EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT", 0.4)
+# Стохастик на баре входа (M15): long ≤ max, short ≥ min (K 14/3).
+EM6_BYBIT_STOCH_K_LEN = _env_int("EM6_BYBIT_STOCH_K_LEN", 14)
+EM6_BYBIT_STOCH_SMOOTH_K = _env_int("EM6_BYBIT_STOCH_SMOOTH_K", 3)
+EM6_BYBIT_STOCH_LONG_MAX = _env_float("EM6_BYBIT_STOCH_LONG_MAX", 30.0)
+EM6_BYBIT_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_STOCH_SHORT_MIN", 70.0)
 
 
 def em6_bybit_use_nw_entry() -> bool:
@@ -223,6 +228,22 @@ def em6_bybit_nw_flat_min_range_pct() -> float:
 
 def em6_bybit_nw_flat_min_nw_swing_pct() -> float:
     return max(0.05, float(EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT))
+
+
+def em6_bybit_stoch_k_len() -> int:
+    return max(3, int(EM6_BYBIT_STOCH_K_LEN))
+
+
+def em6_bybit_stoch_smooth_k() -> int:
+    return max(1, int(EM6_BYBIT_STOCH_SMOOTH_K))
+
+
+def em6_bybit_stoch_long_max() -> float:
+    return float(EM6_BYBIT_STOCH_LONG_MAX)
+
+
+def em6_bybit_stoch_short_min() -> float:
+    return float(EM6_BYBIT_STOCH_SHORT_MIN)
 
 
 # EMA6 Bybit: адаптивный порог отрыва и pre-entry остывание (только live Demo).

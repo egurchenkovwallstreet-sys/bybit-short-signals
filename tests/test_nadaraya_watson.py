@@ -17,6 +17,8 @@ from signal_engine.live.em6_bybit.nadaraya_watson import (
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     nw_arrow_structure_ok,
     nw_flat_range_pct,
+    stoch_entry_ok,
+    stochastic_k_smoothed,
 )
 
 
@@ -76,6 +78,19 @@ class TestNadarayaWatson(unittest.TestCase):
         stamps = [i * 3_600_000 for i in range(n)]
         last = last_historical_arrow(closes, stamps, h=8.0, window=500, repaint=False)
         self.assertTrue(last is None or "side" in last)
+
+    def test_stochastic_entry(self) -> None:
+        closes = [100.0] * 20 + [90.0]
+        lows = closes[:]
+        highs = [c + 2 for c in closes]
+        for _ in range(10):
+            closes.append(91.0)
+            lows.append(89.0)
+            highs.append(93.0)
+        k = stochastic_k_smoothed(highs, lows, closes, len(closes) - 1, k_len=14, smooth_k=3)
+        self.assertIsNotNone(k)
+        assert k is not None
+        self.assertTrue(stoch_entry_ok("long", k) or not stoch_entry_ok("short", k))
 
     def test_flat_range_pct(self) -> None:
         highs = [101.0, 102.0, 103.0]
