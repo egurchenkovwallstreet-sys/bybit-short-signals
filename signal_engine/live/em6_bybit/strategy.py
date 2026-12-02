@@ -92,6 +92,7 @@ class Em6BybitStrategy:
     _last_universe_ms: int = -1
     _last_universe_done_ms: int = -1
     _universe_scan_running: bool = False
+    _last_universe_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
     _universe_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _last_candidate_ms: int = -1
     _last_open_ms: int = -1
@@ -1183,10 +1184,14 @@ class Em6BybitStrategy:
                     cand, now_ms, since_ms=since
                 )
             with self._universe_lock:
-                for sym in list(self._watch.keys()):
-                    if sym not in keep:
-                        del self._watch[sym]
-                self._watch.update(built)
+                merged = {
+                    sym: w
+                    for sym, w in self._watch.items()
+                    if sym in self.open_trades
+                }
+                merged.update(built)
+                self._watch = merged
+                self._last_universe_watch = dict(built)
             for sig in stoch_scan.entries:
                 self._handle_closed_arrow(states, sig, now_ms)
             return
@@ -1641,8 +1646,20 @@ class Em6BybitStrategy:
         cand_rows = []
         by_column: dict[str, list[dict]] = {}
         with self._universe_lock:
-            watch_snapshot = list(self._watch.values())
-            scan_in_progress = self._universe_scan_running and not watch_snapshot
+            scan_in_progress = self._universe_scan_running
+            live_watch = [
+                w for w in self._watch.values() if w.symbol not in self.open_trades
+            ]
+            watch_snapshot = list(
+                live_watch
+                if live_watch
+                else (
+                    self._last_universe_watch.values()
+                    if scan_in_progress and self._last_universe_watch
+                    else []
+                )
+            )
+        watch_stale = scan_in_progress and not live_watch and bool(watch_snapshot)
         if config.em6_bybit_use_nw_entry():
             for w in sorted(
                 watch_snapshot,
@@ -1701,6 +1718,7 @@ class Em6BybitStrategy:
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "watch_count": len(cand_rows),
                 "universe_scan_in_progress": scan_in_progress,
+                "watch_list_stale": watch_stale,
                 "last_universe_scan_ms": self._last_universe_done_ms
                 if self._last_universe_done_ms >= 0
                 else None,

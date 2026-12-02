@@ -90,7 +90,9 @@
         s.watch_count ?? 0
       }</div><span class="hint">${
         s.universe_scan_in_progress
-          ? `скан top-${s.nw_universe_top ?? 500}… ~3–4 мин`
+          ? s.watch_list_stale
+            ? `обновление top-${s.nw_universe_top ?? 500}… (список с прошлого скана)`
+            : `скан top-${s.nw_universe_top ?? 500}… ~3–4 мин`
           : s.last_universe_scan_ms
             ? `обновлено ${ts(s.last_universe_scan_ms)}`
             : ""
