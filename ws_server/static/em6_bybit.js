@@ -252,7 +252,7 @@
   let entryChartMarker = null;
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
-  const NW_CHART_INTERVALS = new Set(["15", "30", "60", "240"]);
+  const NW_CHART_INTERVALS = new Set(["5", "15", "30", "60", "240"]);
   const MAX_NW_ARROWS = 60;
   const CHART_VISIBLE_BARS = 180;
   const CHART_HEIGHT = 720;

@@ -89,7 +89,7 @@ async def em6_bybit_snapshot() -> dict[str, Any]:
     return await asyncio.to_thread(em6_bybit_db.snapshot_for_ui, engine_cache)
 
 
-_EM6_NW_CHART_INTERVALS = frozenset({"15", "30", "60", "240"})
+_EM6_NW_CHART_INTERVALS = frozenset({"5", "15", "30", "60", "240"})
 
 
 @app.get("/api/em6-bybit/nw-chart/{symbol}")
