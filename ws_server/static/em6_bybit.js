@@ -25,6 +25,7 @@
   let chartSeries = null;
   let ema60Series = null;
   let lineSeries = [];
+  let nwSmootherSeries = null;
   let chartInterval = "60";
 
   function isNwMode(data) {
@@ -484,7 +485,55 @@
     priceLines = [];
   }
 
+  async function fetchNwOverlay(symbol) {
+    try {
+      const resp = await fetch(
+        `/api/em6-bybit/nw-chart/${encodeURIComponent(symbol)}?limit=1000`
+      );
+      if (!resp.ok) return null;
+      return await resp.json();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function applyNwSmootherOverlay(bars, symbol, loadSeq) {
+    const ov = await fetchNwOverlay(symbol);
+    if (loadSeq !== chartLoadSeq || !ov || !chartApi || !chartSeries) return;
+    if (!nwSmootherSeries) {
+      nwSmootherSeries = chartApi.addLineSeries({
+        color: "#c084fc",
+        lineWidth: 2,
+        title: ov.repaint ? "NW repaint (Vela)" : "NW",
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      lineSeries.push(nwSmootherSeries);
+    }
+    const line = (ov.smoother || [])
+      .map((p) => ({
+        time: candleTime(p.t, "60"),
+        value: Number(p.v),
+      }))
+      .filter((r) => r.time && Number.isFinite(r.value));
+    nwSmootherSeries.setData(line);
+    const markers = (ov.arrows || [])
+      .map((a) => ({
+        time: candleTime(a.bar_ts, "60"),
+        position: a.side === "long" ? "belowBar" : "aboveBar",
+        color: a.side === "long" ? "#22c55e" : "#ef4444",
+        shape: a.side === "long" ? "arrowUp" : "arrowDown",
+      }))
+      .filter((m) => m.time);
+    try {
+      chartSeries.setMarkers(markers);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
   function clearOverlays() {
+    nwSmootherSeries = null;
     lineSeries.forEach((s) => {
       try {
         chartApi.removeSeries(s);
@@ -563,9 +612,15 @@
       chartInterval === "5" ? bars : await fetchCandles(base.symbol, "5", refresh);
     if (loadSeq !== chartLoadSeq) return;
 
+    const smootherUi =
+      nw && String(lastData?.summary?.entry_mode || "").toLowerCase().includes("smoother");
     const showNwBands = nw && chartInterval === "60";
     title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
-      showNwBands ? " · NW bands" : " · EMA60 (5m) + сетка"
+      showNwBands
+        ? smootherUi
+          ? " · NW Smoothers (repaint)"
+          : " · NW bands"
+        : " · EMA60 (5m) + сетка"
     }`;
     if (!bars.length) {
       title.textContent += " — нет свечей (обновите позже)";
@@ -584,10 +639,14 @@
 
     if (showNwBands) {
       if (ema60Series) ema60Series.setData([]);
-      const bands = nwFields(base);
-      if (bands.out > 0) addPriceLine(bands.out, "#f0b429", "NW out");
-      if (bands.upper > 0) addPriceLine(bands.upper, "#ff6b6b", "Upper");
-      if (bands.lower > 0) addPriceLine(bands.lower, "#51cf66", "Lower");
+      if (smootherUi) {
+        await applyNwSmootherOverlay(bars, base.symbol, loadSeq);
+      } else {
+        const bands = nwFields(base);
+        if (bands.out > 0) addPriceLine(bands.out, "#f0b429", "NW out");
+        if (bands.upper > 0) addPriceLine(bands.upper, "#ff6b6b", "Upper");
+        if (bands.lower > 0) addPriceLine(bands.lower, "#51cf66", "Lower");
+      }
     } else {
     const emaLine = ema60LineOnChart(bars, bars5, chartInterval);
     if (ema60Series && emaLine.length) {

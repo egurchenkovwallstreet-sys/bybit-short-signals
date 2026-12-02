@@ -80,6 +80,38 @@ async def em6_bybit_snapshot() -> dict[str, Any]:
     return await asyncio.to_thread(em6_bybit_db.snapshot_for_ui, cache)
 
 
+@app.get("/api/em6-bybit/nw-chart/{symbol}")
+async def em6_bybit_nw_chart(symbol: str, limit: int = 1000) -> dict[str, Any]:
+    """Линия NW Smoothers (repaint как Vela) и стрелки по закрытым 1h."""
+    sym = symbol.strip().upper()
+    if not sym.endswith("USDT") or not re.match(r"^[A-Z0-9]+USDT$", sym):
+        raise HTTPException(400, "symbol")
+    from collector.rest_client import BybitRest
+    from signal_engine.live.em6_bybit.nw_chart import build_nw_chart
+
+    rest: BybitRest | None = getattr(app.state, "bybit_rest", None)
+    if rest is None:
+        rest = BybitRest()
+        await rest.open()
+    lim = min(max(int(limit), 100), 1000)
+    try:
+        msg = await rest.fetch_klines(sym, "60", limit=lim)
+    except Exception as exc:
+        raise HTTPException(502, str(exc)) from exc
+    candles = (msg.get("data") or {}).get("candles") or []
+    if not candles:
+        return {"symbol": sym, "smoother": [], "arrows": []}
+    closes = [float(c.get("close") or 0) for c in candles]
+    stamps = [int(c.get("timestamp") or 0) for c in candles]
+
+    def _pack() -> dict[str, Any]:
+        pack = build_nw_chart(closes, stamps)
+        pack["symbol"] = sym
+        return pack
+
+    return await asyncio.to_thread(_pack)
+
+
 @app.get("/api/em6-bybit/stats")
 async def em6_bybit_stats(limit: int = 5000) -> dict[str, Any]:
     from signal_engine.live.em6_bybit.store import Em6BybitStore

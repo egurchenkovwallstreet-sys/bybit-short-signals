@@ -83,6 +83,66 @@ def _gauss_weights(h: float, window: int) -> np.ndarray:
     return np.exp(-(i**2) / (h * h * 2.0))
 
 
+def nw_repaint_series(
+    closes: np.ndarray,
+    *,
+    h: float = 8.0,
+    span: int = 500,
+) -> np.ndarray:
+    """Repainting NW (LuxAlgo / Vela): симметричное ядро, бары с обеих сторон."""
+    n = len(closes)
+    out = np.full(n, np.nan)
+    if n < 3:
+        return out
+    span = max(50, int(span))
+    denom = h * h * 2.0
+    for t in range(n):
+        j0 = max(0, t - span + 1)
+        j1 = min(n, t + span)
+        idx = np.arange(j0, j1, dtype=float)
+        d = t - idx
+        w = np.exp(-(d * d) / denom)
+        seg = closes[j0:j1]
+        if not np.all(np.isfinite(seg)) or w.sum() <= 0:
+            continue
+        out[t] = float(np.dot(seg, w) / w.sum())
+    return out
+
+
+def nw_smoother_line(
+    closes: np.ndarray,
+    *,
+    h: float,
+    window: int,
+    repaint: bool,
+) -> np.ndarray:
+    if repaint:
+        return nw_repaint_series(closes, h=h, span=window)
+    return nw_smoother_endpoint_series(closes, h=h, window=window)
+
+
+def arrows_in_series(
+    out: np.ndarray,
+    timestamps: list[int],
+    *,
+    min_warm: int = 2,
+) -> list[dict]:
+    marks: list[dict] = []
+    for i in range(min_warm, len(out)):
+        side, arrow = arrow_at_index(out, i)
+        if side is None or arrow is None:
+            continue
+        marks.append(
+            {
+                "bar_ts": int(timestamps[i]),
+                "side": side,
+                "arrow": arrow,
+                "out": float(out[i]),
+            }
+        )
+    return marks
+
+
 def nw_smoother_endpoint_series(
     closes: np.ndarray,
     *,
@@ -133,9 +193,10 @@ def arrow_on_bar(
     *,
     h: float,
     window: int,
+    repaint: bool = False,
 ) -> tuple[float | None, Side | None, ArrowKind | None, int | None]:
     arr = np.asarray(closes, dtype=float)
-    out = nw_smoother_endpoint_series(arr, h=h, window=window)
+    out = nw_smoother_line(arr, h=h, window=window, repaint=repaint)
     side, arrow = arrow_at_index(out, bar_index)
     if side is None:
         return float(out[bar_index]) if not np.isnan(out[bar_index]) else None, None, None, None

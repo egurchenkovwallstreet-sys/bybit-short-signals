@@ -135,7 +135,9 @@ def nw_arrows_for_closes(
         c_list = [b.close for b in closed]
         t_list = [b.timestamp for b in closed]
         i = len(c_list) - 1
-        nw_out, side, arrow, bar_ts = arrow_on_bar(c_list, t_list, i, h=h, window=window)
+        nw_out, side, arrow, bar_ts = arrow_on_bar(
+            c_list, t_list, i, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
+        )
         if side and arrow and bar_ts is not None:
             confirmed.append(
                 NwArrowSignal(
@@ -155,7 +157,9 @@ def nw_arrows_for_closes(
         c_ext = [b.close for b in closed] + [float(forming.close)]
         t_ext = [b.timestamp for b in closed] + [int(forming.timestamp)]
         j = len(c_ext) - 1
-        nw_out, side, arrow, bar_ts = arrow_on_bar(c_ext, t_ext, j, h=h, window=window)
+        nw_out, side, arrow, bar_ts = arrow_on_bar(
+            c_ext, t_ext, j, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
+        )
         if side and arrow and bar_ts is not None:
             pending.append(
                 NwArrowSignal(

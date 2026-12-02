@@ -830,6 +830,9 @@ class Em6BybitStrategy:
 
         if not isinstance(sig, NwArrowSignal) or sig.pending:
             return
+        bar_close_ms = int(sig.bar_ts) + 3_600_000
+        if now_ms > bar_close_ms + config.em6_bybit_signal_max_age_ms():
+            return
         if self._acted_signal_bar.get(sig.symbol) == sig.bar_ts:
             return
         st = states.setdefault(sig.symbol, SymbolState(sig.symbol))
