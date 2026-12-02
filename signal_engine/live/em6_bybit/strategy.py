@@ -1475,16 +1475,24 @@ class Em6BybitStrategy:
                 v["stretch_column"] = col
                 cand_rows.append(v)
                 by_column.setdefault(col, []).append(v)
+        def _stretch_col_sort_key(s: str) -> float:
+            if s.startswith("NW") or s.startswith("STOCH"):
+                return 1e9
+            try:
+                return float(str(s).split("–")[0])
+            except ValueError:
+                return 1e9
+
         columns = [
             {"label": label, "candidates": by_column[label]}
             for label in sorted(
                 by_column.keys(),
-                key=lambda s: 0 if s.startswith("NW") else float(str(s).split("–")[0]),
+                key=_stretch_col_sort_key,
                 reverse=True,
             )
         ]
         if config.em6_bybit_use_nw_smoother():
-            label = "NW Smoothers · Bybit Demo · 1h"
+            label = "NW Smoothers · Bybit Demo · M15"
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
         else:
