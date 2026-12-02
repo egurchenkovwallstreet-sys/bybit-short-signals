@@ -501,7 +501,11 @@ def scan_stoch_nw_universe(
     symbol_limit: int | None = None,
 ) -> StochNwUniverseScan:
     """Топ-400: претендент = стох M15 (зона) + 4H; вход = NW M15 + стох + 4H."""
+    import time as _time
+
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
+    t0 = _time.time()
+    log.info("em6 universe scan start: top %s (M15+4h klines)", lim)
     need = config.em6_bybit_nw_kline_limit()
     entry_iv = config.em6_bybit_entry_interval()
     htf_iv = config.em6_bybit_htf_interval()
@@ -592,10 +596,12 @@ def scan_stoch_nw_universe(
                 entry_filters=ef,
             )
         )
+    elapsed = _time.time() - t0
     log.info(
-        "em6 stoch watch: %s candidates, %s entry signals (universe %s)",
+        "em6 stoch watch: %s candidates, %s entry signals (universe %s) in %.1fs",
         len(watch),
         len(entries),
         lim,
+        elapsed,
     )
     return StochNwUniverseScan(watch=watch, entries=entries)

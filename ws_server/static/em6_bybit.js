@@ -86,7 +86,15 @@
       <div class="paper-card"><span class="label">Закрыто</span><div class="value">${s.closed_trades ?? 0}</div></div>
       <div class="paper-card"><span class="label">Win rate</span><div class="value">${pct(s.win_rate)}</div></div>
       <div class="paper-card"><span class="label">PnL закрытых</span><div class="value ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
-      <div class="paper-card"><span class="label">Претенденты</span><div class="value">${s.watch_count ?? 0}</div></div>
+      <div class="paper-card"><span class="label">Претенденты</span><div class="value">${
+        s.watch_count ?? 0
+      }</div><span class="hint">${
+        s.universe_scan_in_progress
+          ? `скан top-${s.nw_universe_top ?? 500}… ~3–4 мин`
+          : s.last_universe_scan_ms
+            ? `обновлено ${ts(s.last_universe_scan_ms)}`
+            : ""
+      }</span></div>
       <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       ${
         isNwMode({ summary: s })

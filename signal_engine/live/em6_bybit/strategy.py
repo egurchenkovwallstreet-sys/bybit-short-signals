@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -89,6 +90,9 @@ class Em6BybitStrategy:
     _watch: dict[str, CandidateWatch | NwCandidateWatch] = field(default_factory=dict)
     _acted_signal_bar: dict[str, int] = field(default_factory=dict)
     _last_universe_ms: int = -1
+    _last_universe_done_ms: int = -1
+    _universe_scan_running: bool = False
+    _universe_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _last_candidate_ms: int = -1
     _last_open_ms: int = -1
     _last_peak_ms: int = -1
@@ -112,6 +116,8 @@ class Em6BybitStrategy:
             mode,
             len(self.open_trades),
         )
+        if config.em6_bybit_use_nw_entry():
+            self._schedule_universe_scan({}, int(time.time() * 1000))
 
     def close(self) -> None:
         if self._conn is not None:
@@ -1136,15 +1142,22 @@ class Em6BybitStrategy:
             nw_arrow=True,
         )
 
-    def _refresh_universe_nw(self, states: dict[str, SymbolState], now_ms: int) -> None:
+    def _refresh_universe_nw(
+        self,
+        states: dict[str, SymbolState],
+        now_ms: int,
+        *,
+        http: Any | None = None,
+    ) -> None:
         if not self.broker.configured():
             return
+        client = http if http is not None else self.broker._client()
         try:
             if config.em6_bybit_use_nw_smoother():
-                stoch_scan = scan_stoch_nw_universe(self.broker._client(), now_ms=now_ms)
+                stoch_scan = scan_stoch_nw_universe(client, now_ms=now_ms)
             else:
                 stoch_scan = None
-                signals = scan_nw_signals(self.broker._client(), now_ms=now_ms)
+                signals = scan_nw_signals(client, now_ms=now_ms)
         except Exception:
             log.exception("em6 bybit NW universe scan")
             return
@@ -1181,6 +1194,49 @@ class Em6BybitStrategy:
             if not st.last_price or st.last_price <= 0:
                 st.last_price = sig.close
             self._watch[sig.symbol] = NwCandidateWatch.from_signal(sig, now_ms)
+
+    def _universe_scan_worker(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        from pybit.unified_trading import HTTP
+
+        try:
+            http = HTTP(
+                testnet=False,
+                demo=True,
+                api_key=config.BYBIT_DEMO_API_KEY,
+                api_secret=config.BYBIT_DEMO_API_SECRET,
+            )
+            self._refresh_universe_nw(states, now_ms, http=http)
+        except Exception:
+            log.exception("em6 bybit NW universe scan (async)")
+        finally:
+            with self._universe_lock:
+                self._universe_scan_running = False
+                self._last_universe_done_ms = int(time.time() * 1000)
+                self._last_universe_ms = self._last_universe_done_ms
+
+    def _schedule_universe_scan(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        if not self.broker.configured():
+            return
+        with self._universe_lock:
+            if self._universe_scan_running:
+                return
+            due = self._last_universe_done_ms < 0 or (
+                now_ms - self._last_universe_done_ms
+                >= config.EM6_BYBIT_UNIVERSE_SCAN_MS
+            )
+            if not due:
+                return
+            self._universe_scan_running = True
+        threading.Thread(
+            target=self._universe_scan_worker,
+            args=(states, now_ms),
+            daemon=True,
+            name="em6-universe-scan",
+        ).start()
 
     def _update_peaks(self, states: dict[str, SymbolState], now_ms: int) -> None:
         if config.em6_bybit_use_nw_entry():
@@ -1484,7 +1540,9 @@ class Em6BybitStrategy:
             log.exception("em6 bybit positions")
             on_exchange = set()
 
-        if self._last_universe_ms < 0 or now_ms - self._last_universe_ms >= config.EM6_BYBIT_UNIVERSE_SCAN_MS:
+        if config.em6_bybit_use_nw_entry():
+            self._schedule_universe_scan(states, now_ms)
+        elif self._last_universe_ms < 0 or now_ms - self._last_universe_ms >= config.EM6_BYBIT_UNIVERSE_SCAN_MS:
             self._last_universe_ms = now_ms
             self._refresh_universe(states, now_ms)
 
@@ -1627,6 +1685,10 @@ class Em6BybitStrategy:
                 "total_pnl_closed": closed_stats["total_pnl_closed"],
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "watch_count": len(cand_rows),
+                "universe_scan_in_progress": self._universe_scan_running,
+                "last_universe_scan_ms": self._last_universe_done_ms
+                if self._last_universe_done_ms >= 0
+                else None,
                 "max_open_trades": config.em6_bybit_max_open_trades(),
                 "nw_universe_top": config.em6_bybit_nw_universe_top()
                 if (
