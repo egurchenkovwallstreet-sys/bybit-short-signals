@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
 import numpy as np
 
@@ -64,9 +64,10 @@ class NwArrowSignal:
     nw_out: float
     bandwidth: float
     pending: bool
+    entry_filters: dict[str, Any] = field(default_factory=dict)
 
     def to_entry_json(self) -> dict:
-        return {
+        out = {
             "entry_mode": "nw_smoother",
             "nw_tf": "60",
             "signal_bar_ts": self.bar_ts,
@@ -76,6 +77,9 @@ class NwArrowSignal:
             "bandwidth": self.bandwidth,
             "pending": self.pending,
         }
+        if self.entry_filters:
+            out["nw_entry_filters"] = dict(self.entry_filters)
+        return out
 
 
 def _gauss_weights(h: float, window: int) -> np.ndarray:

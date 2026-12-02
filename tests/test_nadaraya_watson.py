@@ -13,6 +13,10 @@ from signal_engine.live.em6_bybit.nadaraya_watson import (
     nw_envelope_series,
     nw_smoother_endpoint_series,
 )
+from signal_engine.live.em6_bybit.nw_entry_filters import (
+    nw_arrow_structure_ok,
+    nw_flat_range_pct,
+)
 
 
 class TestNadarayaWatson(unittest.TestCase):
@@ -55,6 +59,23 @@ class TestNadarayaWatson(unittest.TestCase):
         stamps = [i * 3_600_000 for i in range(n)]
         nw_out, side, arrow, ts = arrow_on_bar(closes, stamps, n - 1, h=8.0, window=500)
         self.assertIsNotNone(nw_out)
+
+    def test_entry_structure_long(self) -> None:
+        self.assertTrue(nw_arrow_structure_ok("long", 110.0, 100.0))
+        self.assertFalse(nw_arrow_structure_ok("long", 100.0, 110.0))
+        self.assertFalse(nw_arrow_structure_ok("long", 100.0, None))
+
+    def test_entry_structure_short(self) -> None:
+        self.assertTrue(nw_arrow_structure_ok("short", 90.0, 100.0))
+        self.assertFalse(nw_arrow_structure_ok("short", 100.0, 90.0))
+
+    def test_flat_range_pct(self) -> None:
+        highs = [101.0, 102.0, 103.0]
+        lows = [99.0, 98.5, 99.5]
+        pct = nw_flat_range_pct(highs, lows, start=0, end=2)
+        self.assertIsNotNone(pct)
+        assert pct is not None
+        self.assertGreater(pct, 3.0)
 
 
 if __name__ == "__main__":

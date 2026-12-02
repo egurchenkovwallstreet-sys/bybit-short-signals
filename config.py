@@ -110,6 +110,10 @@ EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
 # Не входить, если с закрытия 1h бара со стрелкой прошло больше N мс (по умолчанию 1 ч).
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 3_600_000)
+# NW вход: отсекаем флэт (диапазон high–low и ход NW за последние N закрытых 1h).
+EM6_BYBIT_NW_FLAT_BARS = _env_int("EM6_BYBIT_NW_FLAT_BARS", 24)
+EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 2.8)
+EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT", 0.4)
 
 
 def em6_bybit_use_nw_entry() -> bool:
@@ -183,6 +187,18 @@ def em6_bybit_nw_use_repaint() -> bool:
 
 def em6_bybit_signal_max_age_ms() -> int:
     return max(60_000, int(EM6_BYBIT_SIGNAL_MAX_AGE_MS))
+
+
+def em6_bybit_nw_flat_bars() -> int:
+    return max(8, int(EM6_BYBIT_NW_FLAT_BARS))
+
+
+def em6_bybit_nw_flat_min_range_pct() -> float:
+    return max(0.1, float(EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT))
+
+
+def em6_bybit_nw_flat_min_nw_swing_pct() -> float:
+    return max(0.05, float(EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT))
 
 
 # EMA6 Bybit: адаптивный порог отрыва и pre-entry остывание (только live Demo).

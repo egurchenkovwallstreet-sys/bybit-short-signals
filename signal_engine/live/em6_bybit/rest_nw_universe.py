@@ -7,12 +7,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import config
+from signal_engine.live.em6_bybit.nw_entry_filters import nw_entry_allowed
 from signal_engine.live.em6_bybit.nadaraya_watson import (
     NwArrowSignal,
     NwSignal,
     arrow_on_bar,
     cross_on_last_closed_bar,
+    nw_smoother_line,
 )
+import numpy as np
 from signal_engine.swing_highs import closed_bars
 from signal_engine.state import Bar
 
@@ -45,7 +48,9 @@ def top_linear_usdt_symbols(
     return [s for _, s in ranked[:limit]]
 
 
-def fetch_1h_closes(http: Any, symbol: str, *, limit: int) -> tuple[list[float], list[int]] | None:
+def fetch_1h_closes(
+    http: Any, symbol: str, *, limit: int
+) -> tuple[list[float], list[int], list[float], list[float]] | None:
     min_need = (
         config.em6_bybit_nw_smoother_min_bars()
         if config.em6_bybit_use_nw_smoother()
@@ -64,9 +69,11 @@ def fetch_1h_closes(http: Any, symbol: str, *, limit: int) -> tuple[list[float],
     if len(rows) < min_need:
         return None
     rows = list(reversed(rows))
+    highs = [float(r[2]) for r in rows]
+    lows = [float(r[3]) for r in rows]
     closes = [float(r[4]) for r in rows]
     stamps = [int(r[0]) for r in rows]
-    return closes, stamps
+    return closes, stamps, highs, lows
 
 
 def nw_signal_for_closes(
@@ -118,13 +125,19 @@ def nw_arrows_for_closes(
     closes: list[float],
     timestamps: list[int],
     now_ms: int,
+    *,
+    highs: list[float] | None = None,
+    lows: list[float] | None = None,
 ) -> NwArrowScan:
     """Стрелка на закрытом 1h + претендент на незакрытом баре (текущий close)."""
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
     min_need = config.em6_bybit_nw_smoother_min_bars()
+    if highs is None or lows is None or len(highs) != len(closes) or len(lows) != len(closes):
+        highs = list(closes)
+        lows = list(closes)
     bars = [
-        Bar(timestamps[i], closes[i], closes[i], closes[i], closes[i], 0.0)
+        Bar(timestamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
         for i in range(len(closes))
     ]
     closed = closed_bars(bars, "60", now_ms)
@@ -133,24 +146,51 @@ def nw_arrows_for_closes(
 
     if len(bars) >= min_need and len(closed) >= min_need:
         c_list = [b.close for b in closed]
+        h_list = [b.high for b in closed]
+        l_list = [b.low for b in closed]
         t_list = [b.timestamp for b in closed]
         i = len(c_list) - 1
         nw_out, side, arrow, bar_ts = arrow_on_bar(
             c_list, t_list, i, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
         )
         if side and arrow and bar_ts is not None:
-            confirmed.append(
-                NwArrowSignal(
-                    symbol=symbol,
-                    side=side,
-                    arrow=arrow,
-                    bar_ts=bar_ts,
-                    close=float(c_list[i]),
-                    nw_out=float(nw_out or 0),
-                    bandwidth=h,
-                    pending=False,
-                )
+            out_line = nw_smoother_line(
+                np.asarray(c_list, dtype=float),
+                h=h,
+                window=window,
+                repaint=config.em6_bybit_nw_use_repaint(),
             )
+            cur_nw = float(nw_out or out_line[i])
+            allowed, filt = nw_entry_allowed(
+                side=side,
+                bar_index=i,
+                current_nw=cur_nw,
+                highs=h_list,
+                lows=l_list,
+                out=out_line,
+            )
+            if allowed:
+                confirmed.append(
+                    NwArrowSignal(
+                        symbol=symbol,
+                        side=side,
+                        arrow=arrow,
+                        bar_ts=bar_ts,
+                        close=float(c_list[i]),
+                        nw_out=cur_nw,
+                        bandwidth=h,
+                        pending=False,
+                        entry_filters=filt,
+                    )
+                )
+            else:
+                log.debug(
+                    "em6 nw skip %s %s bar=%s filters=%s",
+                    symbol,
+                    side,
+                    bar_ts,
+                    filt,
+                )
 
     forming = bars[-1] if bars and (bars[-1].timestamp + _HOUR_MS > now_ms) else None
     if forming and len(bars) >= min_need:
@@ -189,7 +229,7 @@ def scan_nw_signals(
         pack = fetch_1h_closes(http, sym, limit=need)
         if pack is None:
             continue
-        closes, stamps = pack
+        closes, stamps, _hi, _lo = pack
         sig = nw_signal_for_closes(sym, closes, stamps, now_ms)
         if sig is not None:
             out.append(sig)
@@ -210,8 +250,10 @@ def scan_nw_arrows(
         pack = fetch_1h_closes(http, sym, limit=need)
         if pack is None:
             continue
-        closes, stamps = pack
-        sc = nw_arrows_for_closes(sym, closes, stamps, now_ms)
+        closes, stamps, highs, lows = pack
+        sc = nw_arrows_for_closes(
+            sym, closes, stamps, now_ms, highs=highs, lows=lows
+        )
         pending.extend(sc.pending)
         closed.extend(sc.closed)
     return NwArrowScan(pending=pending, closed=closed)
