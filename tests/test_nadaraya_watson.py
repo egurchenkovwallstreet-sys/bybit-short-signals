@@ -10,6 +10,7 @@ from signal_engine.live.em6_bybit.nadaraya_watson import (
     arrow_at_index,
     arrow_on_bar,
     cross_on_last_closed_bar,
+    last_historical_arrow,
     nw_envelope_series,
     nw_smoother_endpoint_series,
 )
@@ -68,6 +69,13 @@ class TestNadarayaWatson(unittest.TestCase):
     def test_entry_structure_short(self) -> None:
         self.assertTrue(nw_arrow_structure_ok("short", 90.0, 100.0))
         self.assertFalse(nw_arrow_structure_ok("short", 100.0, 90.0))
+
+    def test_last_historical_arrow(self) -> None:
+        n = 600
+        closes = list(np.linspace(100.0, 120.0, n))
+        stamps = [i * 3_600_000 for i in range(n)]
+        last = last_historical_arrow(closes, stamps, h=8.0, window=500, repaint=False)
+        self.assertTrue(last is None or "side" in last)
 
     def test_flat_range_pct(self) -> None:
         highs = [101.0, 102.0, 103.0]

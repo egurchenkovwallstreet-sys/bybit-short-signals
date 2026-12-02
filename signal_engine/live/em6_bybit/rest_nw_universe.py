@@ -1,4 +1,4 @@
-"""Топ ликвидных USDT-перп Bybit + NW Smoothers / Envelope на 1h."""
+"""Топ ликвидных USDT-перп Bybit + NW Smoothers: вход M15, HTF 4h."""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ from signal_engine.live.em6_bybit.nw_entry_filters import nw_entry_allowed
 from signal_engine.live.em6_bybit.nadaraya_watson import (
     NwArrowSignal,
     NwSignal,
+    Side,
     arrow_on_bar,
     cross_on_last_closed_bar,
+    last_historical_arrow,
     nw_smoother_line,
 )
 import numpy as np
@@ -21,7 +23,41 @@ from signal_engine.state import Bar
 
 log = logging.getLogger(__name__)
 
-_HOUR_MS = 3_600_000
+_BAR_MS = {
+    "15": 900_000,
+    "30": 1_800_000,
+    "60": 3_600_000,
+    "240": 14_400_000,
+    "D": 86_400_000,
+}
+
+
+def _bar_step_ms(interval: str) -> int:
+    return _BAR_MS.get(interval, 3_600_000)
+
+
+def htf_confirms_last_arrow(
+    closes: list[float],
+    timestamps: list[int],
+    entry_side: Side,
+) -> tuple[bool, dict]:
+    """Последняя стрелка в истории HTF (не только на последней свече) совпадает с entry_side."""
+    h = config.em6_bybit_nw_bandwidth()
+    window = config.em6_bybit_nw_window()
+    repaint = config.em6_bybit_nw_use_repaint()
+    last = last_historical_arrow(closes, timestamps, h=h, window=window, repaint=repaint)
+    if not last:
+        return False, {"htf_ok": False, "htf_reason": "no_arrow"}
+    ok = last["side"] == entry_side
+    meta = {
+        "htf_ok": ok,
+        "htf_interval": config.em6_bybit_htf_interval(),
+        "htf_last_side": last["side"],
+        "htf_last_arrow_bar_ts": int(last["bar_ts"]),
+        "htf_last_nw_out": float(last["out"]),
+        "htf_entry_side": entry_side,
+    }
+    return ok, meta
 
 
 def top_linear_usdt_symbols(
@@ -48,8 +84,8 @@ def top_linear_usdt_symbols(
     return [s for _, s in ranked[:limit]]
 
 
-def fetch_1h_closes(
-    http: Any, symbol: str, *, limit: int
+def fetch_klines_ohlc(
+    http: Any, symbol: str, *, interval: str, limit: int
 ) -> tuple[list[float], list[int], list[float], list[float]] | None:
     min_need = (
         config.em6_bybit_nw_smoother_min_bars()
@@ -60,7 +96,7 @@ def fetch_1h_closes(
         resp = http.get_kline(
             category="linear",
             symbol=symbol,
-            interval="60",
+            interval=str(interval),
             limit=min(limit, 1000),
         )
     except Exception:
@@ -74,6 +110,12 @@ def fetch_1h_closes(
     closes = [float(r[4]) for r in rows]
     stamps = [int(r[0]) for r in rows]
     return closes, stamps, highs, lows
+
+
+def fetch_1h_closes(
+    http: Any, symbol: str, *, limit: int
+) -> tuple[list[float], list[int], list[float], list[float]] | None:
+    return fetch_klines_ohlc(http, symbol, interval="60", limit=limit)
 
 
 def nw_signal_for_closes(
@@ -126,13 +168,15 @@ def nw_arrows_for_closes(
     timestamps: list[int],
     now_ms: int,
     *,
+    interval: str = "60",
     highs: list[float] | None = None,
     lows: list[float] | None = None,
 ) -> NwArrowScan:
-    """Стрелка на закрытом 1h + претендент на незакрытом баре (текущий close)."""
+    """Стрелка на закрытом баре interval + претендент на формирующемся."""
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
     min_need = config.em6_bybit_nw_smoother_min_bars()
+    step_ms = _bar_step_ms(interval)
     if highs is None or lows is None or len(highs) != len(closes) or len(lows) != len(closes):
         highs = list(closes)
         lows = list(closes)
@@ -140,7 +184,7 @@ def nw_arrows_for_closes(
         Bar(timestamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
         for i in range(len(closes))
     ]
-    closed = closed_bars(bars, "60", now_ms)
+    closed = closed_bars(bars, interval, now_ms)
     pending: list[NwArrowSignal] = []
     confirmed: list[NwArrowSignal] = []
 
@@ -170,6 +214,7 @@ def nw_arrows_for_closes(
                 out=out_line,
             )
             if allowed:
+                filt["signal_tf"] = interval
                 confirmed.append(
                     NwArrowSignal(
                         symbol=symbol,
@@ -192,7 +237,7 @@ def nw_arrows_for_closes(
                     filt,
                 )
 
-    forming = bars[-1] if bars and (bars[-1].timestamp + _HOUR_MS > now_ms) else None
+    forming = bars[-1] if bars and (bars[-1].timestamp + step_ms > now_ms) else None
     if forming and len(bars) >= min_need:
         c_ext = [b.close for b in closed] + [float(forming.close)]
         t_ext = [b.timestamp for b in closed] + [int(forming.timestamp)]
@@ -244,16 +289,74 @@ def scan_nw_arrows(
 ) -> NwArrowScan:
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
     need = config.em6_bybit_nw_kline_limit()
+    entry_iv = config.em6_bybit_entry_interval()
+    htf_iv = config.em6_bybit_htf_interval()
     pending: list[NwArrowSignal] = []
     closed: list[NwArrowSignal] = []
     for sym in top_linear_usdt_symbols(http, limit=lim):
-        pack = fetch_1h_closes(http, sym, limit=need)
+        pack = fetch_klines_ohlc(http, sym, interval=entry_iv, limit=need)
         if pack is None:
             continue
         closes, stamps, highs, lows = pack
         sc = nw_arrows_for_closes(
-            sym, closes, stamps, now_ms, highs=highs, lows=lows
+            sym,
+            closes,
+            stamps,
+            now_ms,
+            interval=entry_iv,
+            highs=highs,
+            lows=lows,
         )
-        pending.extend(sc.pending)
-        closed.extend(sc.closed)
+        pack_htf = fetch_klines_ohlc(http, sym, interval=htf_iv, limit=need)
+        htf_closes: list[float] = []
+        htf_stamps: list[int] = []
+        if pack_htf:
+            htf_closes, htf_stamps, _, _ = pack_htf
+        for sig in sc.closed:
+            if not htf_closes:
+                log.debug("em6 nw skip %s: no htf %s klines", sym, htf_iv)
+                continue
+            ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, sig.side)
+            if not ok:
+                log.debug(
+                    "em6 nw skip %s %s: htf last=%s",
+                    sym,
+                    sig.side,
+                    hmeta.get("htf_last_side"),
+                )
+                continue
+            filt = dict(sig.entry_filters)
+            filt.update(hmeta)
+            closed.append(
+                NwArrowSignal(
+                    symbol=sig.symbol,
+                    side=sig.side,
+                    arrow=sig.arrow,
+                    bar_ts=sig.bar_ts,
+                    close=sig.close,
+                    nw_out=sig.nw_out,
+                    bandwidth=sig.bandwidth,
+                    pending=False,
+                    entry_filters=filt,
+                )
+            )
+        for sig in sc.pending:
+            pend_filt = {"signal_tf": entry_iv, "pending": True}
+            if pack_htf:
+                ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, sig.side)
+                pend_filt.update(hmeta)
+                pend_filt["htf_would_ok"] = ok
+            pending.append(
+                NwArrowSignal(
+                    symbol=sig.symbol,
+                    side=sig.side,
+                    arrow=sig.arrow,
+                    bar_ts=sig.bar_ts,
+                    close=sig.close,
+                    nw_out=sig.nw_out,
+                    bandwidth=sig.bandwidth,
+                    pending=True,
+                    entry_filters=pend_filt,
+                )
+            )
     return NwArrowScan(pending=pending, closed=closed)

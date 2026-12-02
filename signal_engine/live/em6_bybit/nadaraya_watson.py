@@ -67,9 +67,10 @@ class NwArrowSignal:
     entry_filters: dict[str, Any] = field(default_factory=dict)
 
     def to_entry_json(self) -> dict:
+        tf = str((self.entry_filters or {}).get("signal_tf") or "60")
         out = {
             "entry_mode": "nw_smoother",
-            "nw_tf": "60",
+            "nw_tf": tf,
             "signal_bar_ts": self.bar_ts,
             "arrow": self.arrow,
             "close": self.close,
@@ -123,6 +124,26 @@ def nw_smoother_line(
     if repaint:
         return nw_repaint_series(closes, h=h, span=window)
     return nw_smoother_endpoint_series(closes, h=h, window=window)
+
+
+def last_historical_arrow(
+    closes: list[float],
+    timestamps: list[int],
+    *,
+    h: float,
+    window: int,
+    repaint: bool,
+) -> dict | None:
+    """Самая свежая стрелка NW в истории (не обязательно на последнем баре)."""
+    if len(closes) < 3:
+        return None
+    import numpy as np
+
+    out = nw_smoother_line(
+        np.asarray(closes, dtype=float), h=h, window=window, repaint=repaint
+    )
+    arrows = arrows_in_series(out, timestamps)
+    return arrows[-1] if arrows else None
 
 
 def arrows_in_series(

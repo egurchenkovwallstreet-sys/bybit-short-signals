@@ -108,8 +108,11 @@ EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)
 EM6_BYBIT_NW_MAE_LEN = _env_int("EM6_BYBIT_NW_MAE_LEN", 499)
 EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
-# Не входить, если с закрытия 1h бара со стрелкой прошло больше N мс (по умолчанию 1 ч).
-EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 3_600_000)
+# Таймфрейм входа / HTF-подтверждение (Bybit: 15, 240).
+EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
+EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
+# Не входить, если с закрытия сигнального бара прошло больше N мс.
+EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
 # NW вход: отсекаем флэт (диапазон high–low и ход NW за последние N закрытых 1h).
 EM6_BYBIT_NW_FLAT_BARS = _env_int("EM6_BYBIT_NW_FLAT_BARS", 24)
 EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 2.8)
@@ -187,6 +190,27 @@ def em6_bybit_nw_use_repaint() -> bool:
 
 def em6_bybit_signal_max_age_ms() -> int:
     return max(60_000, int(EM6_BYBIT_SIGNAL_MAX_AGE_MS))
+
+
+def em6_bybit_entry_interval() -> str:
+    iv = str(EM6_BYBIT_ENTRY_INTERVAL or "15").strip()
+    return iv if iv in ("15", "30", "60") else "15"
+
+
+def em6_bybit_htf_interval() -> str:
+    iv = str(EM6_BYBIT_HTF_INTERVAL or "240").strip()
+    return iv if iv in ("60", "240", "D") else "240"
+
+
+def em6_bybit_entry_bar_ms() -> int:
+    step = {
+        "15": 900_000,
+        "30": 1_800_000,
+        "60": 3_600_000,
+        "240": 14_400_000,
+        "D": 86_400_000,
+    }
+    return step.get(em6_bybit_entry_interval(), 900_000)
 
 
 def em6_bybit_nw_flat_bars() -> int:

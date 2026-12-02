@@ -26,7 +26,9 @@
   let ema60Series = null;
   let lineSeries = [];
   let nwSmootherSeries = null;
-  let chartInterval = "60";
+  let chartInterval = "15";
+  let stochKSeries = null;
+  let stochDSeries = null;
 
   function isNwMode(_data) {
     return true;
@@ -77,7 +79,7 @@
       <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       ${
         isNwMode({ summary: s })
-          ? `<div class="paper-card"><span class="label">NW Smoothers · 1h</span><div class="value">top ${s.nw_universe_top ?? 400}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · trail 50% · +20%→trail 20%</span></div>`
+          ? `<div class="paper-card"><span class="label">NW · вход 15m + 4h</span><div class="value">top ${s.nw_universe_top ?? 400}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · trail 50% · +20%→trail 20%</span></div>`
           : ""
       }
     `;
@@ -144,14 +146,17 @@
     const arrow =
       c.side === "long" ? "▲" : c.side === "short" ? "▼" : c.cross || "—";
     const phase =
-      c.phase === "nw_pending" || c.pending ? "формируется 1h" : c.phase || "—";
+      c.phase === "nw_pending" || c.pending ? "формируется 15m" : c.phase || "—";
+    const htfOk =
+      c.htf_ok === true || c.entry_json?.htf_ok === true || c.entry_json?.htf_would_ok === true;
+    const htfLbl = htfOk ? "4h ✓" : "4h —";
     return `<tr class="em6b-cand-row" data-symbol="${c.symbol}">
       <td><strong>${c.symbol}</strong></td>
       <td>${sideLabel(c.side)}</td>
       <td>${arrow}</td>
       <td>${num(c.nw_out)}</td>
       <td>${num(c.close)}</td>
-      <td>${phase}</td>
+      <td>${phase} · ${htfLbl}</td>
       <td>${ts(c.signal_bar_ts)}</td>
     </tr>`;
   }
@@ -165,7 +170,7 @@
       String(col.label || "").includes("NW")
     );
     if (title) {
-      title.textContent = "Претенденты (NW · стрелка на формирующемся 1h)";
+      title.textContent = "Претенденты (NW · 15m, подтверждение 4h)";
     }
     if (grid) {
       const blocks =
@@ -193,8 +198,8 @@
       const rows = cands.map((c) => rowCand(c)).join("");
       table.innerHTML = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>NW out</th>
-        <th>Close</th><th>Фаза</th><th>Бар 1h</th></tr></thead><tbody>${
-          rows || "<tr><td colspan='7'>Нет NW-претендентов (ждём стрелку на текущем часе)</td></tr>"
+        <th>Close</th><th>Фаза</th><th>Бар 15m</th></tr></thead><tbody>${
+          rows || "<tr><td colspan='7'>Нет претендентов (15m + 4h)</td></tr>"
         }</tbody>`;
     }
     bindChartClicks();
@@ -469,6 +474,76 @@
         : { ...(findCandidate(selectedChartSymbol) || lastChartCtx), kind: "candidate" };
       showEm6Chart(ctx, false);
     }, 300);
+  }
+
+  function smaIndicatorPoints(points, period) {
+    if (!points.length || period < 2) return points;
+    const out = [];
+    for (let i = period - 1; i < points.length; i++) {
+      let s = 0;
+      for (let j = i - period + 1; j <= i; j++) s += points[j].value;
+      out.push({ time: points[i].time, value: s / period });
+    }
+    return out;
+  }
+
+  function stochasticFromBars(bars, kLen = 14, smoothK = 3, dLen = 3) {
+    const raw = [];
+    for (let i = 0; i < bars.length; i++) {
+      if (i < kLen - 1) continue;
+      let hh = -Infinity;
+      let ll = Infinity;
+      for (let j = i - kLen + 1; j <= i; j++) {
+        hh = Math.max(hh, bars[j].high);
+        ll = Math.min(ll, bars[j].low);
+      }
+      const v = hh <= ll ? 50 : ((bars[i].close - ll) / (hh - ll)) * 100;
+      raw.push({ time: bars[i].time, value: v });
+    }
+    const kLine = smoothK > 1 ? smaIndicatorPoints(raw, smoothK) : raw;
+    const dLine = smaIndicatorPoints(kLine, dLen);
+    return { k: kLine, d: dLine };
+  }
+
+  function ensureStochasticSeries() {
+    if (!chartApi || stochKSeries) return;
+    stochKSeries = chartApi.addLineSeries({
+      priceScaleId: "stoch",
+      color: "#60a5fa",
+      lineWidth: 2,
+      title: "Stoch %K",
+      priceLineVisible: false,
+      lastValueVisible: true,
+      autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+    });
+    stochDSeries = chartApi.addLineSeries({
+      priceScaleId: "stoch",
+      color: "#f97316",
+      lineWidth: 1,
+      title: "Stoch %D",
+      priceLineVisible: false,
+      lastValueVisible: true,
+      autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+    });
+    try {
+      chartApi.priceScale("stoch").applyOptions({
+        autoScale: true,
+        scaleMargins: { top: 0.8, bottom: 0.02 },
+        borderVisible: false,
+      });
+      chartSeries.applyOptions({ scaleMargins: { top: 0.05, bottom: 0.24 } });
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function applyStochasticOverlay(bars) {
+    if (!chartApi || !chartSeries || !bars.length) return;
+    ensureStochasticSeries();
+    const { k, d } = stochasticFromBars(bars);
+    const viewBars = bars.slice(-CHART_VISIBLE_BARS);
+    stochKSeries.setData(trimSeriesToBars(k, viewBars));
+    stochDSeries.setData(trimSeriesToBars(d, viewBars));
   }
 
   function syncChartTfButtons() {
@@ -749,6 +824,16 @@
 
   function clearOverlays() {
     nwSmootherSeries = null;
+    for (const s of [stochKSeries, stochDSeries]) {
+      if (!s) continue;
+      try {
+        chartApi.removeSeries(s);
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    stochKSeries = null;
+    stochDSeries = null;
     lineSeries.forEach((s) => {
       try {
         chartApi.removeSeries(s);
@@ -766,6 +851,13 @@
     });
     priceLines = [];
     if (ema60Series) ema60Series.setData([]);
+    if (chartSeries) {
+      try {
+        chartSeries.applyOptions({ scaleMargins: { top: 0.08, bottom: 0.12 } });
+      } catch (_) {
+        /* ignore */
+      }
+    }
   }
 
   function addPriceLine(price, color, title) {
@@ -864,6 +956,7 @@
     } else {
       applyCandleBarUpdates(bars);
     }
+    applyStochasticOverlay(bars);
 
     const mark =
       Number(base.mark_price || 0) > 0 ? Number(base.mark_price) : Number(bars[bars.length - 1].close);
@@ -1010,7 +1103,7 @@
   function onSnapshot(payload) {
     const data = payload && payload.data ? payload.data : payload;
     if (!data) return;
-    if (isNwMode(data) && !lastData) chartInterval = "60";
+    if (isNwMode(data) && !lastData) chartInterval = "15";
     lastData = data;
     renderSummary(data);
     renderCandidates(data);

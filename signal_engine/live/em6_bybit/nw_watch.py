@@ -26,6 +26,7 @@ class NwCandidateWatch:
     entry_attempts: int = 0
     phase: str = "nw_armed"
     pending: bool = False
+    entry_filters: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_signal(cls, sig: NwSignal, now_ms: int) -> NwCandidateWatch:
@@ -59,6 +60,7 @@ class NwCandidateWatch:
             bandwidth=sig.bandwidth,
             phase="nw_pending" if sig.pending else "nw_armed",
             pending=sig.pending,
+            entry_filters=dict(sig.entry_filters or {}),
         )
 
     def start_cooldown(self, now_ms: int, ms: int) -> None:
@@ -90,4 +92,8 @@ class NwCandidateWatch:
             "stretch_pct": 0.0,
             "stretch_column": col,
             "pending": self.pending,
+            "entry_json": dict(self.entry_filters),
+            "htf_ok": bool(
+                self.entry_filters.get("htf_ok") or self.entry_filters.get("htf_would_ok")
+            ),
         }
