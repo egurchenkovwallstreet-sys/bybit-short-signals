@@ -20,6 +20,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "year50_cache"
 OUT = ROOT / "data" / "year50_research_report.json"
+POOL_CACHE = ROOT / "data" / "year50_pool.json"
 MIN_TEST_TRADES = 8
 STRICT_WR = 60.0
 STRICT_PF = 1.0
@@ -457,9 +458,15 @@ def aggregate_rows(rows: list[dict]) -> dict:
     n_sym = len(rows)
     tot_n = sum(r["all"]["n"] for r in rows)
     test_n = sum(r["test"]["n"] for r in rows)
-    avg_wr = statistics.mean(r["test"]["wr"] for r in rows)
+    if test_n > 0:
+        avg_wr = sum(r["test"]["wr"] * r["test"]["n"] for r in rows) / test_n
+    else:
+        avg_wr = statistics.mean(r["test"]["wr"] for r in rows)
     avg_pf = statistics.mean(r["test"]["pf"] for r in rows)
-    avg_all_wr = statistics.mean(r["all"]["wr"] for r in rows)
+    med_pf = statistics.median(r["test"]["pf"] for r in rows)
+    avg_all_wr = (
+        sum(r["all"]["wr"] * r["all"]["n"] for r in rows) / tot_n if tot_n else 0.0
+    )
     avg_all_pf = statistics.mean(r["all"]["pf"] for r in rows)
     return {
         "symbols_ok": n_sym,
@@ -467,6 +474,7 @@ def aggregate_rows(rows: list[dict]) -> dict:
         "trades_test": test_n,
         "avg_test_wr": round(avg_wr, 2),
         "avg_test_pf": round(avg_pf, 3),
+        "med_test_pf": round(med_pf, 3),
         "avg_all_wr": round(avg_all_wr, 2),
         "avg_all_pf": round(avg_all_pf, 3),
         "sample_symbols": [r["symbol"] for r in rows[:5]],
@@ -475,12 +483,10 @@ def aggregate_rows(rows: list[dict]) -> dict:
 
 def rank_score(agg: dict) -> float:
     wr = float(agg["avg_test_wr"])
-    pf = max(float(agg["avg_test_pf"]), 0.01)
+    pf = max(float(agg.get("med_test_pf", agg["avg_test_pf"])), 0.01)
     n = float(agg["trades_test"])
     sym = float(agg["symbols_ok"])
-    if wr < 52 or pf < 0.85:
-        return -1.0
-    return (wr / 100.0) * math.log(pf) * math.sqrt(n) * (1.0 + sym / 50.0)
+    return (wr / 100.0) * math.log(pf) * math.sqrt(max(n, 1.0)) * (1.0 + sym / 50.0)
 
 
 def main() -> None:
@@ -501,39 +507,54 @@ def main() -> None:
     pairs = build_grid()
     print(f"grid pairs: {len(pairs)}", flush=True)
     pool: list[dict] = []
+    from_pool = "--from-pool" in sys.argv and POOL_CACHE.is_file()
+    if from_pool:
+        pool = json.loads(POOL_CACHE.read_text(encoding="utf-8"))
+        print(f"loaded pool rows={len(pool)}", flush=True)
+    elif POOL_CACHE.is_file() and "--rerun" not in sys.argv:
+        try:
+            pool = json.loads(POOL_CACHE.read_text(encoding="utf-8"))
+            if len(pool) > 1000:
+                print(f"using cached pool rows={len(pool)}", flush=True)
+                from_pool = True
+        except (json.JSONDecodeError, OSError):
+            pool = []
 
-    for sym_i, sym in enumerate(top50):
-        bars = fetch_1h(sym)
-        if len(bars) < 3500:
-            continue
-        b = bars_to_np(bars)
-        split = int(len(b["c"]) * TRAIN_FRAC)
-        for rule, exit in pairs:
-            ent = signals(b, rule)
-            train_pnls = simulate(b, ent, exit, 500, split)
-            test_pnls = simulate(b, ent, exit, split, len(b["c"]) - 1)
-            st_tr = stats(train_pnls)
-            st_te = stats(test_pnls)
-            comb = train_pnls + test_pnls
-            st_all = stats(comb)
-            if st_te["n"] < MIN_TEST_TRADES:
+    if not from_pool:
+        for sym_i, sym in enumerate(top50):
+            bars = fetch_1h(sym)
+            if len(bars) < 3500:
                 continue
-            if st_all["n"] < 20:
-                continue
-            pool.append(
-                {
-                    "symbol": sym,
-                    "rule": rule.name,
-                    "kind": rule.kind,
-                    "rule_params": rule.params,
-                    "exit": exit.name,
-                    "exit_params": exit.params,
-                    "train": st_tr,
-                    "test": st_te,
-                    "all": st_all,
-                }
-            )
-        print(f"  done {sym_i+1}/{len(top50)} {sym} pool={len(pool)}", flush=True)
+            b = bars_to_np(bars)
+            split = int(len(b["c"]) * TRAIN_FRAC)
+            for rule, exit in pairs:
+                ent = signals(b, rule)
+                train_pnls = simulate(b, ent, exit, 500, split)
+                test_pnls = simulate(b, ent, exit, split, len(b["c"]) - 1)
+                st_tr = stats(train_pnls)
+                st_te = stats(test_pnls)
+                comb = train_pnls + test_pnls
+                st_all = stats(comb)
+                if st_te["n"] < MIN_TEST_TRADES:
+                    continue
+                if st_all["n"] < 20:
+                    continue
+                pool.append(
+                    {
+                        "symbol": sym,
+                        "rule": rule.name,
+                        "kind": rule.kind,
+                        "rule_params": rule.params,
+                        "exit": exit.name,
+                        "exit_params": exit.params,
+                        "train": st_tr,
+                        "test": st_te,
+                        "all": st_all,
+                    }
+                )
+            print(f"  done {sym_i+1}/{len(top50)} {sym} pool={len(pool)}", flush=True)
+        POOL_CACHE.write_text(json.dumps(pool), encoding="utf-8")
+        print(f"wrote pool cache {POOL_CACHE} rows={len(pool)}", flush=True)
 
     by_key: dict[str, list] = {}
     for row in pool:
@@ -562,10 +583,9 @@ def main() -> None:
         and a["trades_test"] >= 60
     ]
 
-    near_miss = sorted(
-        [a for a in all_aggs if a["score"] > 0],
-        key=lambda x: (-x["score"], -x["trades_all"]),
-    )[:40]
+    near_miss = sorted(all_aggs, key=lambda x: (-x["score"], -x["trades_all"], -x["avg_test_wr"]))[
+        :40
+    ]
 
     strict.sort(key=lambda x: (-x["trades_all"], -x["avg_test_wr"]))
     relaxed.sort(key=lambda x: (-x["trades_all"], -x["avg_test_wr"]))
