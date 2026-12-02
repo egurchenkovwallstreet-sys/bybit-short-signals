@@ -50,18 +50,19 @@ def linear_usdt_symbols() -> list[str]:
 def fetch_1h(symbol: str) -> list[tuple]:
     path = CACHE / f"{symbol}_60_{START_MS}_{NOW_MS}.json"
     if path.is_file():
-        return [tuple(x) for x in json.loads(path.read_text(encoding="utf-8"))]
-    out: list[tuple] = []
-    cursor = START_MS
-    step = 3_600_000
-    while cursor < NOW_MS:
+        cached = [tuple(x) for x in json.loads(path.read_text(encoding="utf-8"))]
+        if len(cached) >= 3500:
+            return cached
+    by_ts: dict[int, tuple] = {}
+    cursor_end = NOW_MS
+    while cursor_end > START_MS:
         qs = urllib.parse.urlencode(
             {
                 "category": "linear",
                 "symbol": symbol,
                 "interval": "60",
-                "start": cursor,
-                "end": NOW_MS,
+                "start": START_MS,
+                "end": cursor_end,
                 "limit": 1000,
             }
         )
@@ -69,28 +70,33 @@ def fetch_1h(symbol: str) -> list[tuple]:
         rows = (data.get("result") or {}).get("list") or []
         if not rows:
             break
-        batch = []
+        oldest = None
         for r in rows:
             ts = int(r[0])
             if ts < START_MS or ts > NOW_MS:
                 continue
             turn = float(r[6]) if len(r) > 6 else float(r[5]) * float(r[4])
-            batch.append(
-                (ts, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), turn)
+            by_ts[ts] = (
+                ts,
+                float(r[1]),
+                float(r[2]),
+                float(r[3]),
+                float(r[4]),
+                float(r[5]),
+                turn,
             )
-        if not batch:
+            if oldest is None or ts < oldest:
+                oldest = ts
+        if oldest is None:
             break
-        batch.sort(key=lambda x: x[0])
-        out.extend(batch)
-        last = batch[-1][0]
-        if last <= cursor:
+        if oldest <= START_MS + 3_600_000:
             break
-        cursor = last + step
+        cursor_end = oldest - 1
         time.sleep(0.04)
         if len(rows) < 1000:
             break
-    uniq = sorted({b[0]: b for b in out}.values(), key=lambda x: x[0])
-    if len(uniq) > 200:
+    uniq = sorted(by_ts.values(), key=lambda x: x[0])
+    if len(uniq) >= 500:
         path.write_text(json.dumps(uniq), encoding="utf-8")
     return uniq
 
@@ -119,11 +125,29 @@ def rank_top50(symbols: list[str], pool: int = 120) -> list[str]:
     for i, sym in enumerate(seed):
         print(f"  fetch {i+1}/{len(seed)} {sym}", flush=True)
         bars = fetch_1h(sym)
-        if len(bars) < 3000:
+        if len(bars) < 3500:
             continue
         scored.append((avg_hourly_turnover(bars), sym, len(bars)))
     scored.sort(reverse=True)
-    return [s for _, s, _ in scored[:50]]
+    top = [s for _, s, _ in scored[:50]]
+    if len(top) >= 50:
+        return top
+    have = set(top)
+    for _, s, _ in scored:
+        if s not in have:
+            top.append(s)
+            have.add(s)
+        if len(top) >= 50:
+            break
+    if len(top) < 50:
+        for _, s in rank24:
+            if s in have:
+                continue
+            top.append(s)
+            have.add(s)
+            if len(top) >= 50:
+                break
+    return top[:50]
 
 
 def bars_to_np(bars: list[tuple]) -> dict[str, np.ndarray]:
