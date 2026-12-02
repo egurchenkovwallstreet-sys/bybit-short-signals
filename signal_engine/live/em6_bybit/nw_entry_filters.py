@@ -159,6 +159,32 @@ def stoch_entry_ok(side: Side, k: float | None) -> bool:
     return k >= config.em6_bybit_stoch_short_min()
 
 
+def stoch_meta_last_closed(
+    side: Side,
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    bar_index: int | None = None,
+) -> dict[str, Any]:
+    """%K на закрытом баре entry TF; для отсева претендентов."""
+    i = len(closes) - 1 if bar_index is None else bar_index
+    if i < 0 or len(closes) < config.em6_bybit_stoch_k_len():
+        return {
+            "stoch_k": None,
+            "stoch_ok": False,
+            "stoch_long_max": config.em6_bybit_stoch_long_max(),
+            "stoch_short_min": config.em6_bybit_stoch_short_min(),
+        }
+    k = stochastic_k_smoothed(highs, lows, closes, i)
+    ok = stoch_entry_ok(side, k)
+    return {
+        "stoch_k": round(k, 2) if k is not None else None,
+        "stoch_ok": ok,
+        "stoch_long_max": config.em6_bybit_stoch_long_max(),
+        "stoch_short_min": config.em6_bybit_stoch_short_min(),
+    }
+
+
 def nw_entry_allowed(
     *,
     side: Side,

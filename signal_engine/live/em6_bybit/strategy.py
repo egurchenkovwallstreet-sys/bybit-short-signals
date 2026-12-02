@@ -972,6 +972,13 @@ class Em6BybitStrategy:
 
         if not isinstance(sig, NwArrowSignal) or sig.pending:
             return
+        if (sig.entry_filters or {}).get("stoch_ok") is False:
+            log.debug(
+                "em6 nw skip open %s: stoch_k=%s",
+                sig.symbol,
+                (sig.entry_filters or {}).get("stoch_k"),
+            )
+            return
         bar_close_ms = int(sig.bar_ts) + config.em6_bybit_entry_bar_ms()
         if now_ms > bar_close_ms + config.em6_bybit_signal_max_age_ms():
             return
@@ -1036,6 +1043,8 @@ class Em6BybitStrategy:
                     del self._watch[sym]
             for sig in scan.pending:
                 if sig.symbol in self.open_trades:
+                    continue
+                if (sig.entry_filters or {}).get("stoch_ok") is False:
                     continue
                 self._watch[sig.symbol] = NwCandidateWatch.from_arrow(sig, now_ms)
             for sig in scan.closed:

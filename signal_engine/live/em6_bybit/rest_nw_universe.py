@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import config
-from signal_engine.live.em6_bybit.nw_entry_filters import nw_entry_allowed
+from signal_engine.live.em6_bybit.nw_entry_filters import nw_entry_allowed, stoch_meta_last_closed
 from signal_engine.live.em6_bybit.nadaraya_watson import (
     NwArrowSignal,
     NwSignal,
@@ -248,18 +248,31 @@ def nw_arrows_for_closes(
             c_ext, t_ext, j, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
         )
         if side and arrow and bar_ts is not None:
-            pending.append(
-                NwArrowSignal(
-                    symbol=symbol,
-                    side=side,
-                    arrow=arrow,
-                    bar_ts=bar_ts,
-                    close=float(c_ext[j]),
-                    nw_out=float(nw_out or 0),
-                    bandwidth=h,
-                    pending=True,
+            h_list = [b.high for b in closed]
+            l_list = [b.low for b in closed]
+            c_list = [b.close for b in closed]
+            stoch = stoch_meta_last_closed(side, h_list, l_list, c_list)
+            if not stoch.get("stoch_ok"):
+                log.debug(
+                    "em6 nw skip pending %s %s: stoch_k=%s",
+                    symbol,
+                    side,
+                    stoch.get("stoch_k"),
                 )
-            )
+            else:
+                pending.append(
+                    NwArrowSignal(
+                        symbol=symbol,
+                        side=side,
+                        arrow=arrow,
+                        bar_ts=bar_ts,
+                        close=float(c_ext[j]),
+                        nw_out=float(nw_out or 0),
+                        bandwidth=h,
+                        pending=True,
+                        entry_filters={**stoch, "signal_tf": interval, "pending": True},
+                    )
+                )
     return NwArrowScan(pending=pending, closed=confirmed)
 
 
@@ -315,6 +328,14 @@ def scan_nw_arrows(
         if pack_htf:
             htf_closes, htf_stamps, _, _ = pack_htf
         for sig in sc.closed:
+            if sig.entry_filters.get("stoch_ok") is False:
+                log.debug(
+                    "em6 nw skip %s %s: stoch_k=%s",
+                    sym,
+                    sig.side,
+                    sig.entry_filters.get("stoch_k"),
+                )
+                continue
             if not htf_closes:
                 log.debug("em6 nw skip %s: no htf %s klines", sym, htf_iv)
                 continue
@@ -343,7 +364,11 @@ def scan_nw_arrows(
                 )
             )
         for sig in sc.pending:
-            pend_filt = {"signal_tf": entry_iv, "pending": True}
+            if sig.entry_filters.get("stoch_ok") is False:
+                continue
+            pend_filt = dict(sig.entry_filters or {})
+            pend_filt.setdefault("signal_tf", entry_iv)
+            pend_filt["pending"] = True
             if pack_htf:
                 ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, sig.side)
                 pend_filt.update(hmeta)

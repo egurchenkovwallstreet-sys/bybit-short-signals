@@ -96,4 +96,6 @@ class NwCandidateWatch:
             "htf_ok": bool(
                 self.entry_filters.get("htf_ok") or self.entry_filters.get("htf_would_ok")
             ),
+            "stoch_ok": self.entry_filters.get("stoch_ok"),
+            "stoch_k": self.entry_filters.get("stoch_k"),
         }
