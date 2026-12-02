@@ -212,6 +212,7 @@
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
   const MAX_NW_ARROWS = 60;
+  const CHART_VISIBLE_BARS = 180;
   const candleCache = new Map();
   const ema60Cache = new Map();
   const CHART_GRID_LINE_CAP = 55;
@@ -434,6 +435,28 @@
     return [...seen].sort((a, b) => a - b);
   }
 
+  function resizeChartEl(el) {
+    if (!chartApi || !el) return;
+    const w = el.clientWidth || el.parentElement?.clientWidth || 640;
+    if (w > 0) chartApi.resize(w, 360);
+  }
+
+  function applyChartDefaultView(barCount) {
+    if (!chartApi || barCount <= 0) return;
+    try {
+      const vis = Math.min(barCount, CHART_VISIBLE_BARS);
+      const from = Math.max(0, barCount - vis);
+      const to = barCount - 1 + 6;
+      chartApi.timeScale().setVisibleLogicalRange({ from, to });
+    } catch (_) {
+      try {
+        chartApi.timeScale().fitContent();
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+  }
+
   function ensureChart(el) {
     if (chartApi) return;
     el.innerHTML = "";
@@ -620,7 +643,10 @@
       chartInterval === "60" ? "1h" : chartInterval === "1" ? "1m" : chartInterval === "5" ? "5m" : chartInterval;
     const viewKey = `${base.symbol}:${chartInterval}`;
     const resetView = !!forceRefresh || viewKey !== chartViewKey;
-    if (resetView) chartViewKey = viewKey;
+    if (resetView) {
+      clearTimeout(chartRefreshTimer);
+      chartRefreshTimer = null;
+    }
 
     ensureChart(el);
     if (chartApi && !chartScaleSubscribed) {
@@ -718,8 +744,17 @@
     if (entry > 0) addPriceLine(entry, "#ffffff", "Entry");
     if (mark > 0) addPriceLine(mark, "#58a6ff", "Mark");
 
+    if (loadSeq !== chartLoadSeq) return;
+
+    resizeChartEl(el);
     if (resetView) {
-      chartApi.timeScale().fitContent();
+      applyChartDefaultView(bars.length);
+      chartViewKey = viewKey;
+      requestAnimationFrame(() => {
+        if (loadSeq !== chartLoadSeq) return;
+        resizeChartEl(el);
+        applyChartDefaultView(bars.length);
+      });
     } else if (prevVisibleRange) {
       try {
         chartApi.timeScale().setVisibleLogicalRange(prevVisibleRange);
@@ -727,12 +762,12 @@
         /* ignore */
       }
     }
-    if (loadSeq === chartLoadSeq && chartApi && el.clientWidth > 0) {
-      chartApi.resize(el.clientWidth, 360);
-    }
   }
 
   function openChartForSymbol(symbol) {
+    if (!symbol) return;
+    clearTimeout(chartRefreshTimer);
+    chartRefreshTimer = null;
     selectedChartSymbol = symbol;
     const trade = findOpenTrade(symbol);
     if (trade) {
@@ -740,7 +775,11 @@
       return;
     }
     const cand = findCandidate(symbol);
-    if (cand) showEm6Chart({ ...cand, kind: "candidate" }, true);
+    if (cand) {
+      showEm6Chart({ ...cand, kind: "candidate" }, true);
+      return;
+    }
+    showEm6Chart({ symbol, side: "—", kind: "candidate" }, true);
   }
 
   function bindChartClicks() {
