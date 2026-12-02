@@ -95,8 +95,12 @@ def em6_bybit_enabled() -> bool:
     return EM6_BYBIT_ENABLED.strip().lower() in ("1", "true", "yes", "on")
 
 
-# EMA6 Bybit Live: вход по Nadaraya–Watson Envelope (endpoint) на 1h.
-EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_envelope")
+# EMA6 Bybit Live: вход NW Smoothers (стрелки) или legacy Envelope на 1h.
+EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_smoother")
+EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 10)
+EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 50.0)
+EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
+PUMP_SIGNALS_BOARD_ENABLED = _env_int("PUMP_SIGNALS_BOARD_ENABLED", 0)
 EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 400)
 EM6_BYBIT_NW_BANDWIDTH = _env_float("EM6_BYBIT_NW_BANDWIDTH", 8.0)
 EM6_BYBIT_NW_MULT = _env_float("EM6_BYBIT_NW_MULT", 3.0)
@@ -109,9 +113,39 @@ def em6_bybit_use_nw_entry() -> bool:
     return EM6_BYBIT_ENTRY_MODE.strip().lower() in (
         "nw",
         "nw_envelope",
+        "nw_smoother",
         "nadaraya_watson",
         "nwe",
+        "nw_smooth",
     )
+
+
+def em6_bybit_use_nw_smoother() -> bool:
+    return EM6_BYBIT_ENTRY_MODE.strip().lower() in (
+        "nw_smoother",
+        "nw_smooth",
+        "nw_smoothers",
+    )
+
+
+def em6_bybit_max_open_trades() -> int:
+    return max(1, int(EM6_BYBIT_MAX_OPEN_TRADES))
+
+
+def em6_bybit_hard_stop_roe() -> float:
+    return abs(float(EM6_BYBIT_HARD_STOP_ROE))
+
+
+def em6_bybit_stats_journal_only() -> bool:
+    return int(EM6_BYBIT_STATS_JOURNAL_ONLY) != 0
+
+
+def pump_signals_board_enabled() -> bool:
+    return int(PUMP_SIGNALS_BOARD_ENABLED) != 0
+
+
+def em6_bybit_nw_smoother_min_bars() -> int:
+    return em6_bybit_nw_window() + 2
 
 
 def em6_bybit_nw_universe_top() -> int:
@@ -165,10 +199,9 @@ EM6_BYBIT_CANDIDATE_TICK_MS = _env_int("EM6_BYBIT_CANDIDATE_TICK_MS", 1_000)
 EM6_BYBIT_OPEN_TICK_MS = _env_int("EM6_BYBIT_OPEN_TICK_MS", 1_000)
 EM6_BYBIT_PEAK_TICK_MS = _env_int("EM6_BYBIT_PEAK_TICK_MS", 1_000)
 EM6_BYBIT_TOP_CANDIDATES = _env_int("EM6_BYBIT_TOP_CANDIDATES", 7)
-# Trailing EMA6 Bybit: 50% ROE → @+20% ROE gap 15% → @+50% ROE gap 10% (только trailing, храповик).
+# Trailing EMA6 Bybit: NW smoother — жёсткий SL −50% ROE, с +15% → trail 10% ROE.
 EM6_BYBIT_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_TRAIL_INITIAL_ROE", 50.0)
-# +10% ROE → один раз trailing 10% (к безубытку); +20% → 15%; +50% → 10%.
-EM6_BYBIT_TRAIL_BE_ARM_ROE = _env_float("EM6_BYBIT_TRAIL_BE_ARM_ROE", 10.0)
+EM6_BYBIT_TRAIL_BE_ARM_ROE = _env_float("EM6_BYBIT_TRAIL_BE_ARM_ROE", 15.0)
 EM6_BYBIT_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_TRAIL_BE_DIST_ROE", 10.0)
 EM6_BYBIT_TRAIL_PROFIT_ARM_ROE = _env_float("EM6_BYBIT_TRAIL_PROFIT_ARM_ROE", 20.0)
 EM6_BYBIT_TRAIL_MID_DIST_ROE = _env_float("EM6_BYBIT_TRAIL_MID_DIST_ROE", 15.0)

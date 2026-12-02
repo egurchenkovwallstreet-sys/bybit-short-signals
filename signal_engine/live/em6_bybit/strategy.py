@@ -21,7 +21,8 @@ from signal_engine.live.em6_bybit.grid_entry import (
     stretch_column_label,
 )
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
-from signal_engine.live.em6_bybit.rest_nw_universe import scan_nw_signals
+from signal_engine.live.em6_bybit.rest_nw_universe import scan_nw_arrows, scan_nw_signals
+from signal_engine.live.em6_bybit.stops import hard_stop_price
 from signal_engine.live.em6_bybit.store import Em6BybitStore
 from signal_engine.paper.ema60_stretch_detect import evaluate_ema60_stretch
 from signal_engine.live.em6_bybit.rest_stretch import scan_top_stretches
@@ -90,7 +91,12 @@ class Em6BybitStrategy:
             return
         self._conn = self.store.open()
         self._recover()
-        mode = "NW Envelope 1h" if config.em6_bybit_use_nw_entry() else "EMA60 stretch"
+        if config.em6_bybit_use_nw_smoother():
+            mode = "NW Smoothers 1h"
+        elif config.em6_bybit_use_nw_entry():
+            mode = "NW Envelope 1h"
+        else:
+            mode = "EMA60 stretch"
         log.info(
             "EMA6 Bybit (%s): бот активен, восстановлено позиций %s",
             mode,
@@ -494,12 +500,22 @@ class Em6BybitStrategy:
         }
         self.store.update_open(self._conn, live.id, fields)
         ex_roe = self._roe_from_position(exchange_pos) if exchange_pos else None
-        self._ensure_trailing(
-            live,
-            state,
-            ref_price=mark if mark > 0 else None,
-            cur_roe=ex_roe,
-        )
+        if config.em6_bybit_use_nw_smoother():
+            max_roe = max(self._max_roe(live), ex_roe or 0.0)
+            if max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
+                self._ensure_trailing(
+                    live,
+                    state,
+                    ref_price=mark if mark > 0 else None,
+                    cur_roe=ex_roe,
+                )
+        else:
+            self._ensure_trailing(
+                live,
+                state,
+                ref_price=mark if mark > 0 else None,
+                cur_roe=ex_roe,
+            )
 
     def _is_initial_stop_close(self, live: LiveOpen | None, row: dict[str, Any]) -> bool:
         arm = config.em6_bybit_trail_be_arm_roe()
@@ -784,13 +800,101 @@ class Em6BybitStrategy:
                     px = float(st.last_price or 0) if st else 0.0
                     w.update_peak(now_ms, stretch, px, w.ema60 or ema_v)
 
+    def _open_count(self) -> int:
+        return len(self.open_trades)
+
+    def _close_live_market(self, symbol: str, *, reason: str) -> bool:
+        live = self.open_trades.get(symbol)
+        if live is None:
+            return False
+        link = f"e6b-x-{symbol}-{int(time.time() * 1000)}"[:36]
+        try:
+            resp = self.broker.close_market(symbol, live.side, live.qty, link)
+            if resp.get("retCode") not in (0, "0", None):
+                log.warning("em6 bybit close %s: %s", symbol, resp)
+                return False
+        except Exception:
+            log.exception("em6 bybit close %s", symbol)
+            return False
+        row = self.store.open_by_symbol(self._conn, symbol) or {"id": live.id, "symbol": symbol}
+        self._finalize_closed(symbol, row, reason=reason)
+        return True
+
+    def _handle_closed_arrow(
+        self,
+        states: dict[str, SymbolState],
+        sig: Any,
+        now_ms: int,
+    ) -> None:
+        from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal
+
+        if not isinstance(sig, NwArrowSignal) or sig.pending:
+            return
+        if self._acted_signal_bar.get(sig.symbol) == sig.bar_ts:
+            return
+        st = states.setdefault(sig.symbol, SymbolState(sig.symbol))
+        if not st.last_price or st.last_price <= 0:
+            st.last_price = sig.close
+        live = self.open_trades.get(sig.symbol)
+        if live is not None:
+            if live.side == sig.side:
+                self._acted_signal_bar[sig.symbol] = sig.bar_ts
+                return
+            if not self._close_live_market(sig.symbol, reason="nw_flip"):
+                return
+            self._acted_signal_bar[sig.symbol] = sig.bar_ts
+            self._execute_open_from_arrow(sig, st, now_ms)
+            return
+        if self._open_count() >= config.em6_bybit_max_open_trades():
+            return
+        self._acted_signal_bar[sig.symbol] = sig.bar_ts
+        self._execute_open_from_arrow(sig, st, now_ms)
+
+    def _execute_open_from_arrow(
+        self,
+        sig: Any,
+        state: SymbolState,
+        now_ms: int,
+    ) -> None:
+        ej = sig.to_entry_json() if hasattr(sig, "to_entry_json") else {}
+        self._execute_open(
+            sig.symbol,
+            state,
+            sig.side,
+            now_ms,
+            0.0,
+            entry_json=ej,
+            nw_arrow=True,
+        )
+
     def _refresh_universe_nw(self, states: dict[str, SymbolState], now_ms: int) -> None:
         if not self.broker.configured():
             return
         try:
-            signals = scan_nw_signals(self.broker._client(), now_ms=now_ms)
+            if config.em6_bybit_use_nw_smoother():
+                scan = scan_nw_arrows(self.broker._client(), now_ms=now_ms)
+            else:
+                scan = None
+                signals = scan_nw_signals(self.broker._client(), now_ms=now_ms)
         except Exception:
             log.exception("em6 bybit NW universe scan")
+            return
+        if config.em6_bybit_use_nw_smoother():
+            assert scan is not None
+            keep = (
+                {s.symbol for s in scan.pending}
+                | {s.symbol for s in scan.closed}
+                | set(self.open_trades.keys())
+            )
+            for sym in list(self._watch.keys()):
+                if sym not in keep:
+                    del self._watch[sym]
+            for sig in scan.pending:
+                if sig.symbol in self.open_trades:
+                    continue
+                self._watch[sig.symbol] = NwCandidateWatch.from_arrow(sig, now_ms)
+            for sig in scan.closed:
+                self._handle_closed_arrow(states, sig, now_ms)
             return
         keep = {s.symbol for s in signals} | set(self.open_trades.keys())
         for sym in list(self._watch.keys()):
@@ -834,18 +938,29 @@ class Em6BybitStrategy:
         stretch: float,
         *,
         entry_json: dict[str, Any] | None = None,
+        nw_arrow: bool = False,
     ) -> None:
         price = float(state.last_price or 0)
         if price <= 0:
             return
+        if self._open_count() >= config.em6_bybit_max_open_trades():
+            return
         w = self._watch.get(symbol)
+        if config.em6_bybit_use_nw_smoother() and not nw_arrow:
+            return
         if config.em6_bybit_use_nw_entry():
-            if not isinstance(w, NwCandidateWatch):
-                return
-            entry_json = entry_json or w.to_view()
-            entry_json["entry_mode"] = "nw_envelope"
-            entry_json["signal_bar_ts"] = w.signal_bar_ts
-            entry_json["cross"] = w.cross
+            if nw_arrow:
+                entry_json = dict(entry_json or {})
+            else:
+                if not isinstance(w, NwCandidateWatch):
+                    return
+                entry_json = dict(entry_json or w.to_view())
+            entry_json["entry_mode"] = (
+                "nw_smoother" if config.em6_bybit_use_nw_smoother() else "nw_envelope"
+            )
+            if isinstance(w, NwCandidateWatch):
+                entry_json.setdefault("signal_bar_ts", w.signal_bar_ts)
+                entry_json.setdefault("cross", w.cross)
         else:
             ema_pre = float(w.ema60 if w and hasattr(w, "ema60") and w.ema60 else 0)
             if ema_pre <= 0:
@@ -889,15 +1004,23 @@ class Em6BybitStrategy:
             if resp.get("retCode") not in (0, "0", None):
                 log.warning("em6 bybit open %s: %s", symbol, resp)
                 return
-            stop = self._compute_stop_for(side, price, price, margin, qty)
-            tr = self.broker.set_trailing_stop_roe(
-                symbol,
-                ref_price=price,
-                side=side,
-                trail_roe_pct=em6_bybit_active_trail_roe_pct(0.0),
-            )
-            if tr.get("retCode") not in (0, "0", None):
-                log.warning("em6 bybit trailing after open %s: %s", symbol, tr)
+            if config.em6_bybit_use_nw_smoother():
+                stop = hard_stop_price(side, price, margin, qty)
+                sl = self.broker.set_stop_loss(
+                    symbol, stop, side=side, ref_price=price
+                )
+                if sl.get("retCode") not in (0, "0", None):
+                    log.warning("em6 bybit hard SL after open %s: %s", symbol, sl)
+            else:
+                stop = self._compute_stop_for(side, price, price, margin, qty)
+                tr = self.broker.set_trailing_stop_roe(
+                    symbol,
+                    ref_price=price,
+                    side=side,
+                    trail_roe_pct=em6_bybit_active_trail_roe_pct(0.0),
+                )
+                if tr.get("retCode") not in (0, "0", None):
+                    log.warning("em6 bybit trailing after open %s: %s", symbol, tr)
         except Exception:
             log.exception("em6 bybit open %s", symbol)
             return
@@ -921,7 +1044,11 @@ class Em6BybitStrategy:
                 "entry_json": entry_json or {},
             },
         )
-        init_trail = em6_bybit_initial_trail_roe_pct()
+        init_trail = (
+            0.0
+            if config.em6_bybit_use_nw_smoother()
+            else em6_bybit_initial_trail_roe_pct()
+        )
         live = LiveOpen(
             id=tid,
             symbol=symbol,
@@ -936,7 +1063,11 @@ class Em6BybitStrategy:
             opened_at=now_ms,
             last_exchange_stop=stop,
             last_trail_roe_pct=init_trail,
-            locked_trail_gap_roe=init_trail,
+            locked_trail_gap_roe=(
+                config.em6_bybit_hard_stop_roe()
+                if config.em6_bybit_use_nw_smoother()
+                else init_trail
+            ),
             trail_ladder_step=0,
             ema60=ema,
             peak_stretch=max(peak_st, stretch),
@@ -949,7 +1080,9 @@ class Em6BybitStrategy:
             tid,
             {"locked_stop_roe": init_trail, "profit_lock_armed": 0},
         )
-        if config.em6_bybit_use_nw_entry() and isinstance(w, NwCandidateWatch):
+        if nw_arrow and entry_json.get("signal_bar_ts"):
+            self._acted_signal_bar[symbol] = int(entry_json["signal_bar_ts"])
+        elif config.em6_bybit_use_nw_entry() and isinstance(w, NwCandidateWatch):
             self._acted_signal_bar[symbol] = w.signal_bar_ts
         self._watch.pop(symbol, None)
         if config.em6_bybit_use_nw_entry():
@@ -1011,6 +1144,8 @@ class Em6BybitStrategy:
         now_ms: int,
         on_exchange: set[str],
     ) -> None:
+        if config.em6_bybit_use_nw_smoother():
+            return
         for symbol, w in list(self._watch.items()):
             if not isinstance(w, NwCandidateWatch):
                 continue
@@ -1103,9 +1238,10 @@ class Em6BybitStrategy:
         if now_ms - self._last_status_log_ms >= 120_000:
             self._last_status_log_ms = now_ms
             log.info(
-                "EMA6 Bybit NW: претендентов %s, открыто %s, avail $%.0f",
+                "NW Bybit: претендентов %s, открыто %s (max %s), avail $%.0f",
                 len(self._watch),
                 len(self.open_trades),
+                config.em6_bybit_max_open_trades(),
                 self._wallet_avail,
             )
         return {"type": BOARD_TYPE, "timestamp": now_ms, "data": self.view(now_ms)}
@@ -1192,11 +1328,12 @@ class Em6BybitStrategy:
                 reverse=True,
             )
         ]
-        label = (
-            "NW Envelope · Bybit Demo · 1h"
-            if config.em6_bybit_use_nw_entry()
-            else "EMA6 Bybit Demo"
-        )
+        if config.em6_bybit_use_nw_smoother():
+            label = "NW Smoothers · Bybit Demo · 1h"
+        elif config.em6_bybit_use_nw_entry():
+            label = "NW Envelope · Bybit Demo · 1h"
+        else:
+            label = "EMA6 Bybit Demo"
         return {
             "summary": {
                 "label": label,
@@ -1214,6 +1351,7 @@ class Em6BybitStrategy:
                 "total_pnl_closed": closed_stats["total_pnl_closed"],
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "watch_count": len(cand_rows),
+                "max_open_trades": config.em6_bybit_max_open_trades(),
                 "nw_universe_top": config.em6_bybit_nw_universe_top()
                 if config.em6_bybit_use_nw_entry()
                 else None,
@@ -1224,9 +1362,9 @@ class Em6BybitStrategy:
                 "data_source": "bybit"
                 if self.broker.configured() and closed_from_exchange
                 else ("bybit_wallet" if self.broker.configured() else "local"),
-                "closed_stats_source": "bybit"
-                if closed_from_exchange
-                else "local",
+                "closed_stats_source": "journal"
+                if config.em6_bybit_stats_journal_only()
+                else ("bybit" if closed_from_exchange else "local"),
             },
             "candidates": cand_rows,
             "candidate_columns": columns,

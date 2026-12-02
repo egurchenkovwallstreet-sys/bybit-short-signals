@@ -3,18 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Сигналы шорт</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261025pshort">
+  <title>NW · Bybit Demo</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261202nw">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">Сигналы на шорт</div>
+    <div class="brand">NW · Bybit Demo</div>
     <nav class="tabs">
-      <button type="button" class="tab" data-tab="stats">Статистика</button>
-      <button type="button" class="tab" data-tab="pump-signals">Памп сигналы</button>
-      <button type="button" class="tab" data-tab="paper" hidden>Тест стратегии</button>
-      <button type="button" class="tab active" data-tab="em6-bybit">EMA6 Bybit</button>
-      <button type="button" class="tab" data-tab="balance">Баланс</button>
+      <button type="button" class="tab active" data-tab="em6-bybit">НВ</button>
     </nav>
     <div id="link-state" class="link-state">подключение…</div>
   </header>
@@ -22,121 +18,28 @@
     Redis недоступен. На экране пример карточки, это не живой рынок и не рекомендация входа.
   </p>
 
-  <section id="view-paper" class="paper-view" hidden>
-    <p class="quiet paper-intro">
-      Бумажные сделки ×10, маржа 5% от баланса, изолированная. БАБЛОСОС, Пылесос 5 и Пылесос 15 — среди вариантов ниже. Комиссии и funding учтены.
-      Ордера на биржу не уходят. У каждого варианта свой счёт $1000.
-      Шорт: не 14d; 6–180 мин с пика или поздний шлюз; без мегаобъёма ×80+ и dual-top после 60 мин. Лонг: без шлюза шорта.
-    </p>
-    <section class="paper-panel">
-      <h3>Сравнение вариантов</h3>
-      <p class="quiet">Строки сами встают по текущему результату: сверху самый большой плюс к стартовому капиталу, снизу самый слабый. Итог P&amp;L у каждой стратегии — текущий equity минус стартовые $1000, процент от этих же $1000. Сутки P&amp;L — изменение с полуночи Москвы, процент тоже от стартовых $1000.</p>
-      <div class="table-wrap"><table id="paper-variants" class="paper-table"></table></div>
-    </section>
-    <section class="paper-panel">
-      <h3>Статистика по периодам</h3>
-      <p class="quiet" id="paper-period-note">
-        Живые стратегии. Число сделок, доля в плюсе, суммы и процент к стартовым $1000 у каждого счёта.
-        Вчера — полные сутки до полуночи Москвы. Сейчас — открытый результат к тем же $1000.
-      </p>
-      <div class="paper-tf-row" id="paper-period-row"></div>
-      <div class="table-wrap"><table id="paper-periods" class="paper-table"></table></div>
-    </section>
-    <h3 id="paper-variant-title" class="paper-variant-title"></h3>
-    <div id="paper-summary" class="paper-cards"></div>
-    <section class="paper-panel">
-      <h3>Открытые сделки</h3>
-      <div class="table-wrap paper-scroll"><table id="paper-open-table" class="paper-table"></table></div>
-    </section>
-    <section id="paper-detail" class="paper-panel paper-detail" hidden>
-      <div class="paper-detail-head">
-        <h3 id="paper-detail-title"></h3>
-        <button type="button" id="paper-detail-close" class="paper-btn">Закрыть</button>
-      </div>
-      <div class="paper-detail-body">
-        <div class="paper-chart-col">
-          <div class="paper-tf-row" id="paper-tf-row"></div>
-          <div id="paper-chart" class="paper-chart"></div>
-        </div>
-        <div id="paper-detail-info" class="paper-detail-info"></div>
-      </div>
-    </section>
-    <section id="paper-cand-section" class="paper-panel">
-      <h3>Кандидаты сейчас</h3>
-      <p class="quiet">
-        Монеты после пампа, которые система ведёт. Вход общий: любые 5 из 9 условий плюс шлюз
-        (не 14d; 6–180 мин с пика или поздний вход при OI↓, объёме, продажах &gt;60%, откате ≤30%; без мегаобъёма ×80+ и dual-top после 60 мин).
-        Дальше два выхода: Трейл 20 — +3%→+0.5% net, с +7% пол +5% и трейл 20 п.п.; 10 п.п. — те же +0.5% net, с +10% стоп +2% net и пик − 10 п.п.
-      </p>
-      <div class="table-wrap"><table id="paper-cand-table" class="paper-table"></table></div>
-    </section>
-    <section class="paper-panel">
-      <h3>Закрытые сделки</h3>
-      <div class="table-wrap paper-scroll"><table id="paper-closed-table" class="paper-table"></table></div>
-    </section>
-    <section class="paper-panel">
-      <h3>Разбивка результатов</h3>
-      <div id="paper-breakdowns" class="paper-breakdowns"></div>
-    </section>
-    <section id="paper-cand-analytics-section" class="paper-panel">
-      <h3>Аналитика кандидатов без входа</h3>
-      <p class="quiet">
-        Теневая сделка — что было бы, если бы шорт открыли в момент, когда не хватало ровно одного условия.
-        По ней видно, какой фильтр отсекает прибыль, а какой спасает от убытка.
-      </p>
-      <div id="paper-cand-analytics"></div>
-      <h4>История кандидатов</h4>
-      <div class="table-wrap paper-scroll"><table id="paper-cand-history" class="paper-table"></table></div>
-    </section>
-  </section>
-
-  <section id="view-pump-signals" class="paper-view" hidden>
-    <p class="quiet paper-intro">
-      <strong class="psig-inline-short">Сигнал шорт</strong> — разворот подтверждён, цена входа на карточке;
-      <strong class="psig-inline-green">зелёная</strong> — готовность к шорту (откат ≤15%);
-      <strong class="psig-inline-yellow">жёлтая</strong> — затухание;
-      <strong class="psig-inline-red">красная</strong> — активный рост;
-      <strong class="psig-inline-purple">фиолетовая</strong> — памп прошёл, откат от пика 15–70% (≥70% с доски снимаем). Пик пампа фиксируется на <strong>15m</strong> при постановке на доску и не сдвигается. Клик по карточке — график и детали. Время — МСК.
-    </p>
-    <div id="psig-board" class="psig-board"></div>
-    <section id="psig-detail-wrap" class="paper-panel psig-detail-wrap" hidden>
-      <h3 id="psig-detail-title">Памп</h3>
-      <div id="psig-detail-metrics" class="psig-detail-metrics"></div>
-      <div id="psig-chart-wrap" class="em6b-chart-wrap">
-        <div class="em6b-chart-head">
-          <h4 id="psig-chart-title">15m</h4>
-        </div>
-        <div id="psig-chart" class="em6b-chart psig-chart"></div>
-      </div>
-    </section>
-  </section>
-
   <section id="view-em6-bybit" class="paper-view">
     <p class="quiet paper-intro">
-      <strong>Bybit Demo</strong>: вход <strong>Nadaraya–Watson Envelope</strong> на <strong>1h</strong>
-      (cross upper/lower), скан <strong>топ‑400</strong> по объёму. Маржа <strong>$50 × 10</strong>.
-      Статистика сделок — <code>/api/em6-bybit/stats</code>.
+      <strong>Bybit Demo</strong>: <strong>Nadaraya–Watson Smoothers</strong> на <strong>1h</strong>
+      (стрелка на <strong>закрытом</strong> баре, bandwidth <strong>8</strong>, close).
+      Претенденты — стрелка на <strong>формирующемся</strong> часе. До <strong>10</strong> позиций.
+      SL <strong>−50% ROE</strong>, с <strong>+15% ROE</strong> трейл <strong>10%</strong>.
+      Разворот — немедленный flip.
     </p>
     <div id="em6b-summary" class="paper-cards"></div>
     <section class="paper-panel">
       <h3 id="em6b-cand-title">Претенденты (NW)</h3>
-      <p class="quiet">Клик по строке или монете — график <strong>1h</strong> с линиями NW.</p>
+      <p class="quiet">Клик по строке — график <strong>1h</strong> и линия NW.</p>
       <div id="em6b-candidates-grid" class="em6b-cand-grid"></div>
       <div class="table-wrap paper-scroll"><table id="em6b-candidates" class="paper-table"></table></div>
     </section>
     <section class="paper-panel">
-      <h3>Открытые позиции (Bybit Demo)</h3>
+      <h3>Открытые позиции</h3>
       <p id="em6b-source-note" class="quiet em6b-source-note">—</p>
-      <p class="quiet">Клик по сделке или претенденту — график 1h (NW) или 1m/5m (legacy).</p>
       <div class="table-wrap paper-scroll"><table id="em6b-open" class="paper-table em6b-open-selectable"></table></div>
       <div id="em6b-chart-wrap" class="em6b-chart-wrap" hidden>
         <div class="em6b-chart-head">
           <h4 id="em6b-chart-title"></h4>
-          <div class="em6b-chart-tf" role="group" aria-label="Таймфрейм">
-            <button type="button" class="em6b-iv-btn active" data-iv="60">1h</button>
-            <button type="button" class="em6b-iv-btn" data-iv="1">1m</button>
-            <button type="button" class="em6b-iv-btn" data-iv="5">5m</button>
-          </div>
         </div>
         <div id="em6b-chart" class="em6b-chart"></div>
       </div>
@@ -147,28 +50,10 @@
     </section>
   </section>
 
-  <section id="view-balance" class="balance-view" hidden>
-    <h3>Баланс по вариантам</h3>
-    <p class="quiet">Линии стратегий сами не включаются. Нажмите на название, чтобы показать или скрыть. Жёлтая линия на 1000 — старт каждого счёта, она остаётся на графике.</p>
-    <div id="paper-equity-toggles" class="paper-eq-toggles"></div>
-    <div id="paper-equity" class="paper-equity"></div>
-  </section>
-
-  <section id="view-stats" class="stats" hidden>
-    <div id="stats-toolbar" class="stats-toolbar"></div>
-    <div id="stats-global" class="stats-global"></div>
-    <div id="equity" class="equity"></div>
-    <div id="stats-variants" class="stats-variants"></div>
-  </section>
-
   <div id="tooltip" class="tooltip" hidden></div>
 
   <script src="/static/vendor/lightweight-charts.js"></script>
-  <script src="/static/vendor/echarts.min.js"></script>
-  <script src="/static/paper_test.js?v=20261019pnlglyph"></script>
-  <script src="/static/em6_bybit.js?v=20261024expnl"></script>
-  <script src="/static/pump_signals.js?v=20261025pshort"></script>
-  <script src="/static/board_chart.js?v=20261019ema333engine"></script>
-  <script src="/static/app.js?v=20261023psig1"></script>
+  <script src="/static/em6_bybit.js?v=20261202nw"></script>
+  <script src="/static/app.js?v=20261202nw"></script>
 </body>
 </html>

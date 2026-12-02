@@ -1,11 +1,11 @@
-"""Претендент EMA6 Bybit: сигнал Nadaraya–Watson на закрытии 1h."""
+"""Претендент / сигнал NW Smoothers или Envelope на 1h."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
-from signal_engine.live.em6_bybit.nadaraya_watson import NwSignal
+from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal, NwSignal
 
 
 @dataclass
@@ -24,6 +24,8 @@ class NwCandidateWatch:
     mult: float = 3.0
     cooldown_until_ms: int = 0
     entry_attempts: int = 0
+    phase: str = "nw_armed"
+    pending: bool = False
 
     @classmethod
     def from_signal(cls, sig: NwSignal, now_ms: int) -> NwCandidateWatch:
@@ -40,16 +42,41 @@ class NwCandidateWatch:
             nw_mae=sig.mae,
             bandwidth=sig.bandwidth,
             mult=sig.mult,
+            phase="nw_armed",
+            pending=False,
+        )
+
+    @classmethod
+    def from_arrow(cls, sig: NwArrowSignal, now_ms: int) -> NwCandidateWatch:
+        return cls(
+            symbol=sig.symbol,
+            side=sig.side,
+            since_ms=now_ms,
+            signal_bar_ts=sig.bar_ts,
+            cross=sig.arrow,
+            close=sig.close,
+            nw_out=sig.nw_out,
+            bandwidth=sig.bandwidth,
+            phase="nw_pending" if sig.pending else "nw_armed",
+            pending=sig.pending,
         )
 
     def start_cooldown(self, now_ms: int, ms: int) -> None:
         self.cooldown_until_ms = now_ms + ms
 
     def to_view(self) -> dict[str, Any]:
+        arrow_label = "▲" if self.cross in ("up", "lower", "long") else "▼"
+        if self.side == "long":
+            arrow_label = "▲"
+        elif self.side == "short":
+            arrow_label = "▼"
+        col = f"NW·{arrow_label}"
+        if self.pending:
+            col += "·форм."
         return {
             "symbol": self.symbol,
             "side": self.side,
-            "phase": "nw_armed",
+            "phase": self.phase,
             "signal_bar_ts": self.signal_bar_ts,
             "cross": self.cross,
             "close": round(self.close, 8),
@@ -61,5 +88,6 @@ class NwCandidateWatch:
             "mult": self.mult,
             "since_ms": self.since_ms,
             "stretch_pct": 0.0,
-            "stretch_column": f"NW·{self.cross}",
+            "stretch_column": col,
+            "pending": self.pending,
         }

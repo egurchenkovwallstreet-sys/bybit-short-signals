@@ -1,4 +1,4 @@
-"""EMA6 Bybit: trailing-only — 50% → @+10% gap 10% → @+20% gap 15% → @+50% gap 10% (каждый уровень один раз)."""
+"""EMA6 Bybit: NW smoother — жёсткий SL −50% ROE; с +15% → trail 10% ROE."""
 
 from __future__ import annotations
 
@@ -30,6 +30,14 @@ def em6_bybit_next_trail_milestone(
     max_roe: float, applied_step: int
 ) -> tuple[int, float] | None:
     """Следующая ступень, которую ещё не выставляли (max_roe — пик по сделке)."""
+    if config.em6_bybit_use_nw_smoother():
+        arm = config.em6_bybit_trail_be_arm_roe()
+        gap = config.em6_bybit_trail_be_dist_roe()
+        if applied_step >= 1:
+            return None
+        if max_roe + 1e-6 >= arm:
+            return 1, gap
+        return None
     for step, arm, gap in em6_bybit_trail_ladder_milestones():
         if applied_step >= step:
             continue
@@ -38,8 +46,33 @@ def em6_bybit_next_trail_milestone(
     return None
 
 
+def hard_stop_price(
+    side: str,
+    entry: float,
+    margin: float,
+    qty: float,
+    *,
+    stop_roe: float | None = None,
+) -> float:
+    """Фиксированный SL по ROE (отрицательный), например −50%."""
+    roe = -(abs(stop_roe if stop_roe is not None else config.em6_bybit_hard_stop_roe()))
+    fee = qty * entry * config.PAPER_FEE_RATE_TAKER
+    lev = config.em6_bybit_leverage()
+    if side == "long":
+        if margin > 0:
+            return net_roe_stop_price_long(entry, margin, roe, lev, fee, 0.0)
+        return price_for_long_roe(entry, roe, lev)
+    if margin > 0:
+        return net_roe_stop_price(entry, margin, roe, lev, fee, 0.0)
+    return price_for_roe(entry, roe, lev)
+
+
 def em6_bybit_ladder_trail_gap_candidate(current_roe: float) -> float:
     """Ориентир зазора для UI по текущему ROE (не учитывает «уже выставлено один раз»)."""
+    if config.em6_bybit_use_nw_smoother():
+        if current_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
+            return config.em6_bybit_trail_be_dist_roe()
+        return config.em6_bybit_hard_stop_roe()
     if current_roe + 1e-6 >= config.em6_bybit_trail_tight_arm_roe():
         return config.em6_bybit_trail_tight_dist_roe()
     if current_roe + 1e-6 >= config.em6_bybit_trail_profit_arm_roe():

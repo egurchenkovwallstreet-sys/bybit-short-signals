@@ -61,7 +61,7 @@ class Engine:
                 out.append(self.paper.scan(self.symbols, now_ms, pivots=pivots))
             except Exception:
                 log.exception("Тест стратегии: ошибка скана")
-        if boards:
+        if boards and config.pump_signals_board_enabled():
             try:
                 board = build_pump_signals_board(
                     self.symbols,

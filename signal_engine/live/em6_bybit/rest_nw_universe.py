@@ -1,16 +1,24 @@
-"""Топ ликвидных USDT-перп Bybit + NW-сигнал на 1h."""
+"""Топ ликвидных USDT-перп Bybit + NW Smoothers / Envelope на 1h."""
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 import config
-from signal_engine.live.em6_bybit.nadaraya_watson import NwSignal, cross_on_last_closed_bar
+from signal_engine.live.em6_bybit.nadaraya_watson import (
+    NwArrowSignal,
+    NwSignal,
+    arrow_on_bar,
+    cross_on_last_closed_bar,
+)
 from signal_engine.swing_highs import closed_bars
-from signal_engine.state import Bar, SymbolState
+from signal_engine.state import Bar
 
 log = logging.getLogger(__name__)
+
+_HOUR_MS = 3_600_000
 
 
 def top_linear_usdt_symbols(
@@ -37,19 +45,12 @@ def top_linear_usdt_symbols(
     return [s for _, s in ranked[:limit]]
 
 
-def ingest_1h_klines(state: SymbolState, rows: list) -> None:
-    """rows — сырые строки Bybit kline (newest first)."""
-    from collector.normalize import kline_message
-
-    if not rows:
-        return
-    sym = state.symbol
-    msg = kline_message(sym, "60", rows)
-    if msg:
-        state.ingest(msg)
-
-
 def fetch_1h_closes(http: Any, symbol: str, *, limit: int) -> tuple[list[float], list[int]] | None:
+    min_need = (
+        config.em6_bybit_nw_smoother_min_bars()
+        if config.em6_bybit_use_nw_smoother()
+        else config.em6_bybit_nw_min_bars()
+    )
     try:
         resp = http.get_kline(
             category="linear",
@@ -60,7 +61,7 @@ def fetch_1h_closes(http: Any, symbol: str, *, limit: int) -> tuple[list[float],
     except Exception:
         return None
     rows = (resp.get("result") or {}).get("list") or []
-    if len(rows) < config.em6_bybit_nw_min_bars():
+    if len(rows) < min_need:
         return None
     rows = list(reversed(rows))
     closes = [float(r[4]) for r in rows]
@@ -106,6 +107,71 @@ def nw_signal_for_closes(
     )
 
 
+@dataclass
+class NwArrowScan:
+    pending: list[NwArrowSignal]
+    closed: list[NwArrowSignal]
+
+
+def nw_arrows_for_closes(
+    symbol: str,
+    closes: list[float],
+    timestamps: list[int],
+    now_ms: int,
+) -> NwArrowScan:
+    """Стрелка на закрытом 1h + претендент на незакрытом баре (текущий close)."""
+    h = config.em6_bybit_nw_bandwidth()
+    window = config.em6_bybit_nw_window()
+    min_need = config.em6_bybit_nw_smoother_min_bars()
+    bars = [
+        Bar(timestamps[i], closes[i], closes[i], closes[i], closes[i], 0.0)
+        for i in range(len(closes))
+    ]
+    closed = closed_bars(bars, "60", now_ms)
+    pending: list[NwArrowSignal] = []
+    confirmed: list[NwArrowSignal] = []
+
+    if len(bars) >= min_need and len(closed) >= min_need:
+        c_list = [b.close for b in closed]
+        t_list = [b.timestamp for b in closed]
+        i = len(c_list) - 1
+        nw_out, side, arrow, bar_ts = arrow_on_bar(c_list, t_list, i, h=h, window=window)
+        if side and arrow and bar_ts is not None:
+            confirmed.append(
+                NwArrowSignal(
+                    symbol=symbol,
+                    side=side,
+                    arrow=arrow,
+                    bar_ts=bar_ts,
+                    close=float(c_list[i]),
+                    nw_out=float(nw_out or 0),
+                    bandwidth=h,
+                    pending=False,
+                )
+            )
+
+    forming = bars[-1] if bars and (bars[-1].timestamp + _HOUR_MS > now_ms) else None
+    if forming and len(bars) >= min_need:
+        c_ext = [b.close for b in closed] + [float(forming.close)]
+        t_ext = [b.timestamp for b in closed] + [int(forming.timestamp)]
+        j = len(c_ext) - 1
+        nw_out, side, arrow, bar_ts = arrow_on_bar(c_ext, t_ext, j, h=h, window=window)
+        if side and arrow and bar_ts is not None:
+            pending.append(
+                NwArrowSignal(
+                    symbol=symbol,
+                    side=side,
+                    arrow=arrow,
+                    bar_ts=bar_ts,
+                    close=float(c_ext[j]),
+                    nw_out=float(nw_out or 0),
+                    bandwidth=h,
+                    pending=True,
+                )
+            )
+    return NwArrowScan(pending=pending, closed=confirmed)
+
+
 def scan_nw_signals(
     http: Any,
     *,
@@ -124,3 +190,24 @@ def scan_nw_signals(
         if sig is not None:
             out.append(sig)
     return out
+
+
+def scan_nw_arrows(
+    http: Any,
+    *,
+    now_ms: int,
+    symbol_limit: int | None = None,
+) -> NwArrowScan:
+    lim = symbol_limit or config.em6_bybit_nw_universe_top()
+    need = config.em6_bybit_nw_kline_limit()
+    pending: list[NwArrowSignal] = []
+    closed: list[NwArrowSignal] = []
+    for sym in top_linear_usdt_symbols(http, limit=lim):
+        pack = fetch_1h_closes(http, sym, limit=need)
+        if pack is None:
+            continue
+        closes, stamps = pack
+        sc = nw_arrows_for_closes(sym, closes, stamps, now_ms)
+        pending.extend(sc.pending)
+        closed.extend(sc.closed)
+    return NwArrowScan(pending=pending, closed=closed)

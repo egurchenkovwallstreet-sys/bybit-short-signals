@@ -31,7 +31,7 @@
     const s = data?.summary || {};
     const mode = String(s.entry_mode || "").toLowerCase();
     if (mode.startsWith("nw")) return true;
-    return String(s.label || "").toLowerCase().includes("nw envelope");
+    return /nw/.test(String(s.label || "").toLowerCase());
   }
 
   function nwFields(ctx) {
@@ -61,7 +61,7 @@
     el.innerHTML = `
       <div class="paper-card em6b-balance-main"><span class="label">Доступная маржа USDT</span><div class="value">${balText}</div><span class="hint">${src}</span></div>
       <div class="paper-card"><span class="label">uPnL открытых</span><div class="value ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
-      <div class="paper-card"><span class="label">Открыто</span><div class="value">${s.open_trades ?? 0}</div></div>
+      <div class="paper-card"><span class="label">Открыто</span><div class="value">${s.open_trades ?? 0} / ${s.max_open_trades ?? 10}</div></div>
       <div class="paper-card"><span class="label">Закрыто</span><div class="value">${s.closed_trades ?? 0}</div></div>
       <div class="paper-card"><span class="label">Win rate</span><div class="value">${pct(s.win_rate)}</div></div>
       <div class="paper-card"><span class="label">PnL закрытых</span><div class="value ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
@@ -69,7 +69,7 @@
       <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       ${
         isNwMode({ summary: s })
-          ? `<div class="paper-card"><span class="label">NW · 1h</span><div class="value">top ${s.nw_universe_top ?? 400}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · mult=${num(s.nw_mult ?? 3)}</span></div>`
+          ? `<div class="paper-card"><span class="label">NW Smoothers · 1h</span><div class="value">top ${s.nw_universe_top ?? 400}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · SL −50% · trail +15%→10%</span></div>`
           : ""
       }
     `;

@@ -1,4 +1,4 @@
-"""Nadaraya–Watson Envelope (LuxAlgo endpoint / non-repainting)."""
+"""Nadaraya–Watson: Envelope (endpoint) и Smoothers (стрелки, endpoint на закрытом баре)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import numpy as np
 
 Side = Literal["long", "short"]
 CrossKind = Literal["upper", "lower"]
+ArrowKind = Literal["up", "down"]
 
 
 @dataclass(frozen=True)
@@ -51,9 +52,94 @@ class NwSignal:
         }
 
 
+@dataclass(frozen=True)
+class NwArrowSignal:
+    """Сигнал NW Smoothers: смена наклона оценщика (как стрелка Vela)."""
+
+    symbol: str
+    side: Side
+    arrow: ArrowKind
+    bar_ts: int
+    close: float
+    nw_out: float
+    bandwidth: float
+    pending: bool
+
+    def to_entry_json(self) -> dict:
+        return {
+            "entry_mode": "nw_smoother",
+            "nw_tf": "60",
+            "signal_bar_ts": self.bar_ts,
+            "arrow": self.arrow,
+            "close": self.close,
+            "nw_out": self.nw_out,
+            "bandwidth": self.bandwidth,
+            "pending": self.pending,
+        }
+
+
 def _gauss_weights(h: float, window: int) -> np.ndarray:
     i = np.arange(window, dtype=float)
     return np.exp(-(i**2) / (h * h * 2.0))
+
+
+def nw_smoother_endpoint_series(
+    closes: np.ndarray,
+    *,
+    h: float = 8.0,
+    window: int = 500,
+) -> np.ndarray:
+    """Endpoint NW (как Vela при выключенном repaint) — для закрытых баров."""
+    n = len(closes)
+    out = np.full(n, np.nan)
+    if n < window:
+        return out
+    w = _gauss_weights(h, window)
+    den = w.sum()
+    for t in range(window - 1, n):
+        segment = closes[t - window + 1 : t + 1][::-1]
+        out[t] = float(np.dot(segment, w) / den)
+    return out
+
+
+def _slope_turn_side(d0: float, d1: float) -> Side | None:
+    if d0 <= 0 and d1 > 0:
+        return "long"
+    if d0 >= 0 and d1 < 0:
+        return "short"
+    return None
+
+
+def arrow_at_index(
+    out: np.ndarray,
+    i: int,
+) -> tuple[Side | None, ArrowKind | None]:
+    if i < 2:
+        return None, None
+    if any(np.isnan(x) for x in (out[i], out[i - 1], out[i - 2])):
+        return None, None
+    d1 = float(out[i] - out[i - 1])
+    d0 = float(out[i - 1] - out[i - 2])
+    side = _slope_turn_side(d0, d1)
+    if side is None:
+        return None, None
+    return side, "up" if side == "long" else "down"
+
+
+def arrow_on_bar(
+    closes: list[float],
+    timestamps: list[int],
+    bar_index: int,
+    *,
+    h: float,
+    window: int,
+) -> tuple[float | None, Side | None, ArrowKind | None, int | None]:
+    arr = np.asarray(closes, dtype=float)
+    out = nw_smoother_endpoint_series(arr, h=h, window=window)
+    side, arrow = arrow_at_index(out, bar_index)
+    if side is None:
+        return float(out[bar_index]) if not np.isnan(out[bar_index]) else None, None, None, None
+    return float(out[bar_index]), side, arrow, int(timestamps[bar_index])
 
 
 def nw_envelope_series(

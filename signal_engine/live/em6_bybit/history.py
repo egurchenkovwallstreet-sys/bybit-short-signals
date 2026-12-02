@@ -144,10 +144,12 @@ def load_closed_for_dashboard(
     limit: int = 200,
     start_days: int = 7,
 ) -> list[dict[str, Any]]:
-    """Список закрытых и статистика — только get_closed_pnl (Demo), журнал не подмешивается."""
-    del symbol_hints  # полная история счёта linear, как в Bybit
+    """Закрытые сделки: журнал em6 (или Demo API, если журнал пуст)."""
+    del symbol_hints
     lim = min(max(1, limit), 500)
     journal = journal_closed_rows(limit=lim)
+    if config.em6_bybit_stats_journal_only():
+        return journal[:lim]
     if not broker.configured():
         return journal[:lim]
 
