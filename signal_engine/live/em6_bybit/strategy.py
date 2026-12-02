@@ -1164,17 +1164,20 @@ class Em6BybitStrategy:
         if config.em6_bybit_use_nw_smoother():
             assert stoch_scan is not None
             keep = {c.symbol for c in stoch_scan.watch} | set(self.open_trades.keys())
-            for sym in list(self._watch.keys()):
-                if sym not in keep:
-                    del self._watch[sym]
+            built: dict[str, NwCandidateWatch] = {}
             for cand in stoch_scan.watch:
                 if cand.symbol in self.open_trades:
                     continue
                 prev = self._watch.get(cand.symbol)
                 since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
-                self._watch[cand.symbol] = NwCandidateWatch.from_stoch(
+                built[cand.symbol] = NwCandidateWatch.from_stoch(
                     cand, now_ms, since_ms=since
                 )
+            with self._universe_lock:
+                for sym in list(self._watch.keys()):
+                    if sym not in keep:
+                        del self._watch[sym]
+                self._watch.update(built)
             for sig in stoch_scan.entries:
                 self._handle_closed_arrow(states, sig, now_ms)
             return
@@ -1628,9 +1631,12 @@ class Em6BybitStrategy:
         )
         cand_rows = []
         by_column: dict[str, list[dict]] = {}
+        with self._universe_lock:
+            scan_in_progress = self._universe_scan_running
+            watch_snapshot = list(self._watch.values())
         if config.em6_bybit_use_nw_entry():
             for w in sorted(
-                self._watch.values(),
+                watch_snapshot,
                 key=lambda x: getattr(x, "signal_bar_ts", 0),
                 reverse=True,
             ):
@@ -1640,7 +1646,7 @@ class Em6BybitStrategy:
                     cand_rows.append(v)
                     by_column.setdefault(col, []).append(v)
         else:
-            for w in sorted(self._watch.values(), key=lambda x: x.last_stretch, reverse=True):  # type: ignore[union-attr]
+            for w in sorted(watch_snapshot, key=lambda x: x.last_stretch, reverse=True):  # type: ignore[union-attr]
                 v = w.to_view()
                 col = stretch_column_label(w.last_stretch)  # type: ignore[union-attr]
                 v["stretch_column"] = col
@@ -1685,7 +1691,7 @@ class Em6BybitStrategy:
                 "total_pnl_closed": closed_stats["total_pnl_closed"],
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "watch_count": len(cand_rows),
-                "universe_scan_in_progress": self._universe_scan_running,
+                "universe_scan_in_progress": scan_in_progress,
                 "last_universe_scan_ms": self._last_universe_done_ms
                 if self._last_universe_done_ms >= 0
                 else None,
