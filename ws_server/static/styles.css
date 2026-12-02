@@ -2006,6 +2006,10 @@ th { cursor: pointer; color: var(--muted); }
   align-items: center;
 }
 .em6b-chart-hud strong { color: var(--text, #e6edf3); font-weight: 600; }
+.em6b-chart-hud-entry.long strong { color: #22c55e; }
+.em6b-chart-hud-entry.short strong { color: #ef4444; }
+.em6b-chart-hud-entry.long { border-left: 3px solid #22c55e; padding-left: 8px; }
+.em6b-chart-hud-entry.short { border-left: 3px solid #ef4444; padding-left: 8px; }
 .em6b-chart-hud-pnl { font-size: 15px; font-weight: 600; }
 .em6b-chart-hud-pnl.pos { color: #22c55e; }
 .em6b-chart-hud-pnl.neg { color: #ef4444; }

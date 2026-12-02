@@ -216,6 +216,8 @@
   let nwOverlayFetchedAt = 0;
   let nwOverlayCacheKey = "";
   let chartScaleSubscribed = false;
+  let nwArrowMarkers = [];
+  let entryChartMarker = null;
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
   const NW_CHART_INTERVALS = new Set(["15", "30", "60", "240"]);
@@ -384,6 +386,50 @@
     return out;
   }
 
+  function entrySideColor(side) {
+    return side === "long" ? "#22c55e" : "#ef4444";
+  }
+
+  function fmtEntryPrice(v) {
+    const n = Number(v);
+    if (!n || n <= 0) return "—";
+    if (n >= 1) return n.toFixed(4);
+    if (n >= 0.01) return n.toFixed(6);
+    return n.toFixed(8);
+  }
+
+  function buildEntryChartMarker(base, interval) {
+    const opened = Number(base.opened_at || 0);
+    const entry = Number(base.entry_price || 0);
+    if (!opened || entry <= 0) return null;
+    const time = candleTime(opened, interval);
+    if (!time) return null;
+    const isLong = base.side === "long";
+    return {
+      time,
+      position: isLong ? "belowBar" : "aboveBar",
+      color: entrySideColor(base.side),
+      shape: isLong ? "arrowUp" : "arrowDown",
+      text: `${isLong ? "L" : "S"} ${fmtEntryPrice(entry)}`,
+    };
+  }
+
+  function syncChartMarkers() {
+    if (!chartSeries) return;
+    const merged = [...nwArrowMarkers];
+    if (entryChartMarker) merged.push(entryChartMarker);
+    merged.sort((a, b) => {
+      const ta = typeof a.time === "object" ? a.time.day : Number(a.time);
+      const tb = typeof b.time === "object" ? b.time.day : Number(b.time);
+      return ta - tb;
+    });
+    try {
+      chartSeries.setMarkers(merged);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
   function chartTrailPrice(trade) {
     if (!trade) return 0;
     const px = Number(trade.chart_trail_price);
@@ -413,10 +459,12 @@
     const roe = base.roe_pct;
     const u = upnl == null || upnl === "" ? null : Number(upnl);
     const r = roe == null || roe === "" ? null : Number(roe);
+    const sideCls = base.side === "long" ? "long" : base.side === "short" ? "short" : "";
+    const opened = Number(base.opened_at || 0);
     if (hudEl) {
       hudEl.hidden = false;
       hudEl.innerHTML = `
-        <span class="em6b-chart-hud-entry">Вход <strong>${num(base.entry_price)}</strong></span>
+        <span class="em6b-chart-hud-entry ${sideCls}">Вход · ${base.side === "long" ? "LONG" : base.side === "short" ? "SHORT" : "—"} · <strong>${fmtEntryPrice(base.entry_price)}</strong>${opened ? ` · ${ts(opened)}` : ""}</span>
         <span class="em6b-chart-hud-trail">Трейл <strong>${num(chartTrailPrice(base))}</strong> · ${base.stop_hint || fmtStop(base)}</span>
         <span class="em6b-chart-hud-pnl ${pnlClass(u)}">${
           u != null && !Number.isNaN(u) ? `$${num(u)} (${pct(r)})` : "—"
@@ -426,7 +474,19 @@
 
   function paintTradePriceLines(base, mark) {
     const entry = Number(base.entry_price || 0);
-    if (entry > 0) addPriceLine(entry, "#ffffff", "Entry");
+    if (entry > 0) {
+      const isLong = base.side === "long";
+      const color = entrySideColor(base.side);
+      const title = isLong
+        ? `Вход LONG ${fmtEntryPrice(entry)}`
+        : `Вход SHORT ${fmtEntryPrice(entry)}`;
+      addPriceLine(entry, color, title, { lineWidth: 2 });
+      entryChartMarker = buildEntryChartMarker(base, chartInterval);
+      syncChartMarkers();
+    } else {
+      entryChartMarker = null;
+      syncChartMarkers();
+    }
     if (mark > 0) addPriceLine(mark, "#58a6ff", "Mark");
     const trail = chartTrailPrice(base);
     if (trail > 0) addPriceLine(trail, "#f97316", "Trail");
@@ -835,15 +895,13 @@
         shape: a.side === "long" ? "arrowUp" : "arrowDown",
       });
     }
-    const markers = [...byTime.values()];
-    try {
-      chartSeries.setMarkers(markers);
-    } catch (_) {
-      /* ignore */
-    }
+    nwArrowMarkers = [...byTime.values()];
+    syncChartMarkers();
   }
 
   function clearOverlays() {
+    nwArrowMarkers = [];
+    entryChartMarker = null;
     nwSmootherSeries = null;
     for (const s of [stochKSeries, stochDSeries]) {
       if (!s) continue;
@@ -882,15 +940,18 @@
     }
   }
 
-  function addPriceLine(price, color, title) {
+  function addPriceLine(price, color, title, opts) {
     const p = Number(price);
     if (!chartSeries || !p || p <= 0) return;
+    const o = opts || {};
     try {
       priceLines.push(
         chartSeries.createPriceLine({
           price: p,
           color,
-          lineWidth: 1,
+          lineWidth: o.lineWidth ?? 1,
+          lineStyle: o.lineStyle ?? 0,
+          axisLabelVisible: o.axisLabelVisible !== false,
           title,
         })
       );
