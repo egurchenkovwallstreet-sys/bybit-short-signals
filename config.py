@@ -496,6 +496,8 @@ REDIS_CHANNEL_BUFFER = _env_int("REDIS_CHANNEL_BUFFER", 1024)
 # collector публикует нормализованный поток, signal_engine — готовые сигналы.
 REDIS_CHANNEL_MARKET = _env("REDIS_CHANNEL_MARKET", "market:data")
 REDIS_CHANNEL_SIGNALS = _env("REDIS_CHANNEL_SIGNALS", "signals:updates")
+# Последний снимок вкладки EM6 Bybit (не Pub/Sub: при переполнении буфера не залипает UI).
+REDIS_EM6_SNAPSHOT_KEY = _env("REDIS_EM6_SNAPSHOT_KEY", "em6_bybit:snapshot")
 
 
 # --- Частота -----------------------------------------------------------------

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from contextlib import asynccontextmanager
@@ -76,8 +77,16 @@ async def paper_snapshot() -> dict[str, Any]:
 
 @app.get("/api/em6-bybit/snapshot")
 async def em6_bybit_snapshot() -> dict[str, Any]:
-    cache = app.state.hub.em6_bybit.view()
-    return await asyncio.to_thread(em6_bybit_db.snapshot_for_ui, cache)
+    engine_cache: dict[str, Any] | None = None
+    try:
+        raw = await app.state.redis.get(config.REDIS_EM6_SNAPSHOT_KEY)
+        if raw:
+            engine_cache = json.loads(raw)
+    except Exception:
+        pass
+    if engine_cache is None:
+        engine_cache = app.state.hub.em6_bybit.view()
+    return await asyncio.to_thread(em6_bybit_db.snapshot_for_ui, engine_cache)
 
 
 _EM6_NW_CHART_INTERVALS = frozenset({"15", "30", "60", "240"})

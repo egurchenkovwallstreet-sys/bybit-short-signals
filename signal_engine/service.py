@@ -97,7 +97,19 @@ class SignalService:
                     em6.tick_open(self.engine.symbols, ts_em6)
                     if self._publisher is not None:
                         try:
-                            self._publisher.publish(em6.scan(self.engine.symbols, ts_em6))
+                            envelope = em6.scan(self.engine.symbols, ts_em6)
+                            self._publisher.publish(envelope)
+                            data = envelope.get("data")
+                            if isinstance(data, dict) and self._publisher_redis is not None:
+                                await self._publisher_redis.set(
+                                    config.REDIS_EM6_SNAPSHOT_KEY,
+                                    json.dumps(
+                                        data,
+                                        ensure_ascii=False,
+                                        separators=(",", ":"),
+                                    ),
+                                    ex=900,
+                                )
                         except Exception:
                             log.exception("EMA6 Bybit: ошибка скана")
                     next_em6_tick = now + em6_gap

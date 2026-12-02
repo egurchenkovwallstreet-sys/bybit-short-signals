@@ -369,10 +369,19 @@ class Em6BybitStrategy:
             trail_armed = bool(
                 live and live.profit_lock_armed
             ) or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-            stop_hint = (
-                f"trail {gap_roe:.0f}% ROE"
-                + (" от пика" if trail_armed else " старт")
-            )
+            ej = (live.entry_json or {}) if live else {}
+            be_armed = bool(ej.get("be_plus_armed"))
+            be_px = float(ej.get("be_plus_stop_price") or 0)
+            if be_armed and be_px > 0:
+                stop_hint = (
+                    f"BE+ {config.em6_bybit_be_plus_net_roe():.0f}% · SL {round(be_px, 4)}"
+                    f" · trail {gap_roe:.0f}%"
+                )
+            else:
+                stop_hint = (
+                    f"trail {gap_roe:.0f}% ROE"
+                    + (" от пика" if trail_armed else " старт")
+                )
             if live is not None and live.ema60 > 0:
                 self._refresh_live_grid(live, live.ema60, mark)
             grid = live.grid_levels if live else []
@@ -1632,8 +1641,8 @@ class Em6BybitStrategy:
         cand_rows = []
         by_column: dict[str, list[dict]] = {}
         with self._universe_lock:
-            scan_in_progress = self._universe_scan_running
             watch_snapshot = list(self._watch.values())
+            scan_in_progress = self._universe_scan_running and not watch_snapshot
         if config.em6_bybit_use_nw_entry():
             for w in sorted(
                 watch_snapshot,
