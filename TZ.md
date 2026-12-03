@@ -534,6 +534,97 @@ AI НЕ принимает решения за пользователя.
 
 **Файлы:** `signal_engine/paper/` (`detect.py`, `position.py`, `strategy.py`, `store.py`, `analytics.py`, `tape.py`), `ws_server/paper.py`, `ws_server/static/paper_test.js`. API: `GET /api/paper/snapshot`, `/api/paper/trades?status=open|closed&variant=t20|p10`, `/api/paper/candidates`. Live — WS-сообщение `paper_test` каждые 3 с. Тесты: `tests/test_paper_strategy.py`.
 
+### Вкладка «НВ» — EMA6 Bybit Live (автоторговля на Bybit Demo)
+
+**Статус:** реализовано (декабрь 2026). Это **единственный** контур проекта, который **ставит ордера на биржу** (только **Demo**, не mainnet), если `EM6_BYBIT_ENABLED=1` и заданы `BYBIT_DEMO_API_KEY` / `BYBIT_DEMO_API_SECRET`. Базовый принцип ТЗ «только сигналы, вход вручную» к памп-доскам и paper **не относится** к этому модулю.
+
+**Место в архитектуре:** тот же **signal-engine** (Python), отдельная стратегия `Em6BybitStrategy` в `signal_engine/live/em6_bybit/`. Брокер — REST Bybit Unified **demo**. **ws-server** отдаёт снимок `GET /api/em6-bybit/snapshot` и вкладку в UI; дублирующий ключ Redis **`em6_bybit:snapshot`** пишется из `signal_engine/service.py` на каждом тике em6, чтобы API не отдавал пустой watch во время долгого REST-скана.
+
+**UI:** одна вкладка **«НВ»** (`ws_server/static/em6_bybit.js`, `index.html`). Показывает кошелёк Demo, претендентов (watch), открытые позиции с подсказкой стопа (`stop_hint`, в т.ч. **BE+**), закрытые из журнала, график монеты (**5m** по кнопке, NW-оверлей на интервале стрелки). Подписи: **%D M15 · вход M5**.
+
+#### Режимы `EM6_BYBIT_ENTRY_MODE`
+
+| Режим | Описание | Скан универсу |
+|--------|-----------|-----------------|
+| **`nw_smoother`** (prod) | Стох **%D** на **M15** + **4H** → претендент; вход — **NW Smoothers**, стрелка на закрытом **M5** | Два потока по расписанию UTC (см. ниже) |
+| **`nw_envelope`** | Пересечение upper/lower NW Envelope на закрытом **1h** | Каждые `EM6_BYBIT_UNIVERSE_SCAN_MS` (5 мин), один проход |
+| **`ema60`** (legacy) | Отрыв от EMA60, сетка | Не используется при NW-режимах |
+
+Дальше — **принцип работы `nw_smoother`** (актуальный prod).
+
+#### 1. Юниверс
+
+- Линейные USDT-перпы Bybit, сортировка по **turnover24h**.
+- Размер: **`EM6_BYBIT_NW_UNIVERSE_TOP`** (по умолчанию **500**).
+- Данные: REST `GET /v5/market/kline`, лимит баров **`EM6_BYBIT_NW_KLINE_LIMIT`** (1000).
+- NW: bandwidth **`EM6_BYBIT_NW_BANDWIDTH`** (8), окно **`EM6_BYBIT_NW_WINDOW`** (500), repaint по **`EM6_BYBIT_NW_REPAINT`**.
+
+#### 2. Претендент (watch) — тяжёлый скан
+
+**Когда:** UTC, минуты **1, 16, 31, 46** — на **1 минуту после** закрытия бара **M15** (`EM6_BYBIT_ENTRY_INTERVAL=15`). Реализация: `em6_scan_schedule.watch_scan_slot_key`, поток **`em6-watch-scan`**, функция **`scan_stoch_watch_universe`**.
+
+**На каждый символ юниверса (последовательно, один HTTP-клиент в фоне):**
+
+1. Свечи **M15** → сглаженный стохастик **%D** (`stochastic_d_smoothed`, `EM6_BYBIT_STOCH_*`): **long** если %D ≤ **`EM6_BYBIT_STOCH_LONG_MAX`** (30), **short** если %D ≥ **`EM6_BYBIT_STOCH_SHORT_MIN`** (70). Для watch/зоны используется **%D, не %K**.
+2. Свечи **4H** (`EM6_BYBIT_HTF_INTERVAL=240`) → HTF должна подтвердить ту же сторону (`htf_confirms_last_arrow`).
+3. **Флэт на M15:** если диапазон последних баров ниже порога — символ **не** в watch (`em6_entry_flat_blocked`, `EM6_BYBIT_NW_FLAT_BARS` / `EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT` и др.).
+
+Результат: список **`StochWatchCandidate`** с `entry_filters` (стох, HTF, флэт, метки TF). В памяти стратегии → **`NwCandidateWatch`**, фаза `stoch_watch`. Символы с открытой позицией остаются в watch только для сопровождения, новые входы на них не ищутся.
+
+**При старте движка** немедленный полный скан **не** запускается — ждём ближайший слот watch.
+
+#### 3. Вход — лёгкий скан
+
+**Когда:** UTC, каждая минута с **`minute % 5 == 1`** (:01, :06, :11, …) — **+1 мин** после **M5** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=5`). Поток **`em6-entry-scan`**, функция **`scan_stoch_entries_for_watch`**.
+
+**Только** символы из текущего watch (без повторного REST **M15/4H**):
+
+1. Качаются свечи **M5**.
+2. Стох/флэт/HTF для проверки берутся из **`entry_filters`** watch (`stoch_prefill` в `nw_last_closed_arrow_signal`).
+3. Ищется **стрелка** NW Smoothers на одном из последних **`EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS`** (3) **закрытых** M5 в сторону претендента.
+4. Сигнал не старше **`EM6_BYBIT_SIGNAL_MAX_AGE_MS`** (30 мин по `bar_ts` M5).
+5. При совпадении → `_handle_closed_arrow` → рыночный вход через `Em6BybitBroker` (если лимит позиций, кулдауны и кошелёк позволяют).
+
+#### 4. Сопровождение позиции
+
+| Механизм | Условие |
+|----------|---------|
+| Жёсткий стоп | **−`EM6_BYBIT_HARD_STOP_ROE`**% ROE (50%) |
+| Трейл ROE | с **+15%** max ROE, шаг **10%** (классика em6) |
+| **BE+** | если max ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (10%), стоп не ниже **`EM6_BYBIT_BE_PLUS_NET_ROE`**% net (1%) — лог + `stop_hint` в UI |
+| Stoch-trail | на **закрытых M15**: выход по пересечению **%K** (long min 80 / short max 20), дистанция **`EM6_BYBIT_STOCH_TRAIL_DIST_ROE`** |
+
+Размер: **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), не больше **`EM6_BYBIT_MAX_OPEN_TRADES`** (20) одновременно.
+
+#### 5. Снимок для UI и «0 претендентов»
+
+- Основной цикл: `Em6BybitStrategy.scan()` ~1 с (кошелёк, слоты сканов, кандидаты).
+- Пока идёт **watch**-скан (3–4 мин), `_watch` может временно опустеть; UI читает **`_last_universe_watch`** при `watch_list_stale` / `universe_scan_in_progress`.
+- Redis **`em6_bybit:snapshot`** синхронизирует ws hub и HTTP API.
+
+#### 6. Журнал и аналитика
+
+- SQLite: `em6_bybit_trades`, `entry_json` (фильтры входа, NW, стох).
+- Таблица **`em6_bybit_trade_stats`**, API **`GET /api/em6-bybit/stats`**, скрипт `scripts/export_em6_bybit_stats.py`.
+
+#### 7. Конфиг (главные переменные `.env` на VPS)
+
+`EM6_BYBIT_ENABLED`, `EM6_BYBIT_ENTRY_MODE=nw_smoother`, `BYBIT_DEMO_*`, `EM6_BYBIT_NW_UNIVERSE_TOP`, `EM6_BYBIT_ENTRY_INTERVAL=15`, `EM6_BYBIT_ENTRY_ARROW_INTERVAL=5`, `EM6_BYBIT_HTF_INTERVAL=240`, `EM6_BYBIT_STOCH_SMOOTH_D=3`, ключи стох/флэт/NW — см. `config.py` блок `EM6_BYBIT_*`.
+
+#### 8. Ключевые файлы
+
+| Назначение | Путь |
+|------------|------|
+| Оркестрация, слоты, BE+, UI view | `signal_engine/live/em6_bybit/strategy.py` |
+| REST watch/entry, NW+M5 | `signal_engine/live/em6_bybit/rest_nw_universe.py` |
+| Расписание UTC | `signal_engine/live/em6_bybit/em6_scan_schedule.py` |
+| Стох %D, флэт | `signal_engine/live/em6_bybit/nw_entry_filters.py` |
+| NW math / стрелка | `signal_engine/live/em6_bybit/nadaraya_watson.py` |
+| Redis snapshot | `signal_engine/service.py` |
+| API + static UI | `ws_server/app.py`, `ws_server/static/em6_bybit.js` |
+
+**Операционная проверка на VPS:** `grep -E 'em6 (watch|entry) scan' /opt/signals/logs-engine.txt`; UI **http://129.101.127.78:8787** → вкладка НВ.
+
 ### Деплой и окружение
 
 - Репозиторий: GitHub `bybit-short-signals`, ветка **main**.

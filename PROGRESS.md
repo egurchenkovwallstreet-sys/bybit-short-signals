@@ -10,6 +10,37 @@
 
 ---
 
+### 2026-12-03 (EMA6 Bybit Live `nw_smoother`: полный цикл сервиса «НВ»)
+
+**Исключение из базового ТЗ:** модуль **`em6_bybit`** при `EM6_BYBIT_ENABLED=1` **сам выставляет ордера** на **Bybit Demo** (`api-demo.bybit.com`), не «только сигналы». Остальные доски — ручной вход трейдера.
+
+**Вкладка UI «НВ»** (`ws_server/static/em6_bybit.js`): претенденты watch, открытые/закрытые сделки Demo, график **5m** (кнопка) с оверлеем NW. Памп-борды и paper-баланс с вкладки убраны. Снимок для API/WS: Redis **`em6_bybit:snapshot`** (обновляется каждый тик движка), чтобы UI не пустел на 3–4 мин тяжёлого скана.
+
+**Режим** (`EM6_BYBIT_ENTRY_MODE=nw_smoother`, дефолт в `config.py`):
+
+| Слой | ТФ | Что считается |
+|------|-----|----------------|
+| Зона стоха (watch) | **M15** | **%D** (сглаж. K/D), long ≤30, short ≥70 — **не %K** |
+| HTF | **4H** | подтверждение стороны (`htf_confirms_last_arrow`) |
+| Флэт | **M15** | блок входа при узком диапазоне (`em6_entry_flat_blocked`, `EM6_BYBIT_NW_FLAT_*`) |
+| Вход NW | **M5** | стрелка smoother на **закрытом** баре, lookback **`EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS`** (3) |
+| Выход stoch-trail | **M15** | пересечение **%K** (long ≥80, short ≤20), дистанция трейла `EM6_BYBIT_STOCH_TRAIL_DIST_ROE` |
+
+**Два независимых скана (UTC = время свечей Bybit), коммит `afbaa41`:**
+
+1. **Watch (тяжёлый)** — топ **`EM6_BYBIT_NW_UNIVERSE_TOP`** (500): REST M15 + 4H по каждому символу; **без** M5. Слоты **+1 мин после M15**: **:01, :16, :31, :46**. Поток `em6-watch-scan`, логи `em6 watch scan start/done`.
+2. **Entry (лёгкий)** — только символы из текущего watch; качается **M5**, стох/флэт/HTF берутся из снимка watch (M15 не перекачивается). Слоты **+1 мин после M5**: **:01, :06, :11, …** (`minute % 5 == 1`). Поток `em6-entry-scan`, логи `em6 entry scan start/done`.
+
+Стартовый полный скан при `open()` **отключён** — первый watch в ближайший слот M15. Legacy **`nw_envelope` (1h)** по-прежнему на интервале `EM6_BYBIT_UNIVERSE_SCAN_MS` (5 мин), без split.
+
+**Позиция и выход:** маржа **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), макс. **`EM6_BYBIT_MAX_OPEN_TRADES`** (20). Жёсткий SL **−50% ROE**; с **+15% ROE** — трейл **10%**; **BE+**: при max ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (10%) стоп не ниже **+`EM6_BYBIT_BE_PLUS_NET_ROE`**% net (в UI `stop_hint`: `BE+ 1% · SL …`).
+
+**UI во время скана:** `universe_scan_in_progress` / `watch_scan_in_progress` / `entry_scan_in_progress`; при пустом `_watch` во время watch — показ **`_last_universe_watch`** (`watch_list_stale`).
+
+**Ключевые файлы:** `signal_engine/live/em6_bybit/strategy.py`, `rest_nw_universe.py` (`scan_stoch_watch_universe`, `scan_stoch_entries_for_watch`), `em6_scan_schedule.py`, `nw_entry_filters.py`, `service.py` (Redis), `ws_server/app.py`, `em6_bybit.js`.
+
+**Деплой:** VPS `/opt/signals`, `git pull`, `pm2 restart signal-engine ws-server`.
+
 ### 2026-12-02 (NW Smoothers live, UI «НВ»)
 
 - Вход **NW Smoothers** (bandwidth 8, close): **стрелка** на **закрытом 1h**; претенденты на **формирующемся** баре.
