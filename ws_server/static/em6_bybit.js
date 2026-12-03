@@ -84,7 +84,7 @@
       s.data_source === "bybit" || s.data_source === "bybit_wallet"
         ? `Bybit Demo · ${statsSrc}`
         : "локальный журнал";
-    const walletUsdt = Number(s.wallet_usdt ?? 0);
+    const walletUsdt = Number(s.wallet_usdt ?? s.wallet_available ?? 0);
     const balText = walletUsdt > 0 ? `$${num(walletUsdt)}` : "—";
     const marginAvail = Number(s.wallet_available ?? s.wallet_equity ?? 0);
     const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
@@ -1240,7 +1240,7 @@
     }
     if (closed) {
       const closedSorted = [...(data.closed_trades || [])].sort(
-        (a, b) => Number(b.closed_at || 0) - Number(a.closed_at || 0)
+        (a, b) => (Number(b.closed_at) || 0) - (Number(a.closed_at) || 0),
       );
       const rows = closedSorted.map(rowClosed).join("");
       closed.innerHTML = `<thead><tr>

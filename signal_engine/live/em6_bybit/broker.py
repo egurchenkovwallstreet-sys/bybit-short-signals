@@ -171,8 +171,9 @@ class Em6BybitBroker:
             for coin in acct.get("coin") or []:
                 if str(coin.get("coin")) != "USDT":
                     continue
-                wallet_usdt = float(coin.get("walletBalance") or 0)
-                eq = float(coin.get("equity") or wallet_usdt)
+                wb = coin.get("walletBalance")
+                eq = float(coin.get("equity") or wb or 0)
+                wallet_usdt = float(wb if wb not in (None, "") else eq)
                 im = float(coin.get("totalPositionIM") or 0)
                 oim = float(coin.get("totalOrderIM") or 0)
                 avail = max(0.0, eq - im - oim)

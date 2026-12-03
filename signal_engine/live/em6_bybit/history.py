@@ -59,9 +59,9 @@ def journal_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
         conn = store.open()
         try:
             raw = store.list_trades(conn, "closed", limit)
-            out = [normalize_journal_closed(dict(r)) for r in raw]
-            out.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
-            return out
+            rows = [normalize_journal_closed(dict(r)) for r in raw]
+            rows.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
+            return rows
         finally:
             conn.close()
     except Exception:
