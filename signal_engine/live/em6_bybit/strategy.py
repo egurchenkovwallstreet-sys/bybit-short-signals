@@ -159,6 +159,14 @@ class Em6BybitStrategy:
             return
 
         for sym, row in db_open.items():
+            oid = str(row.get("entry_order_id") or "")
+            if oid == "recovered" and not config.em6_bybit_recover_adopt_exchange():
+                self._finalize_closed(sym, row, reason="orphan_recovered")
+                log.warning(
+                    "em6 bybit: journal recovered %s dropped — bot only e6b- opens",
+                    sym,
+                )
+                continue
             if sym not in positions:
                 self._finalize_closed(sym, row, reason="exchange_flat")
                 continue
@@ -172,6 +180,15 @@ class Em6BybitStrategy:
 
         for sym, pos in positions.items():
             if sym in self.open_trades:
+                continue
+            if not config.em6_bybit_recover_adopt_exchange():
+                log.warning(
+                    "em6 bybit: orphan on exchange %s %s size=%s — NOT adopted "
+                    "(close manually or EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=1)",
+                    sym,
+                    pos.get("side"),
+                    pos.get("size"),
+                )
                 continue
             side = pos["side"]
             entry = float(pos["avg_price"])

@@ -100,6 +100,8 @@ EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_smoother")
 EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 20)
 EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 30.0)
 EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
+# 0 = не подхватывать чужие позиции с Demo при рестарте (только журнал e6b-).
+EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 0)
 PUMP_SIGNALS_BOARD_ENABLED = _env_int("PUMP_SIGNALS_BOARD_ENABLED", 0)
 EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 500)
 EM6_BYBIT_NW_BANDWIDTH = _env_float("EM6_BYBIT_NW_BANDWIDTH", 8.0)
@@ -162,6 +164,10 @@ def em6_bybit_hard_stop_roe() -> float:
 
 def em6_bybit_stats_journal_only() -> bool:
     return int(EM6_BYBIT_STATS_JOURNAL_ONLY) != 0
+
+
+def em6_bybit_recover_adopt_exchange() -> bool:
+    return int(EM6_BYBIT_RECOVER_ADOPT_EXCHANGE) != 0
 
 
 def em6_bybit_closed_retention_hours() -> int:

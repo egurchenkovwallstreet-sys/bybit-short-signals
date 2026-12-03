@@ -246,7 +246,10 @@ def _merge_open_with_engine(
         sym = str(er["symbol"])
         eng = by_sym.get(sym)
         if not eng:
-            merged.append(er)
+            orphan = dict(er)
+            orphan["adopted"] = True
+            orphan["entry_order_id"] = orphan.get("entry_order_id") or "exchange_orphan"
+            merged.append(orphan)
             continue
         row = dict(er)
         for key in (
