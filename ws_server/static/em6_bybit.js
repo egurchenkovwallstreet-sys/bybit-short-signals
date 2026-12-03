@@ -181,7 +181,7 @@
         </tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
-      <span class="hint">PF — сумма плюсов / сумма минусов по закрытым; «всего» в доходности включает uPnL</span>
+      <span class="hint">PF — только закрытые сделки периода; PnL и доходность — реализ. + текущий uPnL</span>
     </div>`;
   }
 
@@ -222,7 +222,7 @@
           ${periodCell("month", "Месяц", perf)}
           ${periodCell("total", "Всего", perf)}
         </div>
-        <span class="hint">день/неделя/месяц — реализ. PnL; всего — закрытые + uPnL</span>
+        <span class="hint">PnL и % — закрытые за период + текущий uPnL открытых</span>
       </div>
       ${renderExtendedStats(perf)}
       <div class="paper-card"><span class="label">Profit factor (все закрытые)</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>

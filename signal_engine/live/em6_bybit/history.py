@@ -207,21 +207,25 @@ def performance_periods(
     unrealized: float = 0.0,
     now_ms: int | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Доходность по закрытым сделкам; «всего» включает текущий uPnL."""
+    """Доходность: закрытые за период + текущий uPnL во всех колонках."""
     now_ms = now_ms or int(time.time() * 1000)
     rows = _synced_closed_rows(closed)
     day0, week0, month0 = _moscow_period_starts_ms(now_ms)
+    u = round(float(unrealized), 2)
 
     def pack_period(
-        since_ms: int | None, pnl: float, unreal: float
+        since_ms: int | None, pnl: float
     ) -> dict[str, float | int | bool | None]:
         subset = _rows_closed_since(rows, since_ms)
         pf, pf_inf = _profit_factor_stats(subset)
         wins = sum(1 for r in subset if float(r.get("pnl_usd") or 0) > 0)
         n = len(subset)
+        pnl_show = round(float(pnl) + u, 2)
         return {
-            "pnl_usd": pnl,
-            "return_pct": _period_return_pct(pnl, wallet_usdt, unreal),
+            "pnl_usd": pnl_show,
+            "realized_pnl_usd": round(float(pnl), 2),
+            "unrealised_pnl_usd": u,
+            "return_pct": _period_return_pct(pnl_show, wallet_usdt, 0.0),
             "profit_factor": pf,
             "profit_factor_infinite": pf_inf,
             "closed_trades": n,
@@ -232,14 +236,11 @@ def performance_periods(
     pnl_week = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, week0)), 2)
     pnl_month = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, month0)), 2)
     pnl_all_closed = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
-    pnl_total = round(pnl_all_closed + unrealized, 2)
-
-    u = float(unrealized)
     return {
-        "day": pack_period(day0, pnl_day, u),
-        "week": pack_period(week0, pnl_week, u),
-        "month": pack_period(month0, pnl_month, u),
-        "total": pack_period(None, pnl_total, 0.0),
+        "day": pack_period(day0, pnl_day),
+        "week": pack_period(week0, pnl_week),
+        "month": pack_period(month0, pnl_month),
+        "total": pack_period(None, pnl_all_closed),
     }
 
 
