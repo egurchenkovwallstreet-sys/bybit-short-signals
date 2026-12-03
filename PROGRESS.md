@@ -33,7 +33,7 @@
 
 Стартовый полный скан при `open()` **отключён** — первый watch в ближайший слот M15. Legacy **`nw_envelope` (1h)** по-прежнему на интервале `EM6_BYBIT_UNIVERSE_SCAN_MS` (5 мин), без split.
 
-**Позиция и выход:** маржа **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), макс. **`EM6_BYBIT_MAX_OPEN_TRADES`** (20). Жёсткий SL **−50% ROE**; с **+15% ROE** — трейл **10%**; **BE+**: при max ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (10%) стоп не ниже **+`EM6_BYBIT_BE_PLUS_NET_ROE`**% net (в UI `stop_hint`: `BE+ 1% · SL …`).
+**Позиция и выход:** маржа **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), макс. **`EM6_BYBIT_MAX_OPEN_TRADES`** (50). Жёсткий SL **−50% ROE**; с **+15% ROE** — трейл **10%**; **BE+**: при max ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (10%) стоп не ниже **+`EM6_BYBIT_BE_PLUS_NET_ROE`**% net (в UI `stop_hint`: `BE+ 1% · SL …`).
 
 **UI во время скана:** `universe_scan_in_progress` / `watch_scan_in_progress` / `entry_scan_in_progress`; при пустом `_watch` во время watch — показ **`_last_universe_watch`** (`watch_list_stale`).
 

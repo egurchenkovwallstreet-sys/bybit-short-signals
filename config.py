@@ -97,7 +97,7 @@ def em6_bybit_enabled() -> bool:
 
 # EMA6 Bybit Live: вход NW Smoothers (стрелки) или legacy Envelope на 1h.
 EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_smoother")
-EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 20)
+EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 50)
 EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 30.0)
 EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
 # 0 = не подхватывать чужие позиции с Demo при рестарте (только журнал e6b-).

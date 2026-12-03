@@ -429,7 +429,7 @@
     );
     setVal(".em6b-patch-upnl", `$${num(pnlOpen)}`, pnlClass(pnlOpen));
     setVal(".em6b-patch-pnl-closed", `$${num(pnlClosed)}`, pnlClass(pnlClosed));
-    setVal(".em6b-patch-open", `${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}`, null);
+    setVal(".em6b-patch-open", `${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}`, null);
     setVal(".em6b-patch-closed", `${s.closed_trades ?? 0}`, null);
     setVal(".em6b-patch-wr", pct(s.win_rate), null);
     setVal(".em6b-patch-watch", `${s.watch_count ?? 0}`, null);
@@ -528,7 +528,7 @@
       <div class="paper-card em6b-metric-card"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Profit factor</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>

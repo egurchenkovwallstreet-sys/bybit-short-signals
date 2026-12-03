@@ -594,7 +594,7 @@ AI НЕ принимает решения за пользователя.
 | **BE+** | если max ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (10%), стоп не ниже **`EM6_BYBIT_BE_PLUS_NET_ROE`**% net (1%) — лог + `stop_hint` в UI |
 | Stoch-trail | на **закрытых M15**: выход по пересечению **%K** (long min 80 / short max 20), дистанция **`EM6_BYBIT_STOCH_TRAIL_DIST_ROE`** |
 
-Размер: **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), не больше **`EM6_BYBIT_MAX_OPEN_TRADES`** (20) одновременно.
+Размер: **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), не больше **`EM6_BYBIT_MAX_OPEN_TRADES`** (50) одновременно.
 
 #### 5. Снимок для UI и «0 претендентов»
 
