@@ -127,8 +127,14 @@ def _journal_row_is_current_strategy(
     raw: dict[str, Any], stats_since_ms: int
 ) -> bool:
     opened = int(raw.get("opened_at") or 0)
-    if stats_since_ms > 0 and opened < stats_since_ms:
-        return False
+    closed_at = int(raw.get("closed_at") or 0)
+    if stats_since_ms > 0:
+        if str(raw.get("status") or "").lower() == "closed":
+            ts = closed_at or opened
+            if ts < stats_since_ms:
+                return False
+        elif opened < stats_since_ms:
+            return False
     oid = str(raw.get("entry_order_id") or "")
     ej = _parse_entry_json(raw)
     ej_raw = str(raw.get("entry_json") or "")
