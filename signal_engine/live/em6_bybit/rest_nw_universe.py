@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any
 
 import config
@@ -537,6 +538,7 @@ def scan_stoch_watch_universe(
     *,
     now_ms: int,
     symbol_limit: int | None = None,
+    on_found: Callable[[StochWatchCandidate], None] | None = None,
 ) -> list[StochWatchCandidate]:
     """Топ-N: только претенденты (стох %D M15 + 4H), без M5."""
     import time as _time
@@ -602,14 +604,18 @@ def scan_stoch_watch_universe(
             "arrow_tf": arrow_iv,
             "expected_side": expected,
         }
-        watch.append(
-            StochWatchCandidate(
-                symbol=sym,
-                side=expected,
-                close=float(c_list[i]),
-                entry_filters=filt,
-            )
+        cand = StochWatchCandidate(
+            symbol=sym,
+            side=expected,
+            close=float(c_list[i]),
+            entry_filters=filt,
         )
+        watch.append(cand)
+        if on_found is not None:
+            try:
+                on_found(cand)
+            except Exception:
+                log.exception("em6 watch on_found %s", sym)
     elapsed = _time.time() - t0
     log.info(
         "em6 watch scan done: %s candidates (universe %s) in %.1fs",

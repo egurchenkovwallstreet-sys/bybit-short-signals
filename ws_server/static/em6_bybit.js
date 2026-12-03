@@ -342,23 +342,29 @@
     </tr>`;
   }
 
-  function renderCandidates(data) {
+  let lastWatchScanActive = false;
+  const candSymbolsOnPage = new Set();
+
+  function candGridListItem(c) {
+    const arrow = c.side === "long" ? "▲" : "▼";
+    const sd = candStochD(c);
+    const st = sd != null ? ` · D ${sd.toFixed(1)}` : "";
+    const sub = `${arrow} ${c.side}${st} · close ${num(c.close)} · ${c.pending ? "форм." : "—"}`;
+    return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
+  }
+
+  function ensureCandTableSkeleton(table) {
+    if (table.querySelector("thead")) return;
+    table.innerHTML = `<thead><tr>
+      <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>Стох %D</th>
+      <th>Close M15</th><th>Фаза</th><th>Бар NW</th></tr></thead><tbody></tbody>`;
+  }
+
+  function renderCandidatesFull(data, cands, cols) {
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
-    const title = document.getElementById("em6b-cand-title");
-    const cands = sortCandidatesByStoch(nwCandidates(data.candidates));
-    const cols = (data.candidate_columns || [])
-      .filter((col) => {
-        const l = String(col.label || "");
-        return l.includes("NW") || l.includes("STOCH");
-      })
-      .map((col) => ({
-        ...col,
-        candidates: sortCandidatesByStoch(col.candidates || []),
-      }));
-    if (title) {
-      title.textContent = "Претенденты (%D M15 + 4h, вход NW M5)";
-    }
+    candSymbolsOnPage.clear();
+    for (const c of cands) candSymbolsOnPage.add(c.symbol);
     if (grid) {
       const blocks =
         cols.length > 0
@@ -369,15 +375,7 @@
           (col) => `<div class="paper-panel em6b-col">
           <h4>${col.label}</h4>
           <ul>${(col.candidates || [])
-            .map((c) => {
-              const arrow = c.side === "long" ? "▲" : "▼";
-              const sd = candStochD(c);
-              const st = sd != null ? ` · D ${sd.toFixed(1)}` : "";
-              const sub = `${arrow} ${c.side}${st} · close ${num(c.close)} · ${
-                c.pending ? "форм." : "—"
-              }`;
-              return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
-            })
+            .map((c) => candGridListItem(c))
             .join("") || "<li class='quiet'>—</li>"}</ul>
         </div>`
         )
@@ -390,6 +388,82 @@
         <th>Close M15</th><th>Фаза</th><th>Бар NW</th></tr></thead><tbody>${
           rows || "<tr><td colspan='7'>Нет претендентов (%D M15 + 4h)</td></tr>"
         }</tbody>`;
+    }
+  }
+
+  function appendCandidatesIncremental(cands) {
+    const grid = document.getElementById("em6b-candidates-grid");
+    const table = document.getElementById("em6b-candidates");
+    const fresh = cands.filter((c) => c.symbol && !candSymbolsOnPage.has(c.symbol));
+    if (!fresh.length) return;
+    fresh.forEach((c) => candSymbolsOnPage.add(c.symbol));
+    if (table) {
+      ensureCandTableSkeleton(table);
+      const tbody = table.querySelector("tbody");
+      if (tbody) {
+        const empty = tbody.querySelector("td[colspan]");
+        if (empty) empty.parentElement.remove();
+        tbody.insertAdjacentHTML("beforeend", fresh.map((c) => rowCand(c)).join(""));
+      }
+    }
+    if (grid) {
+      let ul = grid.querySelector("ul");
+      if (!ul) {
+        grid.innerHTML = `<div class="paper-panel em6b-col">
+          <h4>NW · поиск…</h4>
+          <ul></ul>
+        </div>`;
+        ul = grid.querySelector("ul");
+      }
+      if (ul) ul.insertAdjacentHTML("beforeend", fresh.map((c) => candGridListItem(c)).join(""));
+    }
+  }
+
+  function renderCandidates(data) {
+    const grid = document.getElementById("em6b-candidates-grid");
+    const table = document.getElementById("em6b-candidates");
+    const title = document.getElementById("em6b-cand-title");
+    const s = data.summary || {};
+    const watchScan = !!s.watch_scan_in_progress;
+    const prog = s.watch_scan_progress;
+    const cands = sortCandidatesByStoch(nwCandidates(data.candidates));
+    const cols = (data.candidate_columns || [])
+      .filter((col) => {
+        const l = String(col.label || "");
+        return l.includes("NW") || l.includes("STOCH");
+      })
+      .map((col) => ({
+        ...col,
+        candidates: sortCandidatesByStoch(col.candidates || []),
+      }));
+    if (title) {
+      let t = "Претенденты (%D M15 + 4h, вход NW M5)";
+      if (watchScan) {
+        const found = prog?.found ?? cands.length;
+        const uni = prog?.universe ?? s.nw_universe_top ?? "—";
+        t += ` · скан ${found}${uni ? ` / ~${uni}` : ""}…`;
+      } else if (cands.length) {
+        t += ` · ${cands.length}`;
+      }
+      title.textContent = t;
+    }
+    const scanStarted = watchScan && !lastWatchScanActive;
+  const scanEnded = !watchScan && lastWatchScanActive;
+    lastWatchScanActive = watchScan;
+    if (scanStarted) {
+      candSymbolsOnPage.clear();
+      if (grid) grid.innerHTML = "";
+      if (table) {
+        table.innerHTML = `<thead><tr>
+          <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>Стох %D</th>
+          <th>Close M15</th><th>Фаза</th><th>Бар NW</th></tr></thead><tbody>
+          <tr class="quiet"><td colspan="7">Сканируем топ… претенденты появятся по одному</td></tr>
+        </tbody>`;
+      }
+    } else if (watchScan) {
+      appendCandidatesIncremental(cands);
+    } else if (scanEnded || !watchScan) {
+      renderCandidatesFull(data, cands, cols);
     }
     bindChartClicks();
   }
