@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -251,8 +252,22 @@ def _merge_open_with_engine(
                 row[key] = max(val, 0.0)
             else:
                 row[key] = min(val, float(row.get("roe_pct") or 0))
-        if eng.get("opened_at"):
+        ex_opened = int(row.get("opened_at") or 0)
+        if ex_opened > 0:
+            row["opened_at"] = ex_opened
+        elif eng.get("opened_at"):
             row["opened_at"] = eng["opened_at"]
+        ej = eng.get("entry_json") if eng else {}
+        if isinstance(ej, str):
+            try:
+                ej = json.loads(ej)
+            except (json.JSONDecodeError, TypeError):
+                ej = {}
+        row["adopted"] = bool(
+            eng
+            and not (ej or {}).get("entry_mode")
+            and str(eng.get("entry_order_id") or "") in ("", "recovered")
+        )
         merged.append(row)
     return merged
 

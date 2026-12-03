@@ -271,11 +271,14 @@
     const upnl = r.unrealised_pnl;
     const roe = r.roe_pct;
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
+    const adop = r.adopted
+      ? ' <span class="hint" title="Позиция была на демо до запуска бота">· с демо</span>'
+      : "";
     return `<tr class="em6b-open-row ${rowCls}" data-symbol="${r.symbol}">
-      <td><strong>${r.symbol}</strong></td>
+      <td><strong>${r.symbol}</strong>${adop}</td>
       <td>${sideLabel(r.side)}</td>
-      <td>${num(r.entry_price)}</td>
-      <td>${num(r.mark_price)}</td>
+      <td>${fmtEntryPrice(r.entry_price)}</td>
+      <td>${fmtEntryPrice(r.mark_price)}</td>
       <td class="${pnlClass(upnl)}">$${num(upnl)}</td>
       <td class="${pnlClass(roe)}">${pct(roe)}</td>
       <td>${fmtStop(r)}${r.trail_armed ? " ✓" : ""}</td>

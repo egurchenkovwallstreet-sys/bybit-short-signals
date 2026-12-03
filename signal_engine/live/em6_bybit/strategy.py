@@ -175,12 +175,13 @@ class Em6BybitStrategy:
             lev = int(pos.get("leverage") or config.em6_bybit_leverage())
             margin = qty * entry / lev if lev else 0.0
             stop = self._compute_stop_for(side, entry, entry, margin, qty)
+            opened_ms = int(pos.get("open_time_ms") or time.time() * 1000)
             tid = self.store.insert_open(
                 self._conn,
                 {
                     "symbol": sym,
                     "side": side,
-                    "opened_at": int(time.time() * 1000),
+                    "opened_at": opened_ms,
                     "entry_price": entry,
                     "qty": qty,
                     "margin": margin,
@@ -202,11 +203,16 @@ class Em6BybitStrategy:
                 stop_price=stop,
                 best_price=entry,
                 worst_price=entry,
-                opened_at=int(time.time() * 1000),
+                opened_at=opened_ms,
             )
             self.open_trades[sym] = live
             self._update_live(live, None, exchange_pos=pos)
-            log.info("em6 bybit: recovered open %s %s", sym, side)
+            log.warning(
+                "em6 bybit: adopted exchange position %s %s (opened %s, not in local journal)",
+                sym,
+                side,
+                opened_ms,
+            )
 
         for sym, live in list(self.open_trades.items()):
             if sym not in positions:
@@ -456,7 +462,9 @@ class Em6BybitStrategy:
                 "liq_price": float(pos.get("liq_price") or 0),
                 "max_roe": max_roe,
                 "min_roe": min_roe,
-                "opened_at": int(live.opened_at if live else pos.get("open_time_ms") or 0),
+                "opened_at": int(
+                    pos.get("open_time_ms") or (live.opened_at if live else 0) or 0
+                ),
                 "trail_armed": trail_armed,
                 "stop_hint": stop_hint,
                 "chart_trail_price": round(chart_trail, 8),
@@ -473,6 +481,10 @@ class Em6BybitStrategy:
                 )
                 if live
                 else 0,
+                "adopted": bool(
+                    live
+                    and not (live.entry_json or {}).get("entry_mode")
+                ),
                 **trail_fields,
             }
             if live is not None and live.last_trail_roe_pct > 0:
