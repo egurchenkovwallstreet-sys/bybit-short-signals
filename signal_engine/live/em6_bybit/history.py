@@ -217,7 +217,7 @@ def enrich_exchange_with_journal(
 def enrich_journal_with_exchange(
     journal: list[dict[str, Any]], exchange: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Только сделки бота; PnL и время закрытия — с Bybit при совпадении."""
+    """Сделки бота; PnL и время закрытия — с Bybit при совпадении."""
     if not journal:
         return []
     out: list[dict[str, Any]] = []
@@ -247,6 +247,30 @@ def enrich_journal_with_exchange(
         out.append(row)
     out.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
     return out
+
+
+def merge_journal_and_exchange(
+    journal: list[dict[str, Any]], exchange: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Журнал + закрытые с биржи без пары в журнале (после purge stats)."""
+    enriched = enrich_journal_with_exchange(journal, exchange)
+    matched: set[str] = set()
+    for j in journal:
+        for ex in exchange:
+            if _journal_matches_exchange(j, ex):
+                matched.add(
+                    f"{ex.get('symbol')}|{ex.get('closed_at')}|{ex.get('pnl_usd')}"
+                )
+                break
+    for ex in exchange:
+        key = f"{ex.get('symbol')}|{ex.get('closed_at')}|{ex.get('pnl_usd')}"
+        if key in matched:
+            continue
+        row = dict(ex)
+        row.setdefault("exit_reason", "exchange")
+        enriched.append(row)
+    enriched.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
+    return enriched
 
 
 def _synced_closed_rows(closed: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -369,15 +393,11 @@ def load_closed_for_dashboard(
     start_days: int | None = None,
     for_stats: bool = False,
 ) -> list[dict[str, Any]]:
-    """Закрытые: журнал e6b- (NW) после stats_since, время/PnL с Bybit."""
+    """Закрытые NW: Bybit closed PnL ≥ stats_since + ~50$×10, плюс журнал e6b-."""
     del symbol_hints, for_stats
     lim = min(max(1, limit), 500)
     stats_since = resolve_stats_since_ms()
     journal = journal_closed_rows(limit=lim)
-    if not journal:
-        _closed_cache["at"] = time.time()
-        _closed_cache["rows"] = []
-        return []
 
     cache_sec = float(config.EM6_BYBIT_CLOSED_CACHE_SEC)
     now = time.time()
@@ -405,10 +425,23 @@ def load_closed_for_dashboard(
                 symbols=None,
             )
             exchange = filter_exchange_closed_rows(raw_ex, stats_since)
+            for row in exchange:
+                if row.get("margin") is None and float(row.get("entry_price") or 0) > 0:
+                    lev = float(row.get("leverage") or config.em6_bybit_leverage())
+                    qty = float(row.get("qty") or 0)
+                    if lev > 0 and qty > 0:
+                        m = qty * float(row["entry_price"]) / lev
+                        row["margin"] = round(m, 4)
         except Exception:
             log.exception("em6 bybit: exchange closed pnl")
 
-    closed = enrich_journal_with_exchange(journal, exchange)[:lim]
+    if journal:
+        closed = merge_journal_and_exchange(journal, exchange)
+    elif exchange:
+        closed = list(exchange)
+    else:
+        closed = []
+    closed = closed[:lim]
     _closed_cache["at"] = now
     _closed_cache["rows"] = closed
     return closed
