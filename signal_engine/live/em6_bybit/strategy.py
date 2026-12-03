@@ -165,7 +165,10 @@ class Em6BybitStrategy:
             self._load_live(row)
             live = self.open_trades.get(sym)
             if live is not None:
-                self._update_live(live, None, exchange_pos=positions.get(sym))
+                pos = positions.get(sym)
+                self._update_live(live, None, exchange_pos=pos)
+                if config.em6_bybit_use_nw_smoother() and pos:
+                    self._ensure_nw_hard_stop(live, pos)
 
         for sym, pos in positions.items():
             if sym in self.open_trades:
@@ -175,7 +178,12 @@ class Em6BybitStrategy:
             qty = float(pos["size"])
             lev = int(pos.get("leverage") or config.em6_bybit_leverage())
             margin = qty * entry / lev if lev else 0.0
-            stop = self._compute_stop_for(side, entry, entry, margin, qty)
+            if config.em6_bybit_use_nw_smoother():
+                stop = hard_stop_price(
+                    side, entry, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
+                )
+            else:
+                stop = self._compute_stop_for(side, entry, entry, margin, qty)
             opened_ms = int(pos.get("open_time_ms") or time.time() * 1000)
             tid = self.store.insert_open(
                 self._conn,
@@ -209,6 +217,8 @@ class Em6BybitStrategy:
             )
             self.open_trades[sym] = live
             self._update_live(live, None, exchange_pos=pos)
+            if config.em6_bybit_use_nw_smoother():
+                self._ensure_nw_hard_stop(live, pos)
             log.warning(
                 "em6 bybit: adopted exchange position %s %s (opened %s, not in local journal)",
                 sym,
@@ -831,6 +841,69 @@ class Em6BybitStrategy:
             except Exception:
                 log.exception("em6 bybit: trailing %s", live.symbol)
                 return
+
+    def _nw_hard_stop_price(self, live: LiveOpen) -> float:
+        return hard_stop_price(
+            live.side,
+            live.entry_price,
+            live.margin,
+            live.qty,
+            stop_roe=config.em6_bybit_hard_stop_roe(),
+        )
+
+    def _ensure_nw_hard_stop(
+        self, live: LiveOpen, exchange_pos: dict[str, Any] | None
+    ) -> None:
+        if not config.em6_bybit_use_nw_smoother():
+            return
+        if live.be_plus_armed:
+            return
+        if self._max_roe(live) + 1e-6 >= config.em6_bybit_be_plus_arm_roe():
+            return
+        if float(exchange_pos.get("trailing_stop") or 0) > 0:
+            return
+        target = self._nw_hard_stop_price(live)
+        if target <= 0:
+            return
+        ex_sl = float((exchange_pos or {}).get("stop_loss") or 0)
+        ref = max(live.entry_price, 1e-12)
+        tol = ref * 0.0002
+        needs = False
+        if live.side == "long":
+            needs = ex_sl <= 0 or ex_sl < target - tol
+        else:
+            needs = ex_sl <= 0 or ex_sl > target + tol
+        if not needs:
+            live.last_exchange_stop = ex_sl
+            return
+        mark = float((exchange_pos or {}).get("mark_price") or live.entry_price)
+        try:
+            tr = self.broker.set_stop_loss(
+                live.symbol, target, side=live.side, ref_price=mark
+            )
+            if tr.get("retCode") in (0, "0", None):
+                live.stop_price = target
+                live.last_exchange_stop = target
+                live.locked_trail_gap_roe = 0.0
+                live.last_trail_roe_pct = 0.0
+                self.store.update_open(
+                    self._conn,
+                    live.id,
+                    {
+                        "stop_price": target,
+                        "last_exchange_stop": target,
+                        "locked_stop_roe": 0.0,
+                    },
+                )
+                log.info(
+                    "em6 bybit %s: hard SL −%.0f%% → %.8g (was %.8g)",
+                    live.symbol,
+                    config.em6_bybit_hard_stop_roe(),
+                    target,
+                    ex_sl,
+                )
+        except Exception:
+            log.exception("em6 bybit hard SL %s", live.symbol)
 
     def _stop_changed(self, live: LiveOpen, new_stop: float) -> bool:
         if live.last_exchange_stop <= 0:
@@ -1847,7 +1920,10 @@ class Em6BybitStrategy:
             by_sym = {}
         for sym, live in list(self.open_trades.items()):
             st = states.get(sym)
-            self._update_live(live, st, exchange_pos=by_sym.get(sym))
+            pos = by_sym.get(sym)
+            self._update_live(live, st, exchange_pos=pos)
+            if config.em6_bybit_use_nw_smoother() and pos:
+                self._ensure_nw_hard_stop(live, pos)
 
     def scan(self, states: dict[str, SymbolState], now_ms: int) -> dict[str, Any]:
         if not self.broker.configured():

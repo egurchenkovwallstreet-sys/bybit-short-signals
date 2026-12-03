@@ -115,7 +115,56 @@ class Em6BybitStore:
         )
         return conn
 
+    def supersede_open_rows(
+        self,
+        conn: sqlite3.Connection,
+        symbol: str,
+        *,
+        closed_at_ms: int,
+        reason: str = "superseded",
+    ) -> int:
+        """Закрыть в журнале старые open по символу (одна открытая сделка)."""
+        now = int(closed_at_ms)
+        stale = conn.execute(
+            """
+            SELECT id, entry_price, opened_at FROM em6_bybit_trades
+            WHERE status='open' AND symbol=?
+            """,
+            (symbol,),
+        ).fetchall()
+        n = 0
+        for r in stale:
+            tid = int(r[0])
+            conn.execute(
+                """
+                UPDATE em6_bybit_trades SET
+                    status='closed', closed_at=?, exit_price=?, exit_reason=?,
+                    exit_json=?
+                WHERE id=?
+                """,
+                (
+                    now,
+                    float(r[1] or 0),
+                    reason,
+                    json.dumps({"superseded": True}, ensure_ascii=False),
+                    tid,
+                ),
+            )
+            conn.execute(
+                "UPDATE em6_bybit_trade_stats SET closed_at=? WHERE trade_id=?",
+                (now, tid),
+            )
+            n += 1
+        if n:
+            conn.commit()
+        return n
+
     def insert_open(self, conn: sqlite3.Connection, row: dict[str, Any]) -> int:
+        self.supersede_open_rows(
+            conn,
+            str(row["symbol"]),
+            closed_at_ms=int(row.get("opened_at") or 0),
+        )
         cur = conn.execute(
             """
             INSERT INTO em6_bybit_trades(
@@ -310,14 +359,18 @@ class Em6BybitStore:
 
     def open_by_symbol(self, conn: sqlite3.Connection, symbol: str) -> dict[str, Any] | None:
         row = conn.execute(
-            "SELECT * FROM em6_bybit_trades WHERE status='open' AND symbol=? LIMIT 1",
+            """
+            SELECT * FROM em6_bybit_trades
+            WHERE status='open' AND symbol=?
+            ORDER BY opened_at DESC LIMIT 1
+            """,
             (symbol,),
         ).fetchone()
         return dict(row) if row else None
 
     def all_open(self, conn: sqlite3.Connection) -> list[dict[str, Any]]:
         rows = conn.execute(
-            "SELECT * FROM em6_bybit_trades WHERE status='open' ORDER BY opened_at"
+            "SELECT * FROM em6_bybit_trades WHERE status='open' ORDER BY opened_at DESC"
         ).fetchall()
         return [dict(r) for r in rows]
 
