@@ -218,7 +218,7 @@ class Hub:
             config.REDIS_CHANNEL_SIGNALS,
             config.REDIS_CHANNEL_MARKET,
         )
-        if self._had_live_board:
+        if self._had_live_board or config.em6_bybit_enabled():
             self.demo = False
             self.board_dirty = True
         log.info("Веб-сервер слушает сигналы и рынок")
@@ -237,6 +237,7 @@ class Hub:
                 if payload.get("type") == "em6_bybit":
                     if self.em6_bybit.apply(payload):
                         self.em6_bybit_dirty = True
+                    self.demo = False
                     continue
                 kind = self.cache.apply(payload)
                 if kind == "board":

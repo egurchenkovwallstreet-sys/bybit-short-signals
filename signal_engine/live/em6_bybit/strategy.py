@@ -870,6 +870,8 @@ class Em6BybitStrategy:
                 "exit_json": {"sync": reason},
             },
         )
+        if pnl is None:
+            self._sync_closed_journal_from_exchange()
 
     def _sync_closures(self) -> None:
         try:
@@ -886,63 +888,21 @@ class Em6BybitStrategy:
                 self._finalize_closed(sym, row, reason="trailing_stop")
 
     def _sync_closed_journal_from_exchange(self) -> None:
-        """Подтянуть PnL закрытых строк журнала с get_closed_pnl (не пересчёт по стопу)."""
-        if not self.broker.configured() or self._conn is None:
+        from signal_engine.live.em6_bybit.closed_sync import sync_pending_closed_pnl
+
+        if self._conn is None:
             return
-        from collections import defaultdict
+        sync_pending_closed_pnl(self.broker, self.store, self._conn, limit=500)
 
-        from signal_engine.live.em6_bybit.history import invalidate_closed_cache
+    def _journal_has_pending_sync(self) -> bool:
+        from signal_engine.live.em6_bybit.closed_sync import _needs_exchange_sync
 
-        rows = self.store.list_trades(self._conn, "closed", 500)
-        used: dict[str, set[str]] = defaultdict(set)
-        updated = 0
-        for row in rows:
-            sym = str(row.get("symbol") or "")
-            opened_at = int(row.get("opened_at") or 0)
-            entry_p = float(row.get("entry_price") or 0)
-            if not sym or not opened_at or entry_p <= 0:
-                continue
-            reason_db = str(row.get("exit_reason") or "")
-            pnl_db = row.get("pnl_usd")
-            if pnl_db is not None and not reason_db.endswith("_await_exchange"):
-                continue
-            ex = self.broker.match_closed_pnl(
-                sym,
-                opened_at,
-                entry_p,
-                closed_at_ms=int(row.get("closed_at") or 0) or None,
-                used_keys=used[sym],
-            )
-            if not ex or not ex.get("exit_price"):
-                continue
-            pnl = float(ex.get("pnl_usd") or 0)
-            margin = float(row.get("margin") or 0)
-            roe = (pnl / margin * 100.0) if margin > 0 else None
-            closed_at = int(ex.get("closed_at_ms") or row.get("closed_at") or 0)
-            reason = str(row.get("exit_reason") or "trailing_stop").replace(
-                "_await_exchange", ""
-            )
-            self.store.close_trade(
-                self._conn,
-                int(row["id"]),
-                {
-                    "closed_at": closed_at,
-                    "exit_price": float(ex["exit_price"]),
-                    "exit_reason": reason or "exchange",
-                    "pnl_usd": pnl,
-                    "roe_pct": roe,
-                    "max_roe": row.get("max_roe"),
-                    "min_roe": row.get("min_roe"),
-                    "stop_price": row.get("stop_price"),
-                    "best_price": row.get("best_price"),
-                    "worst_price": row.get("worst_price"),
-                    "exit_json": {"sync": "exchange_pnl"},
-                },
-            )
-            updated += 1
-        if updated:
-            invalidate_closed_cache()
-            log.info("em6 bybit: PnL с биржи для %s закрытых в журнале", updated)
+        if self._conn is None:
+            return False
+        for row in self.store.list_trades(self._conn, "closed", 200):
+            if _needs_exchange_sync(row):
+                return True
+        return False
 
     def _stretch_row(
         self, symbol: str, state: SymbolState, now_ms: int
@@ -1669,10 +1629,8 @@ class Em6BybitStrategy:
             self._last_candidate_ms = now_ms
             self._tick_candidates(states, now_ms, on_exchange)
 
-        if (
-            self._last_journal_sync_ms < 0
-            or now_ms - self._last_journal_sync_ms >= 60_000
-        ):
+        sync_gap = 15_000 if self._journal_has_pending_sync() else 60_000
+        if self._last_journal_sync_ms < 0 or now_ms - self._last_journal_sync_ms >= sync_gap:
             self._last_journal_sync_ms = now_ms
             self._sync_closed_journal_from_exchange()
 

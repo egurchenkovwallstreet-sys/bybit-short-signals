@@ -147,18 +147,27 @@
   }
 
   function rowClosed(r) {
-    const pnl = Number(r.pnl_usd || 0);
-    const roe = r.roe_pct;
-    const cls = pnlClass(pnl);
+    const pending =
+      r.pnl_usd == null ||
+      String(r.exit_reason || "").endsWith("_await_exchange");
+    const pnl = pending ? null : Number(r.pnl_usd);
+    const roe = pending ? null : r.roe_pct;
+    const cls = pending ? "" : pnlClass(pnl);
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
+    const src =
+      r.source === "bybit" || r.source === "journal"
+        ? "биржа"
+        : pending
+          ? "ждём PnL"
+          : r.exit_reason || "—";
     return `<tr class="${rowCls} em6b-closed-row ${cls}">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
       <td>${num(r.entry_price)}</td>
       <td>${num(r.exit_price)}</td>
-      <td class="${cls}"><strong>$${num(r.pnl_usd)}</strong></td>
-      <td class="${pnlClass(roe)}">${pct(roe)}</td>
-      <td>${r.source === "bybit" ? "биржа" : r.exit_reason || "—"}</td>
+      <td class="${cls}"><strong>${pending ? "—" : `$${num(pnl)}`}</strong></td>
+      <td class="${pnlClass(roe)}">${pending ? "—" : pct(roe)}</td>
+      <td>${src}</td>
       <td>${ts(r.closed_at)}</td>
     </tr>`;
   }

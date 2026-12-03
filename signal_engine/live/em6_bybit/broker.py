@@ -497,22 +497,40 @@ class Em6BybitBroker:
         )
 
     def fetch_closed_pnl(self, symbol: str, start_ms: int, *, limit: int = 100) -> list[dict[str, Any]]:
+        lim = min(limit, 500)
         try:
-            resp = self._client().get_closed_pnl(
-                category="linear",
+            rows = self._fetch_closed_pnl_pages(
+                start_ms=max(0, start_ms) if start_ms else None,
+                max_rows=lim,
                 symbol=symbol,
-                startTime=max(0, start_ms),
-                limit=min(limit, 100),
             )
+            if not rows and start_ms:
+                rows = self._fetch_closed_pnl_pages(
+                    start_ms=None, max_rows=lim, symbol=symbol
+                )
         except Exception:
             log.exception("get_closed_pnl %s", symbol)
             return []
-        rows = (resp.get("result") or {}).get("list") or []
         return [dict(r) for r in rows]
 
     @staticmethod
     def _closed_pnl_key(row: dict[str, Any]) -> str:
         return f"{row.get('createdTime')}|{row.get('orderId')}|{row.get('closedPnl')}"
+
+    @staticmethod
+    def _closed_pnl_event_ms(row: dict[str, Any]) -> int:
+        """Время закрытия позиции (updatedTime), не открытия записи (createdTime)."""
+        return int(row.get("updatedTime") or row.get("createdTime") or 0)
+
+    @staticmethod
+    def _closed_pnl_exit_side(row: dict[str, Any]) -> str:
+        """Сторона сделки в журнале: у Bybit side — ордер закрытия (Buy = short)."""
+        side_raw = str(row.get("side") or "")
+        if side_raw == "Buy":
+            return "short"
+        if side_raw == "Sell":
+            return "long"
+        return ""
 
     def match_closed_pnl(
         self,
@@ -527,6 +545,13 @@ class Em6BybitBroker:
         start = max(0, opened_at_ms - 300_000)
         rows = self.fetch_closed_pnl(symbol, start, limit=100)
         if not rows:
+            rows = self.fetch_closed_pnl(symbol, 0, limit=100)
+            rows = [
+                r
+                for r in rows
+                if self._closed_pnl_event_ms(r) >= opened_at_ms - 180_000
+            ]
+        if not rows:
             return None
         used = used_keys or set()
         best: tuple[float, dict[str, Any]] | None = None
@@ -534,28 +559,27 @@ class Em6BybitBroker:
             key = self._closed_pnl_key(row)
             if key in used:
                 continue
-            ct = int(row.get("createdTime") or row.get("updatedTime") or 0)
-            if ct < opened_at_ms - 180_000:
-                continue
-            if closed_at_ms is not None and ct > closed_at_ms + 900_000:
+            evt = self._closed_pnl_event_ms(row)
+            if evt < opened_at_ms - 180_000:
                 continue
             avg_ent = float(row.get("avgEntryPrice") or 0)
             if avg_ent <= 0:
                 continue
-            if abs(avg_ent - entry_price) / avg_ent > 0.025:
+            if abs(avg_ent - entry_price) / avg_ent > 0.045:
                 continue
             target = closed_at_ms if closed_at_ms is not None else opened_at_ms
-            dist = abs(ct - target)
+            dist = abs(evt - target)
             if best is None or dist < best[0]:
                 best = (dist, row)
         if best is None:
             return None
         row = best[1]
         used.add(self._closed_pnl_key(row))
+        evt = self._closed_pnl_event_ms(row)
         return {
             "exit_price": float(row.get("avgExitPrice") or 0),
             "pnl_usd": float(row.get("closedPnl") or 0),
-            "closed_at_ms": int(row.get("createdTime") or row.get("updatedTime") or 0),
+            "closed_at_ms": evt,
         }
 
     def close_market(self, symbol: str, side: str, qty: float, link: str) -> dict[str, Any]:

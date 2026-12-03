@@ -21,16 +21,18 @@ def invalidate_closed_cache() -> None:
 
 
 def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
+    pnl = row.get("pnl_usd")
+    roe = row.get("roe_pct")
     return {
         "symbol": str(row.get("symbol") or ""),
         "side": str(row.get("side") or ""),
         "entry_price": float(row.get("entry_price") or 0),
         "exit_price": float(row.get("exit_price") or 0),
-        "pnl_usd": round(float(row.get("pnl_usd") or 0), 4),
-        "roe_pct": round(float(row.get("roe_pct") or 0), 2),
+        "pnl_usd": round(float(pnl), 4) if pnl is not None else None,
+        "roe_pct": round(float(roe), 2) if roe is not None else None,
         "closed_at": int(row.get("closed_at") or 0),
         "exit_reason": str(row.get("exit_reason") or "journal"),
-        "source": "local",
+        "source": "journal" if pnl is not None else "local",
     }
 
 
@@ -127,9 +129,15 @@ def enrich_exchange_with_journal(
 
 
 def summary_from_closed(closed: list[dict[str, Any]]) -> dict[str, float | int]:
-    n = len(closed)
-    wins = sum(1 for r in closed if float(r.get("pnl_usd") or 0) > 0)
-    pnl = sum(float(r.get("pnl_usd") or 0) for r in closed)
+    synced = [
+        r
+        for r in closed
+        if r.get("pnl_usd") is not None
+        and not str(r.get("exit_reason") or "").endswith("_await_exchange")
+    ]
+    n = len(synced)
+    wins = sum(1 for r in synced if float(r.get("pnl_usd") or 0) > 0)
+    pnl = sum(float(r.get("pnl_usd") or 0) for r in synced)
     return {
         "closed_trades": n,
         "win_rate": round(100.0 * wins / n, 1) if n else 0.0,
