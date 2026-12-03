@@ -439,6 +439,64 @@
     return Number(time);
   }
 
+  function parseEntryJson(base) {
+    const raw = base?.entry_json;
+    if (!raw) return {};
+    if (typeof raw === "object") return raw;
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function chartBarStepSec(interval) {
+    const BC = window.boardChart;
+    return BC?.INTERVAL_SEC?.[String(interval)] || 900;
+  }
+
+  /** UTC ms → ось графика, выровненная по open текущего TF (как paper_test). */
+  function snapToChartBarTime(raw, interval) {
+    const BC = window.boardChart;
+    const offset = BC?.CHART_MSK_OFFSET_SEC ?? 3 * 3600;
+    const sec = BC?.utcSecFromRaw ? BC.utcSecFromRaw(raw) : 0;
+    if (!sec) return 0;
+    if (interval === "D") return candleTime(raw, interval);
+    const step = chartBarStepSec(interval);
+    const axisSec = sec + offset;
+    return Math.floor(axisSec / step) * step;
+  }
+
+  function barTimeForEventMs(eventMs, interval) {
+    const BC = window.boardChart;
+    if (!lastCandleBars?.length || !BC?.barUtcStartMs || eventMs <= 0) return 0;
+    const stepMs = chartBarStepSec(interval) * 1000;
+    let lo = 0;
+    let hi = lastCandleBars.length - 1;
+    let idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const startMs = BC.barUtcStartMs(lastCandleBars[mid], interval);
+      if (startMs <= eventMs) {
+        idx = mid;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    if (idx < 0) return 0;
+    const startMs = BC.barUtcStartMs(lastCandleBars[idx], interval);
+    if (eventMs >= startMs + stepMs && idx < lastCandleBars.length - 1) {
+      return lastCandleBars[idx + 1].time;
+    }
+    return lastCandleBars[idx].time;
+  }
+
+  function entryMarkerRawMs(base) {
+    const ej = parseEntryJson(base);
+    const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
+    const opened = Number(base.opened_at || 0);
+    return signalTs || opened || 0;
+  }
+
   /** Линия EMA60 (5m) на таймлайне графика (1m или 5m). */
   function ema60LineOnChart(chartBars, bars5, chartInterval) {
     const BC = window.boardChart;
@@ -503,10 +561,12 @@
   }
 
   function buildEntryChartMarker(base, interval) {
-    const opened = Number(base.opened_at || 0);
+    const rawMs = entryMarkerRawMs(base);
     const entry = Number(base.entry_price || 0);
-    if (!opened || entry <= 0) return null;
-    const time = candleTime(opened, interval);
+    if (!rawMs || entry <= 0) return null;
+    let time = snapToChartBarTime(rawMs, interval);
+    const fromBars = barTimeForEventMs(rawMs, interval);
+    if (fromBars) time = fromBars;
     if (!time) return null;
     const isLong = base.side === "long";
     return {
@@ -522,11 +582,7 @@
     if (!chartSeries) return;
     const merged = [...nwArrowMarkers];
     if (entryChartMarker) merged.push(entryChartMarker);
-    merged.sort((a, b) => {
-      const ta = typeof a.time === "object" ? a.time.day : Number(a.time);
-      const tb = typeof b.time === "object" ? b.time.day : Number(b.time);
-      return ta - tb;
-    });
+    merged.sort((a, b) => timeSortKey(a.time) - timeSortKey(b.time));
     try {
       chartSeries.setMarkers(merged);
     } catch (_) {
