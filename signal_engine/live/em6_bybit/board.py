@@ -80,7 +80,21 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
         notional = pv if pv > 0 else qty * mark
         upnl = float(pos.get("unrealised_pnl") or 0)
         roe = (upnl / margin * 100.0) if margin > 0 else 0.0
-        max_roe = max(0.0, roe)
+        mark_px = mark if mark > 0 else entry
+        if pos["side"] == "long":
+            best_p, worst_p = max(entry, mark_px), min(entry, mark_px)
+        else:
+            best_p, worst_p = min(entry, mark_px), max(entry, mark_px)
+        from signal_engine.live.em6_bybit.stops import excursion_roe_for_display
+
+        max_roe, min_roe_ex = excursion_roe_for_display(
+            side=pos["side"],
+            entry=entry,
+            best=best_p,
+            worst=worst_p,
+            leverage=int(lev),
+            current_roe=roe,
+        )
         trail_dist = float(pos.get("trailing_stop") or 0)
         sl = float(pos.get("stop_loss") or 0)
         target = em6_bybit_ladder_trail_gap_candidate(roe)
@@ -128,8 +142,8 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
                 "roe_pct": round(roe, 2),
                 "stop_loss": sl,
                 "trailing_stop": trail_dist,
-                "max_roe": round(max_roe, 2),
-                "min_roe": round(min(0.0, roe), 2),
+                "max_roe": max_roe,
+                "min_roe": min_roe_ex,
                 "opened_at": int(pos.get("open_time_ms") or 0),
                 "trail_roe_target": round(target, 4),
                 "trail_roe_exchange": round(exchange_trail, 4),
@@ -229,8 +243,13 @@ def _merge_open_with_engine(
             if eng.get(key) not in (None, "", 0, 0.0, []):
                 row[key] = eng[key]
         for key in ("max_roe", "min_roe"):
-            if eng.get(key) is not None:
-                row[key] = eng[key]
+            if eng.get(key) is None:
+                continue
+            val = float(eng[key])
+            if key == "max_roe":
+                row[key] = max(val, 0.0)
+            else:
+                row[key] = min(val, float(row.get("roe_pct") or 0))
         if eng.get("opened_at"):
             row["opened_at"] = eng["opened_at"]
         merged.append(row)

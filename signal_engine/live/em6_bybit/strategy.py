@@ -49,6 +49,7 @@ from signal_engine.live.em6_bybit.stops import (
     em6_bybit_next_trail_milestone,
     hard_stop_price,
     chart_stop_line_price,
+    excursion_roe_for_display,
     em6_bybit_stop_with_be_plus_floor,
     em6_bybit_trailing_stop_price,
     infer_trail_ladder_step,
@@ -365,11 +366,30 @@ class Em6BybitStrategy:
                 roe,
                 live.locked_trail_gap_roe if live else None,
             )
-            max_roe = (
-                max(self._max_roe(live), roe, 0.0)
-                if live
-                else max(0.0, roe)
-            )
+            if live:
+                peak, trough = excursion_roe_for_display(
+                    side=pos["side"],
+                    entry=entry,
+                    best=live.best_price,
+                    worst=live.worst_price,
+                    leverage=int(lev),
+                    current_roe=roe,
+                )
+            else:
+                mark_px = mark if mark > 0 else entry
+                if pos["side"] == "long":
+                    best_p, worst_p = max(entry, mark_px), min(entry, mark_px)
+                else:
+                    best_p, worst_p = min(entry, mark_px), max(entry, mark_px)
+                peak, trough = excursion_roe_for_display(
+                    side=pos["side"],
+                    entry=entry,
+                    best=best_p,
+                    worst=worst_p,
+                    leverage=int(lev),
+                    current_roe=roe,
+                )
+            max_roe, min_roe = peak, trough
             gap_roe = (
                 float(live.last_trail_roe_pct)
                 if live and live.last_trail_roe_pct > 0
@@ -429,11 +449,8 @@ class Em6BybitStrategy:
                 "trailing_stop": float(pos.get("trailing_stop") or 0),
                 "take_profit": float(pos.get("take_profit") or 0),
                 "liq_price": float(pos.get("liq_price") or 0),
-                "max_roe": round(max_roe, 2),
-                "min_roe": round(
-                    min(self._min_roe(live), roe, 0.0) if live else min(0.0, roe),
-                    2,
-                ),
+                "max_roe": max_roe,
+                "min_roe": min_roe,
                 "opened_at": int(live.opened_at if live else pos.get("open_time_ms") or 0),
                 "trail_armed": trail_armed,
                 "stop_hint": stop_hint,
@@ -781,12 +798,20 @@ class Em6BybitStrategy:
                 live.side, new_stop, live.be_plus_stop_price
             )
         live.stop_price = new_stop
+        peak_exc, trough_exc = excursion_roe_for_display(
+            side=live.side,
+            entry=live.entry_price,
+            best=live.best_price,
+            worst=live.worst_price,
+            leverage=live.leverage,
+            current_roe=ex_roe_pre,
+        )
         fields = {
             "best_price": live.best_price,
             "worst_price": live.worst_price,
             "stop_price": live.stop_price,
-            "max_roe": self._max_roe(live),
-            "min_roe": self._min_roe(live),
+            "max_roe": peak_exc,
+            "min_roe": trough_exc,
         }
         self.store.update_open(self._conn, live.id, fields)
         ex_roe = self._roe_from_position(exchange_pos) if exchange_pos else None
@@ -884,8 +909,34 @@ class Em6BybitStrategy:
                 "exit_reason": reason if pnl is not None else f"{reason}_await_exchange",
                 "pnl_usd": pnl if pnl is not None else None,
                 "roe_pct": roe_val,
-                "max_roe": self._max_roe(live) if live else row.get("max_roe"),
-                "min_roe": self._min_roe(live) if live else row.get("min_roe"),
+                "max_roe": (
+                    excursion_roe_for_display(
+                        side=live.side,
+                        entry=live.entry_price,
+                        best=live.best_price,
+                        worst=live.worst_price,
+                        leverage=live.leverage,
+                        current_roe=roe_val,
+                    )[0]
+                    if live
+                    else row.get("max_roe")
+                ),
+                "min_roe": (
+                    min(
+                        excursion_roe_for_display(
+                            side=live.side,
+                            entry=live.entry_price,
+                            best=live.best_price,
+                            worst=live.worst_price,
+                            leverage=live.leverage,
+                            current_roe=roe_val,
+                        )[1],
+                        roe_val if roe_val is not None else 0.0,
+                        float(row.get("min_roe") or 0.0),
+                    )
+                    if live
+                    else row.get("min_roe")
+                ),
                 "stop_price": live.stop_price if live else row.get("stop_price"),
                 "best_price": live.best_price if live else row.get("best_price"),
                 "worst_price": live.worst_price if live else row.get("worst_price"),

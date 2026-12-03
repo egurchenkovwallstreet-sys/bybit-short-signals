@@ -162,6 +162,33 @@ def em6_bybit_stop_with_be_plus_floor(
     return min(trail_stop, floor_stop)
 
 
+def excursion_roe_for_display(
+    *,
+    side: str,
+    entry: float,
+    best: float,
+    worst: float,
+    leverage: int,
+    current_roe: float | None,
+) -> tuple[float, float]:
+    """Пик PnL (ROE) >= 0; просадка <= 0. Текущий минус не попадает в «макс»."""
+    cur = float(current_roe) if current_roe is not None else 0.0
+    peak = 0.0
+    trough = 0.0
+    if entry > 0 and best > 0 and worst > 0:
+        if side == "long":
+            peak = long_roe_pct(entry, best, leverage)
+            trough = long_roe_pct(entry, worst, leverage)
+        else:
+            peak = roe_pct(entry, best, leverage)
+            trough = roe_pct(entry, worst, leverage)
+    peak = max(peak, 0.0)
+    if cur > 0:
+        peak = max(peak, cur)
+    trough = min(trough, cur, 0.0)
+    return round(peak, 2), round(trough, 2)
+
+
 def chart_stop_line_price(
     side: str,
     *,

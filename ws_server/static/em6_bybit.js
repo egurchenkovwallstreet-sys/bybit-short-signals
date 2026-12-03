@@ -122,6 +122,17 @@
     return (m * r) / 100;
   }
 
+  function excursionRoeForRow(r) {
+    const cur = Number(r.roe_pct);
+    let peak = Number(r.max_roe);
+    let trough = Number(r.min_roe);
+    if (!Number.isFinite(peak)) peak = 0;
+    if (!Number.isFinite(trough)) trough = 0;
+    peak = Math.max(0, peak, cur > 0 ? cur : 0);
+    trough = Math.min(0, trough, Number.isFinite(cur) ? cur : 0);
+    return { peak, trough };
+  }
+
   function fmtPeakPnl(margin, roe) {
     const usd = roeToPnlUsd(margin, roe);
     if (usd == null) return roe != null && roe !== "" ? pct(roe) : "—";
@@ -259,8 +270,8 @@
       <td class="${pnlClass(upnl)}">$${num(upnl)}</td>
       <td class="${pnlClass(roe)}">${pct(roe)}</td>
       <td>${fmtStop(r)}${r.trail_armed ? " ✓" : ""}</td>
-      <td>${fmtPeakPnl(r.margin, r.max_roe)}</td>
-      <td>${fmtPeakPnl(r.margin, r.min_roe)}</td>
+      <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).peak)}</td>
+      <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>$${num(r.notional_usd)}</td>
       <td>${num(r.margin)}</td>
       <td>${ts(r.opened_at)}</td>
@@ -288,8 +299,8 @@
       <td>${num(r.exit_price)}</td>
       <td class="${cls}"><strong>${pending ? "—" : `$${num(pnl)}`}</strong></td>
       <td class="${pnlClass(roe)}">${pending ? "—" : pct(roe)}</td>
-      <td>${pending ? "—" : fmtPeakPnl(r.margin, r.max_roe)}</td>
-      <td>${pending ? "—" : fmtPeakPnl(r.margin, r.min_roe)}</td>
+      <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).peak)}</td>
+      <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>${src}</td>
       <td>${ts(r.closed_at)}</td>
     </tr>`;

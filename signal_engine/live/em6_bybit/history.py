@@ -24,8 +24,13 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
     pnl = row.get("pnl_usd")
     roe = row.get("roe_pct")
     margin = float(row.get("margin") or 0)
+    roe_f = float(roe) if roe is not None else 0.0
     max_roe = row.get("max_roe")
     min_roe = row.get("min_roe")
+    if max_roe is not None:
+        max_roe = max(float(max_roe), 0.0, roe_f if roe_f > 0 else 0.0)
+    if min_roe is not None:
+        min_roe = min(float(min_roe), roe_f, 0.0)
     return {
         "symbol": str(row.get("symbol") or ""),
         "side": str(row.get("side") or ""),
