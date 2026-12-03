@@ -538,6 +538,7 @@ def scan_stoch_watch_universe(
     *,
     now_ms: int,
     symbol_limit: int | None = None,
+    symbols: list[str] | None = None,
     on_found: Callable[[StochWatchCandidate], None] | None = None,
 ) -> list[StochWatchCandidate]:
     """Топ-N: только претенденты (стох %D M15 + 4H), без M5."""
@@ -556,7 +557,14 @@ def scan_stoch_watch_universe(
     need = config.em6_bybit_nw_kline_limit()
     htf_iv = config.em6_bybit_htf_interval()
     watch: list[StochWatchCandidate] = []
-    for sym in top_linear_usdt_symbols(http, limit=lim):
+    sym_list = symbols if symbols is not None else top_linear_usdt_symbols(http, limit=lim)
+    if symbols is not None:
+        log.info(
+            "em6 watch batch: %s symbols (universe top %s)",
+            len(sym_list),
+            lim,
+        )
+    for sym in sym_list:
         pack = fetch_klines_ohlc(http, sym, interval=stoch_iv, limit=need)
         if pack is None:
             continue

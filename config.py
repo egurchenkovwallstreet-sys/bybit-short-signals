@@ -176,6 +176,18 @@ def em6_bybit_nw_universe_top() -> int:
     return max(1, int(EM6_BYBIT_NW_UNIVERSE_TOP))
 
 
+def em6_bybit_watch_scan_ms() -> int:
+    return max(60_000, int(EM6_BYBIT_WATCH_SCAN_MS))
+
+
+def em6_bybit_watch_batch_size() -> int:
+    return max(5, int(EM6_BYBIT_WATCH_BATCH_SIZE))
+
+
+def em6_bybit_watch_rank_refresh_ms() -> int:
+    return max(300_000, int(EM6_BYBIT_WATCH_RANK_REFRESH_MS))
+
+
 def em6_bybit_nw_bandwidth() -> float:
     return float(EM6_BYBIT_NW_BANDWIDTH)
 
@@ -329,6 +341,10 @@ EM6_BYBIT_MIN_ENTRY_STRETCH_PCT = _env_float("EM6_BYBIT_MIN_ENTRY_STRETCH_PCT", 
 EM6_BYBIT_BAND_STEP_PCT = _env_float("EM6_BYBIT_BAND_STEP_PCT", 0.5)
 EM6_BYBIT_AWAY_BANDS_PCT = _env_float("EM6_BYBIT_AWAY_BANDS_PCT", 3.0)
 EM6_BYBIT_UNIVERSE_SCAN_MS = _env_int("EM6_BYBIT_UNIVERSE_SCAN_MS", 300_000)
+# NW watch: порция топ-N за проход, полный круг — по очереди; интервал между порциями.
+EM6_BYBIT_WATCH_SCAN_MS = _env_int("EM6_BYBIT_WATCH_SCAN_MS", 300_000)
+EM6_BYBIT_WATCH_BATCH_SIZE = _env_int("EM6_BYBIT_WATCH_BATCH_SIZE", 80)
+EM6_BYBIT_WATCH_RANK_REFRESH_MS = _env_int("EM6_BYBIT_WATCH_RANK_REFRESH_MS", 3_600_000)
 # Претенденты и FSM: отдельный цикл signal_engine ~1 Гц (не ждать MARKET_SCAN 3 с).
 EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
 # Кэш closed PnL с Demo API для вкладки (не дёргать get_closed_pnl каждый тик).

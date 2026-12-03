@@ -224,10 +224,15 @@
       <div class="paper-card"><span class="label">Претенденты</span><div class="value">${
         s.watch_count ?? 0
       }</div><span class="hint">${
-        s.universe_scan_in_progress
-          ? s.watch_list_stale
-            ? `обновление top-${s.nw_universe_top ?? 500}… (список с прошлого скана)`
-            : `скан top-${s.nw_universe_top ?? 500}… ~3–4 мин`
+        s.watch_scan_in_progress
+          ? (() => {
+              const p = s.watch_scan_progress;
+              const uni = p?.universe ?? s.nw_universe_top ?? 500;
+              if (p?.batch_from != null && p?.batch_to != null) {
+                return `очередь ${p.batch_from}–${p.batch_to} из ${uni} · каждые 5 мин`;
+              }
+              return `поиск top-${uni}…`;
+            })()
           : s.last_universe_scan_ms
             ? `обновлено ${ts(s.last_universe_scan_ms)}`
             : ""
@@ -441,7 +446,11 @@
       if (watchScan) {
         const found = prog?.found ?? cands.length;
         const uni = prog?.universe ?? s.nw_universe_top ?? "—";
-        t += ` · скан ${found}${uni ? ` / ~${uni}` : ""}…`;
+        if (prog?.batch_from != null && prog?.batch_to != null) {
+          t += ` · ${found} шт · порция ${prog.batch_from}–${prog.batch_to}/${uni}`;
+        } else {
+          t += ` · ${found}${uni ? ` / ~${uni}` : ""}…`;
+        }
       } else if (cands.length) {
         t += ` · ${cands.length}`;
       }
