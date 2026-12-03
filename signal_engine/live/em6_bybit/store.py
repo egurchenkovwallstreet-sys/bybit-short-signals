@@ -431,6 +431,24 @@ class Em6BybitStore:
         ).fetchall()
         return [dict(r) for r in rows]
 
+    def drop_collateral_open_rows(self, conn: sqlite3.Connection) -> int:
+        """Удалить из журнала открытые, не открытые ботом (не e6b-)."""
+        rows = conn.execute(
+            """
+            SELECT id FROM em6_bybit_trades
+            WHERE status='open'
+              AND COALESCE(entry_order_id, '') NOT LIKE 'e6b-%'
+            """
+        ).fetchall()
+        n = 0
+        for (tid,) in rows:
+            conn.execute("DELETE FROM em6_bybit_trade_stats WHERE trade_id=?", (int(tid),))
+            conn.execute("DELETE FROM em6_bybit_trades WHERE id=?", (int(tid),))
+            n += 1
+        if n:
+            conn.commit()
+        return n
+
     def purge_closed_journal(self, conn: sqlite3.Connection) -> tuple[int, int]:
         """Удалить закрытые сделки и статистику EM6 (demo журнал)."""
         n_stats = conn.execute("DELETE FROM em6_bybit_trade_stats").rowcount

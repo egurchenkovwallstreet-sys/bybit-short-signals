@@ -8,13 +8,12 @@ from signal_engine.live.em6_bybit.strategy import Em6BybitStrategy
 
 
 class TestEm6BybitExchangeTruth(unittest.TestCase):
-    def test_exchange_sync_is_managed(self) -> None:
-        ex_ms = 1_700_000_000_000
-        self.assertTrue(
+    def test_exchange_sync_not_managed(self) -> None:
+        self.assertFalse(
             Em6BybitStrategy._is_bot_managed_open(
                 "exchange_sync",
-                bot_opened_ms=ex_ms,
-                exchange_opened_ms=ex_ms,
+                bot_opened_ms=1_700_000_000_000,
+                exchange_opened_ms=1_700_000_000_000,
             )
         )
 

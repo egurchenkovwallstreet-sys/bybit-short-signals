@@ -281,22 +281,8 @@
     const upnl = r.unrealised_pnl;
     const roe = r.roe_pct;
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
-    const exMs = Number(r.opened_at_exchange || 0);
-    const botMs = Number(r.opened_at || 0);
-    const ejEx = Number(
-      (typeof r.entry_json === "object" && r.entry_json?.exchange_opened_ms) || 0
-    );
-    const legMs = ejEx > 0 ? ejEx : exMs;
-    const oldEx =
-      legMs > 0 && botMs > 0 && Math.abs(legMs - botMs) > 3_600_000
-        ? ` <span class="hint" title="Залог Bybit с ${ts(legMs)}">· залог ${ts(legMs).split(",")[0]}</span>`
-        : "";
-    const adop =
-      r.adopted
-        ? ' <span class="hint" title="Залог на бирже без нового сигнала NW">· с демо</span>'
-        : "";
     return `<tr class="em6b-open-row ${rowCls}" data-symbol="${r.symbol}">
-      <td><strong>${r.symbol}</strong>${adop}${oldEx}</td>
+      <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
       <td>${fmtEntryPrice(r.entry_price)}</td>
       <td>${fmtEntryPrice(r.mark_price)}</td>
@@ -307,11 +293,7 @@
       <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>$${num(r.notional_usd)}</td>
       <td>${num(r.margin)}</td>
-      <td>${
-        r.adopted
-          ? `<span class="hint" title="Залог Bybit (не дата NW-сигнала)">${ts(r.opened_at)}</span>`
-          : ts(r.opened_at)
-      }</td>
+      <td>${ts(r.opened_at)}</td>
     </tr>`;
   }
 
@@ -1804,7 +1786,13 @@
     const closed = document.getElementById("em6b-closed");
     const srcNote = document.getElementById("em6b-source-note");
     if (srcNote) {
-      const src = data.summary?.data_source === "bybit" ? "Данные позиций и PnL — с Bybit Demo." : "Биржа недоступна — локальный журнал.";
+      const coll = Number(data.summary?.exchange_collateral || 0);
+      const src =
+        data.summary?.data_source === "bybit"
+          ? coll > 0
+            ? `Открыто только NW (e6b). На бирже ещё ${coll} старых позиций — бот их не ведёт; закройте на Demo вручную.`
+            : "Открыто только сделки NW (e6b). PnL счёта — с Bybit Demo."
+          : "Биржа недоступна — локальный журнал.";
       srcNote.textContent = src;
     }
     if (open) {
