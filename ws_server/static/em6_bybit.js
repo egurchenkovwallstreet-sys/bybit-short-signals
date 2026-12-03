@@ -165,9 +165,9 @@
     const list = panels && panels.length === 4 ? panels : buildFourCandPanels([], []);
     grid.innerHTML = list
       .map(
-        (col) => `<div class="paper-panel em6b-col" data-cand-panel>
+        (col) => `<div class="em6b-cand-pane" data-cand-panel>
         <h4>${col.label} <span class="hint">(${col.candidates.length})</span></h4>
-        <div class="em6b-cand-col-scroll">
+        <div class="em6b-cand-col-scroll" tabindex="0">
           <ul>${(col.candidates || [])
             .map((c) => candGridListItem(c))
             .join("") || "<li class='quiet'>—</li>"}</ul>
