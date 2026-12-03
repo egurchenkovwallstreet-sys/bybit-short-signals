@@ -1,7 +1,8 @@
-"""Закрытые сделки EMA6: на дашборде — только closed PnL с Bybit Demo API."""
+"""Закрытые сделки EM6/NW: журнал e6b- + PnL/время с Bybit после сброса статистики."""
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -64,24 +65,109 @@ def journal_symbol_hints(*, limit: int = 500) -> list[str]:
         return []
 
 
-def journal_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
+def resolve_stats_since_ms() -> int:
+    """Нижняя граница закрытых сделок (после обнуления статистики / meta)."""
+    env = config.em6_bybit_stats_since_ms_env()
+    if env > 0:
+        return env
     try:
         store = Em6BybitStore()
         conn = store.open()
         try:
-            hours = config.em6_bybit_closed_retention_hours()
-            since_ms = int(time.time() * 1000) - hours * 3_600_000
-            raw = store.list_trades(
-                conn, "closed", limit, closed_since_ms=since_ms
+            return int(store.ensure_stats_since_ms(conn))
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("em6 bybit: stats_since")
+        return 0
+
+
+def _parse_entry_json(raw: dict[str, Any]) -> dict[str, Any]:
+    ej = raw.get("entry_json")
+    if isinstance(ej, dict):
+        return ej
+    if isinstance(ej, str) and ej.strip():
+        try:
+            return json.loads(ej) or {}
+        except Exception:
+            return {}
+    return {}
+
+
+_NW_ENTRY_MODES = frozenset(
+    {"nw_smoother", "nw_smoothers", "nw_envelope", ""}
+)
+
+
+def _journal_row_is_current_strategy(
+    raw: dict[str, Any], stats_since_ms: int
+) -> bool:
+    oid = str(raw.get("entry_order_id") or "")
+    if not oid.startswith("e6b-"):
+        return False
+    opened = int(raw.get("opened_at") or 0)
+    if stats_since_ms > 0 and opened < stats_since_ms:
+        return False
+    if config.em6_bybit_use_nw_smoother():
+        mode = str(_parse_entry_json(raw).get("entry_mode") or "").lower()
+        if mode and mode not in _NW_ENTRY_MODES:
+            return False
+    return True
+
+
+def _exchange_row_matches_strategy(row: dict[str, Any]) -> bool:
+    lev = float(row.get("leverage") or config.em6_bybit_leverage())
+    target_lev = float(config.em6_bybit_leverage())
+    if lev > 0 and abs(lev - target_lev) > 1.5:
+        return False
+    margin = float(row.get("margin") or 0)
+    if margin <= 0:
+        entry = float(row.get("entry_price") or 0)
+        qty = float(row.get("qty") or 0)
+        if entry > 0 and qty > 0 and lev > 0:
+            margin = qty * entry / lev
+    target_m = float(config.em6_bybit_margin_usd())
+    if margin > 0 and target_m > 0:
+        if abs(margin - target_m) / target_m > 0.4:
+            return False
+    return True
+
+
+def journal_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
+    stats_since = resolve_stats_since_ms()
+    try:
+        store = Em6BybitStore()
+        conn = store.open()
+        try:
+            raw = store.list_trades(conn, "closed", min(limit * 3, 1500))
+            picked: list[dict[str, Any]] = []
+            for row in raw:
+                r = dict(row)
+                if not _journal_row_is_current_strategy(r, stats_since):
+                    continue
+                picked.append(normalize_journal_closed(r))
+            picked.sort(
+                key=lambda r: int(r.get("closed_at") or 0), reverse=True
             )
-            rows = [normalize_journal_closed(dict(r)) for r in raw]
-            rows.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
-            return rows
+            return picked[:limit]
         finally:
             conn.close()
     except Exception:
         log.exception("em6 bybit: journal closed")
         return []
+
+
+def filter_exchange_closed_rows(
+    rows: list[dict[str, Any]], stats_since_ms: int
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if stats_since_ms > 0 and int(row.get("closed_at") or 0) < stats_since_ms:
+            continue
+        if not _exchange_row_matches_strategy(row):
+            continue
+        out.append(row)
+    return out
 
 
 def _closed_key(row: dict[str, Any]) -> str:
@@ -124,25 +210,40 @@ def _journal_matches_exchange(j: dict[str, Any], ex: dict[str, Any]) -> bool:
 def enrich_exchange_with_journal(
     exchange: list[dict[str, Any]], journal: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """PnL/цены с биржи; exit_reason из журнала бота, если сопоставилось."""
+    """Список с биржи, обогащённый exit_reason/max_roe из журнала (legacy)."""
+    return enrich_journal_with_exchange(journal, exchange)
+
+
+def enrich_journal_with_exchange(
+    journal: list[dict[str, Any]], exchange: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Только сделки бота; PnL и время закрытия — с Bybit при совпадении."""
     if not journal:
-        return exchange
-    used: set[int] = set()
+        return []
     out: list[dict[str, Any]] = []
-    for ex in exchange:
-        row = dict(ex)
-        for i, j in enumerate(journal):
-            if i in used:
+    used_ex: set[int] = set()
+    for j in journal:
+        row = dict(j)
+        match_i: int | None = None
+        for i, ex in enumerate(exchange):
+            if i in used_ex:
                 continue
             if _journal_matches_exchange(j, ex):
-                reason = str(j.get("exit_reason") or "").strip()
-                if reason and reason not in ("journal", "exchange"):
-                    row["exit_reason"] = reason
-                for key in ("margin", "max_roe", "min_roe"):
-                    if j.get(key) is not None and row.get(key) is None:
-                        row[key] = j[key]
-                used.add(i)
+                match_i = i
                 break
+        if match_i is not None:
+            ex = exchange[match_i]
+            used_ex.add(match_i)
+            row["closed_at"] = int(ex.get("closed_at") or row.get("closed_at") or 0)
+            row["exit_price"] = float(ex.get("exit_price") or row.get("exit_price") or 0)
+            if ex.get("pnl_usd") is not None:
+                row["pnl_usd"] = round(float(ex["pnl_usd"]), 4)
+            if ex.get("roe_pct") is not None:
+                row["roe_pct"] = ex["roe_pct"]
+            row["source"] = "bybit"
+        for key in ("margin", "max_roe", "min_roe", "exit_reason"):
+            if j.get(key) is not None and (row.get(key) in (None, "", 0)):
+                row[key] = j[key]
         out.append(row)
     out.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
     return out
@@ -268,14 +369,15 @@ def load_closed_for_dashboard(
     start_days: int | None = None,
     for_stats: bool = False,
 ) -> list[dict[str, Any]]:
-    """Закрытые сделки: Bybit closed PnL (время updatedTime); журнал — доп. поля / stats."""
-    del symbol_hints
+    """Закрытые: журнал e6b- (NW) после stats_since, время/PnL с Bybit."""
+    del symbol_hints, for_stats
     lim = min(max(1, limit), 500)
+    stats_since = resolve_stats_since_ms()
     journal = journal_closed_rows(limit=lim)
-    if for_stats and config.em6_bybit_stats_journal_only():
-        return journal[:lim]
-    if not broker.configured():
-        return journal[:lim]
+    if not journal:
+        _closed_cache["at"] = time.time()
+        _closed_cache["rows"] = []
+        return []
 
     cache_sec = float(config.EM6_BYBIT_CLOSED_CACHE_SEC)
     now = time.time()
@@ -285,28 +387,28 @@ def load_closed_for_dashboard(
     ):
         return list(_closed_cache["rows"])[:lim]
 
-    if start_days is not None:
-        window_ms = start_days * 86400 * 1000
-    else:
-        hours = config.em6_bybit_closed_retention_hours()
-        window_ms = max(hours, 24 * 7) * 3_600_000
-    start_ms = int(time.time() * 1000) - window_ms
     exchange: list[dict[str, Any]] = []
-    try:
-        exchange = broker.list_recent_closed_pnl(
-            start_ms=start_ms,
-            limit=lim,
-            symbols=None,
-        )
-    except Exception:
-        log.exception("em6 bybit: exchange closed pnl")
+    if broker.configured():
+        if start_days is not None:
+            window_ms = start_days * 86400 * 1000
+        else:
+            window_ms = max(
+                int(time.time() * 1000) - stats_since, 3_600_000
+            )
+        start_ms = int(time.time() * 1000) - window_ms
+        if stats_since > start_ms:
+            start_ms = stats_since
+        try:
+            raw_ex = broker.list_recent_closed_pnl(
+                start_ms=start_ms,
+                limit=lim,
+                symbols=None,
+            )
+            exchange = filter_exchange_closed_rows(raw_ex, stats_since)
+        except Exception:
+            log.exception("em6 bybit: exchange closed pnl")
 
-    if exchange:
-        closed = enrich_exchange_with_journal(exchange, journal)[:lim]
-        _closed_cache["at"] = now
-        _closed_cache["rows"] = closed
-        return closed
-
+    closed = enrich_journal_with_exchange(journal, exchange)[:lim]
     _closed_cache["at"] = now
-    _closed_cache["rows"] = []
-    return []
+    _closed_cache["rows"] = closed
+    return closed

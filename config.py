@@ -174,6 +174,10 @@ def em6_bybit_closed_retention_hours() -> int:
     return max(1, int(EM6_BYBIT_CLOSED_RETENTION_HOURS))
 
 
+def em6_bybit_stats_since_ms_env() -> int:
+    return max(0, int(EM6_BYBIT_STATS_SINCE_MS))
+
+
 def pump_signals_board_enabled() -> bool:
     return int(PUMP_SIGNALS_BOARD_ENABLED) != 0
 
@@ -361,6 +365,8 @@ EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
 EM6_BYBIT_CLOSED_CACHE_SEC = _env_int("EM6_BYBIT_CLOSED_CACHE_SEC", 30)
 # На доске и в журнале: закрытые старше N часов не показывать (purge — отдельный скрипт).
 EM6_BYBIT_CLOSED_RETENTION_HOURS = _env_int("EM6_BYBIT_CLOSED_RETENTION_HOURS", 48)
+# Закрытые на доске/статистике: только сделки e6b- после этого момента (0 = meta в БД).
+EM6_BYBIT_STATS_SINCE_MS = _env_int("EM6_BYBIT_STATS_SINCE_MS", 0)
 EM6_BYBIT_CANDIDATE_TICK_MS = _env_int("EM6_BYBIT_CANDIDATE_TICK_MS", 1_000)
 EM6_BYBIT_OPEN_TICK_MS = _env_int("EM6_BYBIT_OPEN_TICK_MS", 1_000)
 EM6_BYBIT_PEAK_TICK_MS = _env_int("EM6_BYBIT_PEAK_TICK_MS", 1_000)

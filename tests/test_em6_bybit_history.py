@@ -6,8 +6,11 @@ import unittest
 
 from signal_engine.live.em6_bybit.history import (
     enrich_exchange_with_journal,
+    enrich_journal_with_exchange,
+    filter_exchange_closed_rows,
     merge_closed_rows,
     summary_from_closed,
+    _journal_row_is_current_strategy,
 )
 
 
@@ -70,6 +73,70 @@ class TestEm6ClosedHistory(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]["pnl_usd"], 3.5)
         self.assertEqual(out[0]["exit_reason"], "trailing_stop")
+
+    def test_journal_only_enrichment(self) -> None:
+        exchange = [
+            {
+                "symbol": "ETHUSDT",
+                "closed_at": 2000,
+                "entry_price": 50.0,
+                "pnl_usd": 4.0,
+                "leverage": 10,
+                "margin": 50,
+                "source": "bybit",
+            },
+            {
+                "symbol": "OLDUSDT",
+                "closed_at": 3000,
+                "entry_price": 1.0,
+                "pnl_usd": 99.0,
+                "leverage": 10,
+                "margin": 50,
+                "source": "bybit",
+            },
+        ]
+        journal = [
+            {
+                "symbol": "ETHUSDT",
+                "closed_at": 1990,
+                "entry_price": 50.0,
+                "pnl_usd": 1.0,
+                "exit_reason": "trailing_stop",
+                "source": "local",
+            }
+        ]
+        out = enrich_journal_with_exchange(journal, exchange)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["symbol"], "ETHUSDT")
+        self.assertEqual(out[0]["pnl_usd"], 4.0)
+
+    def test_journal_strategy_filter(self) -> None:
+        stats = 1000
+        self.assertFalse(
+            _journal_row_is_current_strategy(
+                {"entry_order_id": "manual-1", "opened_at": 2000}, stats
+            )
+        )
+        self.assertFalse(
+            _journal_row_is_current_strategy(
+                {"entry_order_id": "e6b-1", "opened_at": 500}, stats
+            )
+        )
+        self.assertTrue(
+            _journal_row_is_current_strategy(
+                {"entry_order_id": "e6b-1", "opened_at": 2000}, stats
+            )
+        )
+
+    def test_exchange_filter_since_and_margin(self) -> None:
+        rows = [
+            {"closed_at": 500, "leverage": 10, "margin": 50, "pnl_usd": 1},
+            {"closed_at": 2000, "leverage": 10, "margin": 50, "pnl_usd": 2},
+            {"closed_at": 2000, "leverage": 20, "margin": 50, "pnl_usd": 3},
+        ]
+        out = filter_exchange_closed_rows(rows, 1000)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["pnl_usd"], 2)
 
 
 if __name__ == "__main__":

@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS em6_bybit_trade_stats (
     FOREIGN KEY (trade_id) REFERENCES em6_bybit_trades(id)
 );
 CREATE INDEX IF NOT EXISTS em6_bybit_trade_stats_closed ON em6_bybit_trade_stats(closed_at);
+
+CREATE TABLE IF NOT EXISTS em6_bybit_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -455,8 +460,55 @@ class Em6BybitStore:
         n_trades = conn.execute(
             "DELETE FROM em6_bybit_trades WHERE status='closed'"
         ).rowcount
+        import time
+
+        self.set_meta(conn, "stats_since_ms", str(int(time.time() * 1000)))
         conn.commit()
         return n_trades, n_stats
+
+    def get_meta(self, conn: sqlite3.Connection, key: str) -> str | None:
+        row = conn.execute(
+            "SELECT value FROM em6_bybit_meta WHERE key=?", (key,)
+        ).fetchone()
+        return str(row[0]) if row else None
+
+    def set_meta(self, conn: sqlite3.Connection, key: str, value: str) -> None:
+        conn.execute(
+            """
+            INSERT INTO em6_bybit_meta (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value
+            """,
+            (key, value),
+        )
+
+    def ensure_stats_since_ms(self, conn: sqlite3.Connection) -> int:
+        """Граница «новой» статистики: meta, env или мин. opened_at бота e6b-."""
+        if self.get_meta(conn, "stats_since_ms"):
+            return int(self.get_meta(conn, "stats_since_ms") or 0)
+        env = config.em6_bybit_stats_since_ms_env()
+        if env > 0:
+            self.set_meta(conn, "stats_since_ms", str(env))
+            conn.commit()
+            return env
+        rows = conn.execute(
+            """
+            SELECT opened_at FROM em6_bybit_trades
+            WHERE status='open'
+              AND COALESCE(entry_order_id, '') LIKE 'e6b-%'
+            ORDER BY opened_at ASC LIMIT 500
+            """
+        ).fetchall()
+        if rows:
+            since = int(rows[0][0]) - 60_000
+            self.set_meta(conn, "stats_since_ms", str(since))
+            conn.commit()
+            return since
+        import time
+
+        since = int(time.time() * 1000)
+        self.set_meta(conn, "stats_since_ms", str(since))
+        conn.commit()
+        return since
 
     def purge_closed_older_than(
         self, conn: sqlite3.Connection, before_ms: int
