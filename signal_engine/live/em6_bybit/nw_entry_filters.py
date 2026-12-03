@@ -187,23 +187,46 @@ def stochastic_k_smoothed(
     return sum(raw[-smooth_k:]) / smooth_k
 
 
-def stoch_watch_side(k: float | None) -> Side | None:
-    """Перекуп/перепрод на последнем закрытом M15 → ожидаемая сторона сделки."""
-    if k is None or not np.isfinite(k):
+def stochastic_d_smoothed(
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    bar_index: int,
+    *,
+    smooth_d: int | None = None,
+) -> float | None:
+    """%D = SMA(%K, smooth_d) на баре bar_index."""
+    smooth_d = smooth_d or config.em6_bybit_stoch_smooth_d()
+    ks: list[float] = []
+    for j in range(bar_index - smooth_d + 1, bar_index + 1):
+        if j < 0:
+            return None
+        v = stochastic_k_smoothed(highs, lows, closes, j)
+        if v is None or not np.isfinite(v):
+            return None
+        ks.append(float(v))
+    if len(ks) < smooth_d:
         return None
-    if k + 1e-9 >= config.em6_bybit_stoch_short_min():
+    return sum(ks) / len(ks)
+
+
+def stoch_watch_side(stoch_d: float | None) -> Side | None:
+    """Перекуп/перепрод %D на последнем закрытом M15 → ожидаемая сторона сделки."""
+    if stoch_d is None or not np.isfinite(stoch_d):
+        return None
+    if stoch_d + 1e-9 >= config.em6_bybit_stoch_short_min():
         return "short"
-    if k <= config.em6_bybit_stoch_long_max() + 1e-9:
+    if stoch_d <= config.em6_bybit_stoch_long_max() + 1e-9:
         return "long"
     return None
 
 
-def stoch_entry_ok(side: Side, k: float | None) -> bool:
-    if k is None or not np.isfinite(k):
+def stoch_entry_ok(side: Side, stoch_d: float | None) -> bool:
+    if stoch_d is None or not np.isfinite(stoch_d):
         return False
     if side == "long":
-        return k <= config.em6_bybit_stoch_long_max()
-    return k >= config.em6_bybit_stoch_short_min()
+        return stoch_d <= config.em6_bybit_stoch_long_max()
+    return stoch_d >= config.em6_bybit_stoch_short_min()
 
 
 def stoch_meta_last_closed(
@@ -213,20 +236,25 @@ def stoch_meta_last_closed(
     closes: list[float],
     bar_index: int | None = None,
 ) -> dict[str, Any]:
-    """%K на закрытом баре entry TF; для отсева претендентов."""
+    """%D (и %K) на закрытом баре entry TF; зоны входа по %D."""
     i = len(closes) - 1 if bar_index is None else bar_index
     if i < 0 or len(closes) < config.em6_bybit_stoch_k_len():
         return {
             "stoch_k": None,
+            "stoch_d": None,
             "stoch_ok": False,
+            "stoch_zone_line": "d",
             "stoch_long_max": config.em6_bybit_stoch_long_max(),
             "stoch_short_min": config.em6_bybit_stoch_short_min(),
         }
     k = stochastic_k_smoothed(highs, lows, closes, i)
-    ok = stoch_entry_ok(side, k)
+    d = stochastic_d_smoothed(highs, lows, closes, i)
+    ok = stoch_entry_ok(side, d)
     return {
         "stoch_k": round(k, 2) if k is not None else None,
+        "stoch_d": round(d, 2) if d is not None else None,
         "stoch_ok": ok,
+        "stoch_zone_line": "d",
         "stoch_long_max": config.em6_bybit_stoch_long_max(),
         "stoch_short_min": config.em6_bybit_stoch_short_min(),
     }
@@ -247,14 +275,16 @@ def nw_entry_allowed(
     prev_nw = nw_previous_same_side_out(out, bar_index, side)
     struct_ok = nw_arrow_structure_ok(side, current_nw, prev_nw)
     stoch_k = stochastic_k_smoothed(highs, lows, closes, bar_index)
+    stoch_d = stochastic_d_smoothed(highs, lows, closes, bar_index)
     apply_stoch = interval == config.em6_bybit_entry_interval()
-    stoch_ok = stoch_entry_ok(side, stoch_k) if apply_stoch else True
+    stoch_ok = stoch_entry_ok(side, stoch_d) if apply_stoch else True
     meta: dict[str, Any] = {
         **flat_meta,
         "structure_ok": struct_ok,
         "nw_out": current_nw,
         "prev_same_side_nw_out": prev_nw,
         "stoch_k": round(stoch_k, 2) if stoch_k is not None else None,
+        "stoch_d": round(stoch_d, 2) if stoch_d is not None else None,
         "stoch_ok": stoch_ok if apply_stoch else None,
         "stoch_long_max": config.em6_bybit_stoch_long_max(),
         "stoch_short_min": config.em6_bybit_stoch_short_min(),

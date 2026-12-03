@@ -13,7 +13,7 @@ from signal_engine.live.em6_bybit.nw_entry_filters import (
     stoch_entry_ok,
     stoch_meta_last_closed,
     stoch_watch_side,
-    stochastic_k_smoothed,
+    stochastic_d_smoothed,
 )
 from signal_engine.live.em6_bybit.nadaraya_watson import (
     NwArrowSignal,
@@ -31,6 +31,7 @@ from signal_engine.state import Bar
 log = logging.getLogger(__name__)
 
 _BAR_MS = {
+    "5": 300_000,
     "15": 900_000,
     "30": 1_800_000,
     "60": 3_600_000,
@@ -414,25 +415,51 @@ class StochNwUniverseScan:
 
 def nw_last_closed_arrow_signal(
     symbol: str,
-    closes: list[float],
-    timestamps: list[int],
     now_ms: int,
     *,
-    interval: str,
-    highs: list[float],
-    lows: list[float],
     required_side: Side,
+    stoch_interval: str,
+    stoch_closes: list[float],
+    stoch_timestamps: list[int],
+    stoch_highs: list[float],
+    stoch_lows: list[float],
+    arrow_interval: str,
+    arrow_closes: list[float],
+    arrow_timestamps: list[int],
+    arrow_highs: list[float],
+    arrow_lows: list[float],
 ) -> NwArrowSignal | None:
-    """Стрелка NW на одном из N последних закрытых баров; стох/флэт — на последнем."""
+    """NW-стрелка на M5 (lookback N); стох %D и флэт — последний закрытый M15."""
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
     min_need = config.em6_bybit_nw_smoother_min_bars()
     lookback = config.em6_bybit_entry_arrow_lookback_bars()
-    bars = [
-        Bar(timestamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
-        for i in range(len(closes))
+    stoch_bars = [
+        Bar(stoch_timestamps[i], stoch_closes[i], stoch_highs[i], stoch_lows[i], stoch_closes[i], 0.0)
+        for i in range(len(stoch_closes))
     ]
-    closed = closed_bars(bars, interval, now_ms)
+    stoch_closed = closed_bars(stoch_bars, stoch_interval, now_ms)
+    if not stoch_closed:
+        return None
+    sh_list = [b.high for b in stoch_closed]
+    sl_list = [b.low for b in stoch_closed]
+    sc_list = [b.close for b in stoch_closed]
+    i_stoch = len(sc_list) - 1
+    stoch = stoch_meta_last_closed(
+        required_side, sh_list, sl_list, sc_list, bar_index=i_stoch
+    )
+    if not stoch.get("stoch_ok"):
+        return None
+    flat_block, flat_meta = em6_entry_flat_blocked(
+        sh_list, sl_list, i_stoch, interval=stoch_interval
+    )
+    if flat_block:
+        return None
+    bars = [
+        Bar(arrow_timestamps[i], arrow_closes[i], arrow_highs[i], arrow_lows[i], arrow_closes[i], 0.0)
+        for i in range(len(arrow_closes))
+    ]
+    closed = closed_bars(bars, arrow_interval, now_ms)
     if len(closed) < min_need:
         return None
     c_list = [b.close for b in closed]
@@ -440,19 +467,6 @@ def nw_last_closed_arrow_signal(
     l_list = [b.low for b in closed]
     t_list = [b.timestamp for b in closed]
     i_last = len(c_list) - 1
-    if not stoch_entry_ok(
-        required_side,
-        stochastic_k_smoothed(h_list, l_list, c_list, i_last),
-    ):
-        return None
-    flat_block, flat_meta = em6_entry_flat_blocked(
-        h_list, l_list, i_last, interval=interval
-    )
-    if flat_block:
-        return None
-    stoch = stoch_meta_last_closed(
-        required_side, h_list, l_list, c_list, bar_index=i_last
-    )
     out_line = nw_smoother_line(
         np.asarray(c_list, dtype=float),
         h=h,
@@ -485,8 +499,9 @@ def nw_last_closed_arrow_signal(
         entry_filters={
             **stoch,
             **flat_meta,
-            "signal_tf": interval,
-            "entry_logic": "stoch_watch_m15_nw",
+            "stoch_tf": stoch_interval,
+            "signal_tf": arrow_interval,
+            "entry_logic": "stoch_m15_d_nw_m5",
             "nw_out": cur_nw,
             "entry_arrow_lookback_bars": lookback,
             "entry_arrow_bars_ago": bars_ago,
@@ -500,14 +515,21 @@ def scan_stoch_nw_universe(
     now_ms: int,
     symbol_limit: int | None = None,
 ) -> StochNwUniverseScan:
-    """Топ-400: претендент = стох M15 (зона) + 4H; вход = NW M15 + стох + 4H."""
+    """Претендент: стох %D M15 + 4H; вход: NW-стрелка на M5 (lookback N)."""
     import time as _time
 
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
     t0 = _time.time()
-    log.info("em6 universe scan start: top %s (M15+4h klines)", lim)
+    stoch_iv = config.em6_bybit_entry_interval()
+    arrow_iv = config.em6_bybit_entry_arrow_interval()
+    log.info(
+        "em6 universe scan start: top %s (stoch %s%%D + 4h, arrow NW %s)",
+        lim,
+        stoch_iv,
+        arrow_iv,
+    )
     need = config.em6_bybit_nw_kline_limit()
-    entry_iv = config.em6_bybit_entry_interval()
+    entry_iv = stoch_iv
     htf_iv = config.em6_bybit_htf_interval()
     watch: list[StochWatchCandidate] = []
     entries: list[NwArrowSignal] = []
@@ -527,8 +549,8 @@ def scan_stoch_nw_universe(
         l_list = [b.low for b in closed]
         c_list = [b.close for b in closed]
         i = len(c_list) - 1
-        k = stochastic_k_smoothed(h_list, l_list, c_list, i)
-        expected = stoch_watch_side(k)
+        d = stochastic_d_smoothed(h_list, l_list, c_list, i)
+        expected = stoch_watch_side(d)
         if expected is None:
             continue
         pack_htf = fetch_klines_ohlc(http, sym, interval=htf_iv, limit=need)
@@ -555,7 +577,8 @@ def scan_stoch_nw_universe(
             **hmeta,
             **flat_meta,
             "signal_tf": entry_iv,
-            "watch_mode": "stoch_m15",
+            "watch_mode": "stoch_m15_d",
+            "arrow_tf": arrow_iv,
             "expected_side": expected,
         }
         watch.append(
@@ -566,15 +589,24 @@ def scan_stoch_nw_universe(
                 entry_filters=filt,
             )
         )
+        pack5 = fetch_klines_ohlc(http, sym, interval=arrow_iv, limit=need)
+        if pack5 is None:
+            continue
+        a_closes, a_stamps, a_highs, a_lows = pack5
         sig = nw_last_closed_arrow_signal(
             sym,
-            closes,
-            stamps,
             now_ms,
-            interval=entry_iv,
-            highs=highs,
-            lows=lows,
             required_side=expected,
+            stoch_interval=entry_iv,
+            stoch_closes=closes,
+            stoch_timestamps=stamps,
+            stoch_highs=highs,
+            stoch_lows=lows,
+            arrow_interval=arrow_iv,
+            arrow_closes=a_closes,
+            arrow_timestamps=a_stamps,
+            arrow_highs=a_highs,
+            arrow_lows=a_lows,
         )
         if sig is None:
             continue

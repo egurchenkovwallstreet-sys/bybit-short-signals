@@ -127,4 +127,5 @@ class NwCandidateWatch:
             ),
             "stoch_ok": self.entry_filters.get("stoch_ok"),
             "stoch_k": self.entry_filters.get("stoch_k"),
+            "stoch_d": self.entry_filters.get("stoch_d"),
         }

@@ -1112,7 +1112,7 @@ class Em6BybitStrategy:
                 (sig.entry_filters or {}).get("stoch_k"),
             )
             return
-        bar_close_ms = int(sig.bar_ts) + config.em6_bybit_entry_bar_ms()
+        bar_close_ms = int(sig.bar_ts) + config.em6_bybit_arrow_bar_ms()
         if now_ms > bar_close_ms + config.em6_bybit_signal_max_age_ms():
             return
         if self._acted_signal_bar.get(sig.symbol) == sig.bar_ts:
@@ -1695,7 +1695,7 @@ class Em6BybitStrategy:
             )
         ]
         if config.em6_bybit_use_nw_smoother():
-            label = "NW Smoothers · Bybit Demo · M15"
+            label = "NW Smoothers · Bybit Demo · %D M15 · вход M5"
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
         else:

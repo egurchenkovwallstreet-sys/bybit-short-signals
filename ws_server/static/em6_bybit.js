@@ -100,7 +100,7 @@
       <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       ${
         isNwMode({ summary: s })
-          ? `<div class="paper-card"><span class="label">NW · вход 15m + 4h</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · trail 50% · +20%→trail 20%</span></div>`
+          ? `<div class="paper-card"><span class="label">NW · %D M15 + 4h · вход M5</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · trail 50% · +20%→trail 20%</span></div>`
           : ""
       }
     `;
@@ -168,20 +168,22 @@
       c.side === "long" ? "▲" : c.side === "short" ? "▼" : c.cross || "—";
     const phase =
       c.phase === "stoch_watch"
-        ? "стох · ждём NW 15m"
+        ? "стох %D M15 · ждём NW M5"
         : c.phase === "nw_pending" || c.pending
-          ? "формируется 15m"
+          ? "формируется M5"
           : c.phase || "—";
     const htfOk =
       c.htf_ok === true || c.entry_json?.htf_ok === true || c.entry_json?.htf_would_ok === true;
     const htfLbl = htfOk ? "4h ✓" : "4h —";
-    const sk =
-      c.stoch_k != null
-        ? c.stoch_k
-        : c.entry_json?.stoch_k != null
-          ? c.entry_json.stoch_k
-          : null;
-    const stochLbl = sk != null ? `K ${Number(sk).toFixed(1)}` : "—";
+    const sd =
+      c.stoch_d != null
+        ? c.stoch_d
+        : c.entry_json?.stoch_d != null
+          ? c.entry_json.stoch_d
+          : c.stoch_k != null
+            ? c.stoch_k
+            : c.entry_json?.stoch_k;
+    const stochLbl = sd != null ? `D ${Number(sd).toFixed(1)}` : "—";
     return `<tr class="em6b-cand-row" data-symbol="${c.symbol}">
       <td><strong>${c.symbol}</strong></td>
       <td>${sideLabel(c.side)}</td>
@@ -203,7 +205,7 @@
       return l.includes("NW") || l.includes("STOCH");
     });
     if (title) {
-      title.textContent = "Претенденты (стох M15 + 4h, вход по NW M15)";
+      title.textContent = "Претенденты (%D M15 + 4h, вход NW M5)";
     }
     if (grid) {
       const blocks =
@@ -230,9 +232,9 @@
     if (table) {
       const rows = cands.map((c) => rowCand(c)).join("");
       table.innerHTML = `<thead><tr>
-        <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>Стох %K</th>
-        <th>Close</th><th>Фаза</th><th>Бар 15m</th></tr></thead><tbody>${
-          rows || "<tr><td colspan='7'>Нет претендентов (15m + 4h)</td></tr>"
+        <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>Стох %D</th>
+        <th>Close M15</th><th>Фаза</th><th>Бар NW</th></tr></thead><tbody>${
+          rows || "<tr><td colspan='7'>Нет претендентов (%D M15 + 4h)</td></tr>"
         }</tbody>`;
     }
     bindChartClicks();

@@ -108,8 +108,9 @@ EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)
 EM6_BYBIT_NW_MAE_LEN = _env_int("EM6_BYBIT_NW_MAE_LEN", 499)
 EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
-# Таймфрейм входа / HTF-подтверждение (Bybit: 15, 240).
+# Таймфрейм стоха/флэта/претендента (M15) и отдельно NW-стрелка входа (M5).
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
+EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
@@ -121,9 +122,10 @@ EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_
 # Флэт M15: если за N часов диапазон high–low ≤ pct — не входим.
 EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 48.0)
 EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 6.0)
-# Стохастик на баре входа (M15): long ≤ max, short ≥ min (K 14/3).
+# Стохастик M15: зоны по %D (K 14/3, D = сглаживание K).
 EM6_BYBIT_STOCH_K_LEN = _env_int("EM6_BYBIT_STOCH_K_LEN", 14)
 EM6_BYBIT_STOCH_SMOOTH_K = _env_int("EM6_BYBIT_STOCH_SMOOTH_K", 3)
+EM6_BYBIT_STOCH_SMOOTH_D = _env_int("EM6_BYBIT_STOCH_SMOOTH_D", 3)
 EM6_BYBIT_STOCH_LONG_MAX = _env_float("EM6_BYBIT_STOCH_LONG_MAX", 30.0)
 EM6_BYBIT_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_STOCH_SHORT_MIN", 70.0)
 EM6_BYBIT_STOCH_TRAIL_DIST_ROE = _env_float("EM6_BYBIT_STOCH_TRAIL_DIST_ROE", 10.0)
@@ -213,6 +215,11 @@ def em6_bybit_entry_interval() -> str:
     return iv if iv in ("15", "30", "60") else "15"
 
 
+def em6_bybit_entry_arrow_interval() -> str:
+    iv = str(EM6_BYBIT_ENTRY_ARROW_INTERVAL or "5").strip()
+    return iv if iv in ("5", "15", "30") else "5"
+
+
 def em6_bybit_htf_interval() -> str:
     iv = str(EM6_BYBIT_HTF_INTERVAL or "240").strip()
     return iv if iv in ("60", "240", "D") else "240"
@@ -220,6 +227,7 @@ def em6_bybit_htf_interval() -> str:
 
 def em6_bybit_entry_bar_ms() -> int:
     step = {
+        "5": 300_000,
         "15": 900_000,
         "30": 1_800_000,
         "60": 3_600_000,
@@ -227,6 +235,19 @@ def em6_bybit_entry_bar_ms() -> int:
         "D": 86_400_000,
     }
     return step.get(em6_bybit_entry_interval(), 900_000)
+
+
+def em6_bybit_arrow_bar_ms() -> int:
+    """Длительность бара TF, на котором ищем NW-стрелку входа."""
+    step = {
+        "5": 300_000,
+        "15": 900_000,
+        "30": 1_800_000,
+        "60": 3_600_000,
+        "240": 14_400_000,
+        "D": 86_400_000,
+    }
+    return step.get(em6_bybit_entry_arrow_interval(), 300_000)
 
 
 def em6_bybit_nw_flat_bars() -> int:
@@ -263,6 +284,10 @@ def em6_bybit_stoch_k_len() -> int:
 
 def em6_bybit_stoch_smooth_k() -> int:
     return max(1, int(EM6_BYBIT_STOCH_SMOOTH_K))
+
+
+def em6_bybit_stoch_smooth_d() -> int:
+    return max(1, int(EM6_BYBIT_STOCH_SMOOTH_D))
 
 
 def em6_bybit_stoch_long_max() -> float:
