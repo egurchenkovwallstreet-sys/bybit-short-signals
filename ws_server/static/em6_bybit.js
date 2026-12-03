@@ -293,7 +293,11 @@
       <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>$${num(r.notional_usd)}</td>
       <td>${num(r.margin)}</td>
-      <td>${ts(r.opened_at)}</td>
+      <td>${
+        r.adopted
+          ? `<span class="hint" title="Залог Bybit (не дата NW-сигнала)">${ts(r.opened_at)}</span>`
+          : ts(r.opened_at)
+      }</td>
     </tr>`;
   }
 

@@ -164,6 +164,10 @@ def em6_bybit_stats_journal_only() -> bool:
     return int(EM6_BYBIT_STATS_JOURNAL_ONLY) != 0
 
 
+def em6_bybit_closed_retention_hours() -> int:
+    return max(1, int(EM6_BYBIT_CLOSED_RETENTION_HOURS))
+
+
 def pump_signals_board_enabled() -> bool:
     return int(PUMP_SIGNALS_BOARD_ENABLED) != 0
 
@@ -349,6 +353,8 @@ EM6_BYBIT_WATCH_RANK_REFRESH_MS = _env_int("EM6_BYBIT_WATCH_RANK_REFRESH_MS", 3_
 EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
 # Кэш closed PnL с Demo API для вкладки (не дёргать get_closed_pnl каждый тик).
 EM6_BYBIT_CLOSED_CACHE_SEC = _env_int("EM6_BYBIT_CLOSED_CACHE_SEC", 30)
+# На доске и в журнале: закрытые старше N часов не показывать (purge — отдельный скрипт).
+EM6_BYBIT_CLOSED_RETENTION_HOURS = _env_int("EM6_BYBIT_CLOSED_RETENTION_HOURS", 48)
 EM6_BYBIT_CANDIDATE_TICK_MS = _env_int("EM6_BYBIT_CANDIDATE_TICK_MS", 1_000)
 EM6_BYBIT_OPEN_TICK_MS = _env_int("EM6_BYBIT_OPEN_TICK_MS", 1_000)
 EM6_BYBIT_PEAK_TICK_MS = _env_int("EM6_BYBIT_PEAK_TICK_MS", 1_000)

@@ -272,7 +272,12 @@ class Em6BybitStore:
         conn.commit()
 
     def list_trades(
-        self, conn: sqlite3.Connection, status: str | None, limit: int = 500
+        self,
+        conn: sqlite3.Connection,
+        status: str | None,
+        limit: int = 500,
+        *,
+        closed_since_ms: int | None = None,
     ) -> list[dict[str, Any]]:
         if status:
             order = (
@@ -280,12 +285,22 @@ class Em6BybitStore:
                 if status == "closed"
                 else "opened_at DESC"
             )
-            rows = conn.execute(
-                f"""
-                SELECT * FROM em6_bybit_trades WHERE status=? ORDER BY {order} LIMIT ?
-                """,
-                (status, limit),
-            ).fetchall()
+            if status == "closed" and closed_since_ms is not None:
+                rows = conn.execute(
+                    f"""
+                    SELECT * FROM em6_bybit_trades
+                    WHERE status=? AND COALESCE(closed_at, 0) >= ?
+                    ORDER BY {order} LIMIT ?
+                    """,
+                    (status, int(closed_since_ms), limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    f"""
+                    SELECT * FROM em6_bybit_trades WHERE status=? ORDER BY {order} LIMIT ?
+                    """,
+                    (status, limit),
+                ).fetchall()
         else:
             rows = conn.execute(
                 "SELECT * FROM em6_bybit_trades ORDER BY opened_at DESC LIMIT ?",
@@ -311,6 +326,35 @@ class Em6BybitStore:
         n_stats = conn.execute("DELETE FROM em6_bybit_trade_stats").rowcount
         n_trades = conn.execute(
             "DELETE FROM em6_bybit_trades WHERE status='closed'"
+        ).rowcount
+        conn.commit()
+        return n_trades, n_stats
+
+    def purge_closed_older_than(
+        self, conn: sqlite3.Connection, before_ms: int
+    ) -> tuple[int, int]:
+        """Удалить закрытые сделки (и stats) с closed_at строго раньше before_ms."""
+        cut = int(before_ms)
+        ids = [
+            int(r[0])
+            for r in conn.execute(
+                """
+                SELECT id FROM em6_bybit_trades
+                WHERE status='closed' AND COALESCE(closed_at, 0) > 0
+                  AND closed_at < ?
+                """,
+                (cut,),
+            ).fetchall()
+        ]
+        if not ids:
+            conn.commit()
+            return 0, 0
+        ph = ",".join("?" * len(ids))
+        n_stats = conn.execute(
+            f"DELETE FROM em6_bybit_trade_stats WHERE trade_id IN ({ph})", ids
+        ).rowcount
+        n_trades = conn.execute(
+            f"DELETE FROM em6_bybit_trades WHERE id IN ({ph})", ids
         ).rowcount
         conn.commit()
         return n_trades, n_stats
