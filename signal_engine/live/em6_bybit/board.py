@@ -240,17 +240,16 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
 def _merge_open_with_engine(
     exchange_rows: list[dict[str, Any]], engine_rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    by_sym = {
-        str(r["symbol"]): r
-        for r in engine_rows
-        if r.get("symbol")
-        and str(r.get("entry_order_id") or "").startswith("e6b-")
-    }
+    by_sym = {str(r["symbol"]): r for r in engine_rows if r.get("symbol")}
     merged: list[dict[str, Any]] = []
     for er in exchange_rows:
         sym = str(er["symbol"])
         eng = by_sym.get(sym)
         if not eng:
+            orphan = dict(er)
+            orphan["adopted"] = False
+            orphan["entry_order_id"] = orphan.get("entry_order_id") or ""
+            merged.append(orphan)
             continue
         row = dict(er)
         for key in (
@@ -328,22 +327,14 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     try:
         positions = broker.linear_positions()
         ex_open = _open_rows_from_positions(positions)
-        bot_open = _merge_open_with_engine(ex_open, out["open_trades"])
-        out["open_trades"] = bot_open
-        out["summary"]["open_trades"] = len(bot_open)
-        collateral_n = max(0, len(ex_open) - len(bot_open))
-        if collateral_n:
-            out["summary"]["exchange_collateral"] = collateral_n
-        unreal_all = round(
-            sum(float(r.get("unrealised_pnl") or 0) for r in ex_open), 2
-        )
+        out["open_trades"] = _merge_open_with_engine(ex_open, out["open_trades"])
+        out["summary"]["open_trades"] = len(out["open_trades"])
         unreal_sum = round(
-            sum(float(r.get("unrealised_pnl") or 0) for r in bot_open), 2
+            sum(float(r.get("unrealised_pnl") or 0) for r in out["open_trades"]), 2
         )
-        out["summary"]["total_unrealised_pnl_bot"] = unreal_sum
-        out["summary"]["total_unrealised_pnl"] = unreal_all
+        out["summary"]["total_unrealised_pnl"] = unreal_sum
         out["summary"]["wallet_equity"] = wallet_equity_usdt(
-            wallet_bal, unreal_all, wallet
+            wallet_bal, unreal_sum, wallet
         )
     except Exception:
         pass

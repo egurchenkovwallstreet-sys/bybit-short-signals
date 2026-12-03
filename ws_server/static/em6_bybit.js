@@ -1786,12 +1786,9 @@
     const closed = document.getElementById("em6b-closed");
     const srcNote = document.getElementById("em6b-source-note");
     if (srcNote) {
-      const coll = Number(data.summary?.exchange_collateral || 0);
       const src =
         data.summary?.data_source === "bybit"
-          ? coll > 0
-            ? `Открыто только NW (e6b). На бирже ещё ${coll} старых позиций — бот их не ведёт; закройте на Demo вручную.`
-            : "Открыто только сделки NW (e6b). PnL счёта — с Bybit Demo."
+          ? "Открытые позиции и uPnL — с Bybit Demo."
           : "Биржа недоступна — локальный журнал.";
       srcNote.textContent = src;
     }

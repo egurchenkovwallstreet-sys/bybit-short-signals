@@ -220,16 +220,9 @@ class Em6BybitStrategy:
     def _reconcile_exchange_positions(
         self, positions: list[dict[str, Any]] | None = None
     ) -> None:
-        """Журнал/память — только сделки e6b-; залоги на бирже бот не учитывает."""
+        """На бирже открыто → в памяти бота. Закрытый журнал не читаем."""
         if self._conn is None or not self.broker.configured():
             return
-        dropped = self.store.drop_collateral_open_rows(self._conn)
-        if dropped:
-            log.info("em6 bybit: dropped %s collateral open journal rows", dropped)
-        for sym in list(self.open_trades.keys()):
-            live = self.open_trades[sym]
-            if not str(live.entry_order_id or "").startswith("e6b-"):
-                self.open_trades.pop(sym, None)
         try:
             pos_list = (
                 positions
@@ -242,9 +235,6 @@ class Em6BybitStrategy:
         by_sym = {str(p["symbol"]): p for p in pos_list if float(p.get("size") or 0) > 0}
 
         for row in self.store.all_open(self._conn):
-            oid = str(row.get("entry_order_id") or "")
-            if not oid.startswith("e6b-"):
-                continue
             sym = str(row["symbol"])
             if sym not in by_sym:
                 continue
@@ -260,29 +250,6 @@ class Em6BybitStrategy:
 
         for sym, pos in by_sym.items():
             if sym in self.open_trades:
-                continue
-            phantom = self.store.latest_phantom_close(self._conn, sym)
-            if phantom and str(phantom.get("entry_order_id") or "").startswith(
-                "e6b-"
-            ):
-                stop = self._stop_for_exchange_pos(pos)
-                self.store.reopen_from_exchange(
-                    self._conn, int(phantom["id"]), pos=pos, stop_price=stop
-                )
-                reopened = self.store.open_by_symbol(self._conn, sym)
-                if reopened and str(reopened.get("entry_order_id") or "").startswith(
-                    "e6b-"
-                ):
-                    self._load_live(reopened)
-                    live = self.open_trades.get(sym)
-                    if live:
-                        self._update_live(live, None, exchange_pos=pos)
-                        if config.em6_bybit_use_nw_smoother():
-                            self._ensure_nw_hard_stop(live, pos)
-                    log.info(
-                        "em6 bybit: journal reopened e6b %s — exchange still open",
-                        sym,
-                    )
                 continue
             if config.em6_bybit_recover_adopt_exchange():
                 self._adopt_exchange_position(sym, pos)
@@ -618,7 +585,11 @@ class Em6BybitStrategy:
     ) -> bool:
         """Новый вход NW: ордер e6b- или журнал позже залога Bybit >1ч."""
         oid = str(entry_order_id or "")
-        return oid.startswith("e6b-")
+        if oid.startswith("e6b-"):
+            return True
+        if oid == "exchange_sync":
+            return True
+        return False
 
     def _ensure_entry_json_meta(self, live: LiveOpen) -> dict[str, Any]:
         ej = dict(live.entry_json or {})
