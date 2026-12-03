@@ -533,6 +533,9 @@ class Em6BybitStrategy:
         ex = int(exchange_opened_ms or 0)
         if bot and ex and bot - ex > 3_600_000:
             return True
+        recent_ms = int(time.time() * 1000) - 3 * 86_400_000
+        if oid == "recovered" and bot >= recent_ms:
+            return True
         if oid == "recovered" and bot and ex and abs(bot - ex) <= 3_600_000:
             return False
         if not oid and bot and (not ex or abs(bot - ex) > 3_600_000):
