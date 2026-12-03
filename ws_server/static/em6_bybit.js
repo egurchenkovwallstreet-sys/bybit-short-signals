@@ -499,6 +499,7 @@
       renderCandidatesFull(data, cands, cols);
     }
     bindChartClicks();
+    prefetchChartForSymbols(cands.map((c) => c.symbol), 14);
   }
   let lastChartCtx = null;
   let selectedChartSymbol = null;
@@ -523,6 +524,7 @@
   const CHART_HEIGHT = 720;
   const candleCache = new Map();
   const ema60Cache = new Map();
+  let prefetchChartGen = 0;
   const CHART_GRID_LINE_CAP = 55;
   const GRID_FLOOR_PCT = 6;
   const GRID_STEP_PCT = 0.5;
@@ -622,6 +624,42 @@
     const parsed = parseCandleBars(payload.candles || payload.klines || [], interval);
     if (parsed.length) candleCache.set(key, parsed);
     return parsed;
+  }
+
+  async function fetchCandlesPair(symbol, interval, forceRefresh) {
+    if (interval === "5") {
+      const bars = await fetchCandles(symbol, "5", forceRefresh);
+      return { bars, bars5: bars };
+    }
+    const [bars, bars5] = await Promise.all([
+      fetchCandles(symbol, interval, forceRefresh),
+      fetchCandles(symbol, "5", forceRefresh),
+    ]);
+    return { bars, bars5 };
+  }
+
+  function prefetchChartForSymbols(symbols, limit = 12) {
+    const gen = ++prefetchChartGen;
+    const iv =
+      isNwMode(lastData) && !isNwChartInterval(chartInterval) ? "60" : chartInterval;
+    const list = [...new Set(symbols.filter(Boolean))].filter(
+      (s) => s !== selectedChartSymbol
+    );
+    let n = 0;
+    for (const sym of list) {
+      if (n >= limit) break;
+      const k1 = `${sym}:${iv}`;
+      const k5 = `${sym}:5`;
+      if (!candleCache.has(k1)) {
+        n += 1;
+        void fetchCandles(sym, iv, false);
+      }
+      if (iv !== "5" && !candleCache.has(k5)) {
+        n += 1;
+        void fetchCandles(sym, "5", false);
+      }
+    }
+    void gen;
   }
 
   function stretchAtPrice(price, ema) {
@@ -1030,7 +1068,7 @@
 
   async function refreshChartCandlesOnly() {
     if (!selectedChartSymbol || !chartSeries) return;
-    const bars = await fetchCandles(selectedChartSymbol, chartInterval, true);
+    const bars = await fetchCandles(selectedChartSymbol, chartInterval, false);
     if (!bars.length) return;
     applyCandleBarUpdates(bars);
     const trade = findOpenTrade(selectedChartSymbol);
@@ -1377,7 +1415,7 @@
   async function fetchNwOverlay(symbol, interval) {
     const iv = String(interval || chartInterval);
     try {
-      const q = new URLSearchParams({ limit: "1000", interval: iv });
+      const q = new URLSearchParams({ limit: "500", interval: iv });
       const resp = await fetch(
         `/api/em6-bybit/nw-chart/${encodeURIComponent(symbol)}?${q}`
       );
@@ -1544,22 +1582,30 @@
         ? chartApi.timeScale().getVisibleLogicalRange()
         : null;
 
+    const prefetchKey = `${base.symbol}:${chartInterval}`;
+    const cachedBars = !forceRefresh && candleCache.get(prefetchKey);
+
     if (resetView) {
       lastChartVisualRefresh = 0;
       nwOverlayFetchedAt = 0;
       nwOverlayCacheKey = "";
-      title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel} · загрузка…`;
+      title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
+        cachedBars?.length ? " · …" : " · загрузка…"
+      }`;
       clearOverlays();
-      if (chartSeries) chartSeries.setData([]);
-      lastCandleBars = [];
+      if (cachedBars?.length && chartSeries) {
+        chartSeries.setData(cachedBars);
+        lastCandleBars = cachedBars;
+      } else if (chartSeries) {
+        chartSeries.setData([]);
+        lastCandleBars = [];
+      }
     } else {
       clearPriceLinesOnly();
     }
 
     const refresh = !!forceRefresh;
-    const bars = await fetchCandles(base.symbol, chartInterval, refresh);
-    const bars5 =
-      chartInterval === "5" ? bars : await fetchCandles(base.symbol, "5", refresh);
+    const { bars, bars5 } = await fetchCandlesPair(base.symbol, chartInterval, refresh);
     if (loadSeq !== chartLoadSeq) return;
 
     const smootherUi =
@@ -1592,16 +1638,11 @@
     const mark =
       Number(base.mark_price || 0) > 0 ? Number(base.mark_price) : Number(bars[bars.length - 1].close);
 
+    let nwOverlayPending = false;
     if (showNwBands) {
       if (ema60Series) ema60Series.setData([]);
       if (smootherUi) {
-        await applyNwSmootherOverlay(
-          bars,
-          base.symbol,
-          chartInterval,
-          loadSeq,
-          forceRefresh || resetView
-        );
+        nwOverlayPending = true;
       } else {
         const bands = nwFields(base);
         if (bands.out > 0) addPriceLine(bands.out, "#f0b429", "NW out");
@@ -1672,6 +1713,16 @@
       }
     }
     syncEntryVerticalLine();
+
+    if (nwOverlayPending) {
+      void applyNwSmootherOverlay(
+        bars,
+        base.symbol,
+        chartInterval,
+        loadSeq,
+        forceRefresh || resetView
+      );
+    }
   }
 
   function openChartForSymbol(symbol) {
@@ -1681,15 +1732,30 @@
     selectedChartSymbol = symbol;
     const trade = findOpenTrade(symbol);
     if (trade) {
-      showEm6Chart({ ...trade, kind: "open" }, true);
+      showEm6Chart({ ...trade, kind: "open" }, false);
       return;
     }
     const cand = findCandidate(symbol);
     if (cand) {
-      showEm6Chart({ ...cand, kind: "candidate" }, true);
+      showEm6Chart({ ...cand, kind: "candidate" }, false);
       return;
     }
-    showEm6Chart({ symbol, side: "—", kind: "candidate" }, true);
+    showEm6Chart({ symbol, side: "—", kind: "candidate" }, false);
+  }
+
+  function bindChartHoverPrefetch(el, rowSel) {
+    if (!el || el.dataset.prefetchBound) return;
+    el.dataset.prefetchBound = "1";
+    el.addEventListener(
+      "pointerenter",
+      (ev) => {
+        const row = ev.target.closest(rowSel);
+        if (!row) return;
+        const sym = row.getAttribute("data-symbol");
+        if (sym) prefetchChartForSymbols([sym], 1);
+      },
+      true
+    );
   }
 
   function bindChartClicks() {
@@ -1701,6 +1767,7 @@
         if (!tr) return;
         openChartForSymbol(tr.getAttribute("data-symbol"));
       });
+      bindChartHoverPrefetch(open, "tr.em6b-open-row");
     }
     const candTable = document.getElementById("em6b-candidates");
     if (candTable && !candTable.dataset.chartBound) {
@@ -1710,6 +1777,7 @@
         if (!tr) return;
         openChartForSymbol(tr.getAttribute("data-symbol"));
       });
+      bindChartHoverPrefetch(candTable, "tr.em6b-cand-row");
     }
     const candGrid = document.getElementById("em6b-candidates-grid");
     if (candGrid && !candGrid.dataset.chartBound) {
@@ -1740,6 +1808,7 @@
         <th>SL / trail</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody>${rows || "<tr><td colspan='12'>Нет открытых на бирже</td></tr>"}</tbody>`;
       bindChartClicks();
       markChartSelectedRow(selectedChartSymbol);
+      prefetchChartForSymbols(openSorted.map((r) => r.symbol), 8);
     }
     if (closed) {
       const closedSorted = [...(data.closed_trades || [])].sort(

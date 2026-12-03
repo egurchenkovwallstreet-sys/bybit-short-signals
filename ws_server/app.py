@@ -108,16 +108,27 @@ async def em6_bybit_nw_chart(
     from collector.rest_client import BybitRest
     from signal_engine.live.em6_bybit.nw_chart import build_nw_chart
 
-    rest: BybitRest | None = getattr(app.state, "bybit_rest", None)
-    if rest is None:
-        rest = BybitRest()
-        await rest.open()
+    hub: Hub = app.state.hub
     lim = min(max(int(limit), 100), 1000)
-    try:
-        msg = await rest.fetch_klines(sym, iv, limit=lim)
-    except Exception as exc:
-        raise HTTPException(502, str(exc)) from exc
-    candles = (msg.get("data") or {}).get("candles") or []
+    key = (sym, iv)
+    cached = list(hub.cache.klines.get(key) or [])
+    min_ok = min(lim, max(120, lim // 2))
+    candles: list[dict[str, Any]] = []
+    if len(cached) >= min_ok:
+        candles = cached[-lim:]
+    else:
+        rest: BybitRest | None = getattr(app.state, "bybit_rest", None)
+        if rest is None:
+            rest = BybitRest()
+            await rest.open()
+        try:
+            msg = await rest.fetch_klines(sym, iv, limit=lim)
+        except Exception as exc:
+            raise HTTPException(502, str(exc)) from exc
+        fetched = (msg.get("data") or {}).get("candles") or []
+        if fetched:
+            candles = list(fetched)
+            hub.cache.klines[key] = list(candles)
     if not candles:
         return {"symbol": sym, "smoother": [], "arrows": []}
     closes = [float(c.get("close") or 0) for c in candles]
