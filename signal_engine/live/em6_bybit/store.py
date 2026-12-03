@@ -228,6 +228,64 @@ class Em6BybitStore:
         conn.execute(f"UPDATE em6_bybit_trades SET {', '.join(parts)} WHERE id=?", vals)
         conn.commit()
 
+    def latest_phantom_close(
+        self, conn: sqlite3.Connection, symbol: str
+    ) -> dict[str, Any] | None:
+        """Журнал закрыт ошибочно (позиция на бирже могла остаться)."""
+        row = conn.execute(
+            """
+            SELECT * FROM em6_bybit_trades
+            WHERE status='closed' AND symbol=?
+              AND exit_reason LIKE 'orphan_recovered%'
+            ORDER BY closed_at DESC
+            LIMIT 1
+            """,
+            (symbol,),
+        ).fetchone()
+        return dict(row) if row else None
+
+    def reopen_from_exchange(
+        self,
+        conn: sqlite3.Connection,
+        trade_id: int,
+        *,
+        pos: dict[str, Any],
+        stop_price: float,
+    ) -> None:
+        side = str(pos["side"])
+        entry = float(pos["avg_price"])
+        qty = float(pos["size"])
+        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
+        margin = qty * entry / lev if lev else 0.0
+        opened_ms = int(pos.get("open_time_ms") or 0)
+        conn.execute(
+            """
+            UPDATE em6_bybit_trades SET
+                status='open',
+                closed_at=NULL,
+                exit_price=NULL,
+                exit_reason=NULL,
+                exit_json=NULL,
+                pnl_usd=NULL,
+                roe_pct=NULL,
+                side=?, entry_price=?, qty=?, margin=?, leverage=?,
+                opened_at=COALESCE(NULLIF(?, 0), opened_at),
+                stop_price=?
+            WHERE id=?
+            """,
+            (side, entry, qty, margin, lev, opened_ms, stop_price, trade_id),
+        )
+        conn.execute(
+            """
+            UPDATE em6_bybit_trade_stats SET
+                closed_at=NULL, exit_json=NULL, pnl_usd=NULL, roe_pct=NULL,
+                duration_ms=NULL
+            WHERE trade_id=?
+            """,
+            (trade_id,),
+        )
+        conn.commit()
+
     def close_trade(self, conn: sqlite3.Connection, trade_id: int, fields: dict[str, Any]) -> None:
         conn.execute(
             """

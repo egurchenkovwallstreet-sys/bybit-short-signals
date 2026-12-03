@@ -146,6 +146,132 @@ class Em6BybitStrategy:
             self._conn.close()
             self._conn = None
 
+    def _stop_for_exchange_pos(self, pos: dict[str, Any]) -> float:
+        side = str(pos["side"])
+        entry = float(pos["avg_price"])
+        qty = float(pos["size"])
+        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
+        margin = qty * entry / lev if lev else 0.0
+        if config.em6_bybit_use_nw_smoother():
+            return hard_stop_price(
+                side, entry, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
+            )
+        return self._compute_stop_for(side, entry, entry, margin, qty)
+
+    def _adopt_exchange_position(self, sym: str, pos: dict[str, Any]) -> None:
+        if self._conn is None:
+            return
+        side = str(pos["side"])
+        entry = float(pos["avg_price"])
+        qty = float(pos["size"])
+        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
+        margin = qty * entry / lev if lev else 0.0
+        stop = self._stop_for_exchange_pos(pos)
+        opened_ms = int(pos.get("open_time_ms") or time.time() * 1000)
+        oid = "exchange_sync"
+        tid = self.store.insert_open(
+            self._conn,
+            {
+                "symbol": sym,
+                "side": side,
+                "opened_at": opened_ms,
+                "entry_price": entry,
+                "qty": qty,
+                "margin": margin,
+                "leverage": lev,
+                "stop_price": stop,
+                "best_price": entry,
+                "worst_price": entry,
+                "entry_order_id": oid,
+            },
+        )
+        live = LiveOpen(
+            id=tid,
+            symbol=sym,
+            side=side,
+            entry_price=entry,
+            qty=qty,
+            margin=margin,
+            leverage=lev,
+            stop_price=stop,
+            best_price=entry,
+            worst_price=entry,
+            opened_at=opened_ms,
+            entry_order_id=oid,
+        )
+        self.open_trades[sym] = live
+        self._update_live(live, None, exchange_pos=pos)
+        if config.em6_bybit_use_nw_smoother():
+            self._ensure_nw_hard_stop(live, pos)
+        log.info(
+            "em6 bybit: journal synced from exchange %s %s qty=%s",
+            sym,
+            side,
+            qty,
+        )
+
+    def _reconcile_exchange_positions(
+        self, positions: list[dict[str, Any]] | None = None
+    ) -> None:
+        """Источник правды — Bybit: открыта на бирже = открыта в журнале."""
+        if self._conn is None or not self.broker.configured():
+            return
+        try:
+            pos_list = (
+                positions
+                if positions is not None
+                else self.broker.linear_positions()
+            )
+        except Exception:
+            log.exception("em6 bybit: reconcile positions")
+            return
+        by_sym = {str(p["symbol"]): p for p in pos_list if float(p.get("size") or 0) > 0}
+
+        for row in self.store.all_open(self._conn):
+            sym = str(row["symbol"])
+            if sym not in by_sym:
+                continue
+            if sym not in self.open_trades:
+                self._load_live(row)
+            live = self.open_trades.get(sym)
+            if live is None:
+                continue
+            pos = by_sym[sym]
+            self._update_live(live, None, exchange_pos=pos)
+            if config.em6_bybit_use_nw_smoother():
+                self._ensure_nw_hard_stop(live, pos)
+
+        for sym, pos in by_sym.items():
+            if sym in self.open_trades:
+                continue
+            phantom = self.store.latest_phantom_close(self._conn, sym)
+            if phantom:
+                stop = self._stop_for_exchange_pos(pos)
+                self.store.reopen_from_exchange(
+                    self._conn, int(phantom["id"]), pos=pos, stop_price=stop
+                )
+                reopened = self.store.open_by_symbol(self._conn, sym)
+                if reopened:
+                    self._load_live(reopened)
+                    live = self.open_trades.get(sym)
+                    if live:
+                        self._update_live(live, None, exchange_pos=pos)
+                        if config.em6_bybit_use_nw_smoother():
+                            self._ensure_nw_hard_stop(live, pos)
+                    log.info(
+                        "em6 bybit: journal reopened %s — exchange position open",
+                        sym,
+                    )
+                continue
+            if not config.em6_bybit_recover_adopt_exchange():
+                log.warning(
+                    "em6 bybit: exchange %s open but journal missing "
+                    "(set EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=1)",
+                    sym,
+                )
+                continue
+            self._adopt_exchange_position(sym, pos)
+
     def _recover(self) -> None:
         if self._recovered or self._conn is None:
             return
@@ -158,95 +284,18 @@ class Em6BybitStrategy:
             log.exception("em6 bybit: recover positions")
             return
 
-        for sym, row in db_open.items():
-            oid = str(row.get("entry_order_id") or "")
-            if oid == "recovered" and not config.em6_bybit_recover_adopt_exchange():
-                self._finalize_closed(sym, row, reason="orphan_recovered")
-                log.warning(
-                    "em6 bybit: journal recovered %s dropped — bot only e6b- opens",
-                    sym,
-                )
-                continue
-            if sym not in positions:
-                self._finalize_closed(sym, row, reason="exchange_flat")
-                continue
-            self._load_live(row)
-            live = self.open_trades.get(sym)
-            if live is not None:
-                pos = positions.get(sym)
-                self._update_live(live, None, exchange_pos=pos)
-                if config.em6_bybit_use_nw_smoother() and pos:
-                    self._ensure_nw_hard_stop(live, pos)
-
-        for sym, pos in positions.items():
-            if sym in self.open_trades:
-                continue
-            if not config.em6_bybit_recover_adopt_exchange():
-                log.warning(
-                    "em6 bybit: orphan on exchange %s %s size=%s — NOT adopted "
-                    "(close manually or EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=1)",
-                    sym,
-                    pos.get("side"),
-                    pos.get("size"),
-                )
-                continue
-            side = pos["side"]
-            entry = float(pos["avg_price"])
-            qty = float(pos["size"])
-            lev = int(pos.get("leverage") or config.em6_bybit_leverage())
-            margin = qty * entry / lev if lev else 0.0
-            if config.em6_bybit_use_nw_smoother():
-                stop = hard_stop_price(
-                    side, entry, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
-                )
-            else:
-                stop = self._compute_stop_for(side, entry, entry, margin, qty)
-            opened_ms = int(pos.get("open_time_ms") or time.time() * 1000)
-            tid = self.store.insert_open(
-                self._conn,
-                {
-                    "symbol": sym,
-                    "side": side,
-                    "opened_at": opened_ms,
-                    "entry_price": entry,
-                    "qty": qty,
-                    "margin": margin,
-                    "leverage": lev,
-                    "stop_price": stop,
-                    "best_price": entry,
-                    "worst_price": entry,
-                    "entry_order_id": "recovered",
-                },
-            )
-            live = LiveOpen(
-                id=tid,
-                symbol=sym,
-                side=side,
-                entry_price=entry,
-                qty=qty,
-                margin=margin,
-                leverage=lev,
-                stop_price=stop,
-                best_price=entry,
-                worst_price=entry,
-                opened_at=opened_ms,
-                entry_order_id="recovered",
-            )
-            self.open_trades[sym] = live
-            self._update_live(live, None, exchange_pos=pos)
-            if config.em6_bybit_use_nw_smoother():
-                self._ensure_nw_hard_stop(live, pos)
-            log.warning(
-                "em6 bybit: adopted exchange position %s %s (opened %s, not in local journal)",
-                sym,
-                side,
-                opened_ms,
-            )
+        self._reconcile_exchange_positions(list(positions.values()))
 
         for sym, live in list(self.open_trades.items()):
-            if sym not in positions:
-                row = db_open.get(sym) or {"id": live.id, "symbol": sym}
-                self._finalize_closed(sym, row, reason="exchange_flat")
+            if sym not in positions or float(positions[sym].get("size") or 0) <= 0:
+                row = db_open.get(sym) or self.store.open_by_symbol(self._conn, sym)
+                if row:
+                    row = row if isinstance(row, dict) else dict(row)
+                    self._finalize_closed(
+                        sym,
+                        row,
+                        reason="exchange_flat",
+                    )
 
     @staticmethod
     def _parse_entry_json(row: dict[str, Any]) -> dict[str, Any]:
@@ -556,15 +605,12 @@ class Em6BybitStrategy:
         oid = str(entry_order_id or "")
         if oid.startswith("e6b-"):
             return True
+        if oid in ("recovered", "exchange_sync", "exchange_orphan"):
+            return True
         bot = int(bot_opened_ms or 0)
         ex = int(exchange_opened_ms or 0)
         if bot and ex and bot - ex > 3_600_000:
             return True
-        recent_ms = int(time.time() * 1000) - 3 * 86_400_000
-        if oid == "recovered" and bot >= recent_ms:
-            return True
-        if oid == "recovered" and bot and ex and abs(bot - ex) <= 3_600_000:
-            return False
         if not oid and bot and (not ex or abs(bot - ex) > 3_600_000):
             return True
         return False
@@ -1043,6 +1089,21 @@ class Em6BybitStrategy:
         return float(max_roe) + 1e-6 < arm
 
     def _finalize_closed(self, symbol: str, row: dict[str, Any], *, reason: str) -> None:
+        if self.broker.configured():
+            try:
+                for p in self.broker.linear_positions():
+                    if p["symbol"] != symbol:
+                        continue
+                    if float(p.get("size") or 0) > 0:
+                        log.warning(
+                            "em6 bybit: skip journal close %s (%s) — exchange still open",
+                            symbol,
+                            reason,
+                        )
+                        self._reconcile_exchange_positions()
+                        return
+            except Exception:
+                log.exception("em6 bybit: finalize exchange guard")
         live = self.open_trades.pop(symbol, None)
         now = int(time.time() * 1000)
         if reason == "trailing_stop" and self._is_initial_stop_close(live, row):
@@ -1929,12 +1990,15 @@ class Em6BybitStrategy:
         if self._last_open_ms >= 0 and now_ms - self._last_open_ms < config.EM6_BYBIT_OPEN_TICK_MS:
             return
         self._last_open_ms = now_ms
-        self._sync_closures()
         try:
-            by_sym = {p["symbol"]: p for p in self.broker.linear_positions()}
+            pos_list = self.broker.linear_positions()
+            by_sym = {p["symbol"]: p for p in pos_list}
         except Exception:
             log.exception("em6 bybit tick_open positions")
             by_sym = {}
+            pos_list = []
+        self._reconcile_exchange_positions(pos_list)
+        self._sync_closures()
         for sym, live in list(self.open_trades.items()):
             st = states.get(sym)
             pos = by_sym.get(sym)
