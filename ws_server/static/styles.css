@@ -2014,8 +2014,16 @@ th { cursor: pointer; color: var(--muted); }
 #view-em6-bybit .table-wrap.paper-scroll {
   overflow-anchor: none;
 }
-#view-em6-bybit #em6b-summary.paper-cards {
-  min-height: 120px;
+#view-em6-bybit .em6b-stats-panel #em6b-stats-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#view-em6-bybit .em6b-stats-panel .em6b-perf-wide {
+  grid-column: unset;
+}
+#view-em6-bybit .em6b-candidates-panel {
+  margin-top: 4px;
 }
 #em6b-candidates-grid .em6b-cand-col-scroll ul {
   margin: 0;

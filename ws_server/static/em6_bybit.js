@@ -341,7 +341,7 @@
       .map(([key, label]) => {
         const p = (perf && perf[key]) || {};
         const usd = Number(p.pnl_usd ?? 0);
-        return `<tr>
+        return `<tr data-perf-row="${key}">
           <td><strong>${label}</strong></td>
           <td class="${pnlClass(usd)}">${usd >= 0 ? "+" : ""}$${num(usd)}</td>
           <td class="${pnlClass(p.return_pct)}">${pct(p.return_pct)}</td>
@@ -363,10 +363,24 @@
     </div>`;
   }
 
+  function summaryLayoutReady() {
+    const sum = document.getElementById("em6b-summary");
+    const stats = document.getElementById("em6b-stats-body");
+    if (!sum || !stats || sum.dataset.built !== "1" || stats.dataset.built !== "1") {
+      return false;
+    }
+    return (
+      !!sum.querySelector(".em6b-patch-equity") &&
+      !!stats.querySelector(".em6b-patch-perf-day") &&
+      !!stats.querySelector(".em6b-extended-stats")
+    );
+  }
+
   function patchSummaryValues(data) {
     const s = data.summary || {};
     const el = document.getElementById("em6b-summary");
-    if (!el || el.dataset.built !== "1") return false;
+    const statsEl = document.getElementById("em6b-stats-body");
+    if (!el || !statsEl || !summaryLayoutReady()) return false;
     const pnlClosed = Number(s.total_pnl_closed || 0);
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const walletUsdt = Number(s.wallet_usdt ?? 0);
@@ -400,7 +414,7 @@
       ["total", ".em6b-patch-perf-total"],
     ];
     for (const [key, sel] of periods) {
-      const box = el.querySelector(sel);
+      const box = statsEl.querySelector(sel);
       const p = perf[key] || {};
       if (!box) continue;
       const pnlEl = box.querySelector(".em6b-perf-pnl");
@@ -429,13 +443,36 @@
           : "";
       if (hint.textContent !== t) hint.textContent = t;
     }
+    patchExtendedStatsTable(statsEl, perf);
     return true;
+  }
+
+  function patchExtendedStatsTable(root, perf) {
+    if (!root) return;
+    const keys = ["day", "week", "month", "total"];
+    for (const key of keys) {
+      const row = root.querySelector(`tr[data-perf-row="${key}"]`);
+      const p = (perf && perf[key]) || {};
+      if (!row) continue;
+      const usd = Number(p.pnl_usd ?? 0);
+      const cells = row.querySelectorAll("td");
+      if (cells.length >= 6) {
+        cells[1].textContent = `${usd >= 0 ? "+" : ""}$${num(usd)}`;
+        cells[1].className = pnlClass(usd);
+        cells[2].textContent = pct(p.return_pct);
+        cells[2].className = pnlClass(p.return_pct);
+        cells[3].textContent = pfText(p);
+        cells[4].textContent = pct(p.win_rate);
+        cells[5].textContent = `${p.closed_trades ?? "—"}`;
+      }
+    }
   }
 
   function renderSummary(data) {
     const s = data.summary || {};
     const el = document.getElementById("em6b-summary");
-    if (!el) return;
+    const statsEl = document.getElementById("em6b-stats-body");
+    if (!el || !statsEl) return;
     if (patchSummaryValues(data)) return;
     const pnlClosed = Number(s.total_pnl_closed || 0);
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
@@ -463,16 +500,6 @@
     el.innerHTML = `
       <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint">${walletHint ? `${walletHint} · ` : ""}${src}</span></div>
       <div class="paper-card"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
-      <div class="paper-card em6b-perf-wide"><span class="label">Доходность (UTC+3, МСК)</span>
-        <div class="em6b-perf-grid">
-          <div class="em6b-patch-perf-day">${periodCell("day", "День", perf)}</div>
-          <div class="em6b-patch-perf-week">${periodCell("week", "Неделя", perf)}</div>
-          <div class="em6b-patch-perf-month">${periodCell("month", "Месяц", perf)}</div>
-          <div class="em6b-patch-perf-total">${periodCell("total", "Всего", perf)}</div>
-        </div>
-        <span class="hint">PnL и % — закрытые за период + текущий uPnL открытых</span>
-      </div>
-      ${renderExtendedStats(perf)}
       <div class="paper-card"><span class="label">Profit factor (все закрытые)</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
       <div class="paper-card"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
       <div class="paper-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
@@ -502,7 +529,20 @@
           : ""
       }
     `;
+    statsEl.innerHTML = `
+      <div class="paper-card em6b-perf-wide"><span class="label">Доходность (UTC+3, МСК)</span>
+        <div class="em6b-perf-grid">
+          <div class="em6b-patch-perf-day">${periodCell("day", "День", perf)}</div>
+          <div class="em6b-patch-perf-week">${periodCell("week", "Неделя", perf)}</div>
+          <div class="em6b-patch-perf-month">${periodCell("month", "Месяц", perf)}</div>
+          <div class="em6b-patch-perf-total">${periodCell("total", "Всего", perf)}</div>
+        </div>
+        <span class="hint">PnL и % — закрытые за период + текущий uPnL открытых</span>
+      </div>
+      ${renderExtendedStats(perf)}
+    `;
     el.dataset.built = "1";
+    statsEl.dataset.built = "1";
   }
 
   function fmtStopRule(r) {
