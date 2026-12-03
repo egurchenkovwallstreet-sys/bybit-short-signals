@@ -2026,6 +2026,13 @@ th { cursor: pointer; color: var(--muted); }
 }
 .em6b-iv-btn.active { background: rgba(88, 166, 255, 0.2); color: #58a6ff; border-color: rgba(88, 166, 255, 0.45); }
 .em6b-chart { width: 100%; min-height: 720px; border-radius: 10px; overflow: hidden; position: relative; }
+.em6b-chart-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  overflow: visible;
+}
 .em6b-entry-vline {
   position: absolute;
   top: 0;
@@ -2033,10 +2040,11 @@ th { cursor: pointer; color: var(--muted); }
   width: 0;
   margin: 0;
   padding: 0;
-  border-left: 2px dashed rgba(249, 115, 22, 0.9);
+  border-left: 2px dashed rgba(249, 115, 22, 0.95);
   pointer-events: none;
-  z-index: 12;
+  z-index: 1;
   transform: translateX(-1px);
+  box-shadow: 0 0 8px rgba(249, 115, 22, 0.35);
 }
 .em6b-entry-vline-label {
   position: absolute;

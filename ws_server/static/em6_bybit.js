@@ -416,6 +416,29 @@
   const GRID_FLOOR_PCT = 6;
   const GRID_STEP_PCT = 0.5;
   const GRID_AWAY_PCT = 3;
+  const CHART_MSK_OFFSET_SEC = 3 * 3600;
+
+  function utcSecFromRaw(raw) {
+    const BC = window.boardChart;
+    if (BC?.utcSecFromRaw) return BC.utcSecFromRaw(raw);
+    const n = Number(raw);
+    if (!n || Number.isNaN(n)) return 0;
+    return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+  }
+
+  function barUtcStartMs(bar, interval) {
+    const BC = window.boardChart;
+    if (BC?.barUtcStartMs) return BC.barUtcStartMs(bar, interval);
+    if (bar._utcSec) return bar._utcSec * 1000;
+    const sec =
+      typeof bar.time === "object"
+        ? Math.floor(Date.UTC(bar.time.year, bar.time.month - 1, bar.time.day) / 1000)
+        : Number(bar.time) || 0;
+    if (interval !== "D" && typeof bar.time !== "object") {
+      return (sec - CHART_MSK_OFFSET_SEC) * 1000;
+    }
+    return sec * 1000;
+  }
 
   function findOpenTrade(symbol) {
     return (lastData?.open_trades || []).find((r) => r.symbol === symbol);
@@ -443,14 +466,13 @@
   function candleTime(raw, interval) {
     const BC = window.boardChart;
     if (BC?.candleTime) return BC.candleTime(raw, interval);
-    const n = Number(raw);
-    const sec = n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
+    const sec = utcSecFromRaw(raw);
     if (!sec) return 0;
     if (interval === "D") {
       const d = new Date(sec * 1000);
       return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
     }
-    return sec + 3 * 3600;
+    return sec + CHART_MSK_OFFSET_SEC;
   }
 
   function parseCandleBars(rawCandles, interval) {
@@ -466,7 +488,7 @@
       const close = Number(candle.close ?? candle.c);
       if ([open, high, low, close].some((x) => Number.isNaN(x))) continue;
       const key = typeof time === "object" ? JSON.stringify(time) : String(time);
-      const sec = BC?.utcSecFromRaw ? BC.utcSecFromRaw(raw) : 0;
+      const sec = utcSecFromRaw(raw);
       byTime.set(key, { time, open, high, low, close, _utcSec: sec || undefined });
     }
     return [...byTime.values()].sort((a, b) => {
@@ -532,42 +554,57 @@
     }
   }
 
+  const INTERVAL_SEC = {
+    1: 60,
+    5: 300,
+    15: 900,
+    30: 1800,
+    60: 3600,
+    240: 14400,
+    D: 86400,
+  };
+
   function chartBarStepSec(interval) {
     const BC = window.boardChart;
-    return BC?.INTERVAL_SEC?.[String(interval)] || 900;
+    return BC?.INTERVAL_SEC?.[String(interval)] || INTERVAL_SEC[String(interval)] || 900;
   }
 
   /** UTC ms → ось графика, выровненная по open текущего TF (как paper_test). */
   function snapToChartBarTime(raw, interval) {
-    const BC = window.boardChart;
-    const offset = BC?.CHART_MSK_OFFSET_SEC ?? 3 * 3600;
-    const sec = BC?.utcSecFromRaw ? BC.utcSecFromRaw(raw) : 0;
+    const sec = utcSecFromRaw(raw);
     if (!sec) return 0;
     if (interval === "D") return candleTime(raw, interval);
     const step = chartBarStepSec(interval);
-    const axisSec = sec + offset;
+    const axisSec = sec + CHART_MSK_OFFSET_SEC;
     return Math.floor(axisSec / step) * step;
   }
 
   function barTimeForEventMs(eventMs, interval) {
-    const BC = window.boardChart;
-    if (!lastCandleBars?.length || !BC?.barUtcStartMs || eventMs <= 0) return 0;
+    if (!lastCandleBars?.length || eventMs <= 0) return 0;
+    const eventSec = utcSecFromRaw(eventMs);
     const stepMs = chartBarStepSec(interval) * 1000;
     let lo = 0;
     let hi = lastCandleBars.length - 1;
     let idx = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const startMs = BC.barUtcStartMs(lastCandleBars[mid], interval);
+      const startMs = barUtcStartMs(lastCandleBars[mid], interval);
       if (startMs <= eventMs) {
         idx = mid;
         lo = mid + 1;
       } else hi = mid - 1;
     }
     if (idx < 0) return 0;
-    const startMs = BC.barUtcStartMs(lastCandleBars[idx], interval);
+    const startMs = barUtcStartMs(lastCandleBars[idx], interval);
     if (eventMs >= startMs + stepMs && idx < lastCandleBars.length - 1) {
       return lastCandleBars[idx + 1].time;
+    }
+    if (eventSec > 0) {
+      for (const b of lastCandleBars) {
+        const s = Math.floor(barUtcStartMs(b, interval) / 1000);
+        const e = s + chartBarStepSec(interval);
+        if (eventSec >= s && eventSec < e) return b.time;
+      }
     }
     return lastCandleBars[idx].time;
   }
@@ -576,7 +613,7 @@
     const ej = parseEntryJson(base);
     const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
     const opened = Number(base.opened_at || 0);
-    return signalTs || opened || 0;
+    return signalTs > 0 ? signalTs : opened;
   }
 
   /** Линия EMA60 (5m) на таймлайне графика (1m или 5m). */
@@ -646,18 +683,25 @@
     const rawMs = entryMarkerRawMs(base);
     const entry = Number(base.entry_price || 0);
     if (!rawMs || entry <= 0) return null;
-    let time = snapToChartBarTime(rawMs, interval);
-    const fromBars = barTimeForEventMs(rawMs, interval);
-    if (fromBars) time = fromBars;
+    let time = barTimeForEventMs(rawMs, interval);
+    if (!time) time = snapToChartBarTime(rawMs, interval);
+    if (!time) time = candleTime(rawMs, interval);
     if (!time) return null;
     const isLong = base.side === "long";
     return {
       time,
+      side: base.side,
       position: isLong ? "belowBar" : "aboveBar",
       color: entrySideColor(base.side),
       shape: isLong ? "arrowUp" : "arrowDown",
-      text: `${isLong ? "L" : "S"} ${fmtEntryPrice(entry)}`,
+      text: `Вход ${fmtEntryPrice(entry)}`,
     };
+  }
+
+  function entryBarLogicalIndex(bars, entryTime) {
+    if (!bars?.length || !entryTime) return -1;
+    const key = timeSortKey(entryTime);
+    return bars.findIndex((b) => timeSortKey(b.time) === key);
   }
 
   function syncChartMarkers() {
@@ -674,8 +718,15 @@
   }
 
   function ensureEntryVLineDom(chartEl) {
-    if (!chartEl || entryVLineEl) return;
+    if (!chartEl) return;
     chartEl.style.position = "relative";
+    let overlay = chartEl.querySelector(".em6b-chart-overlay");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.className = "em6b-chart-overlay";
+      chartEl.appendChild(overlay);
+    }
+    if (entryVLineEl) return;
     entryVLineEl = document.createElement("div");
     entryVLineEl.className = "em6b-entry-vline";
     entryVLineEl.hidden = true;
@@ -683,7 +734,7 @@
     entryVLineLabelEl.className = "em6b-entry-vline-label";
     entryVLineLabelEl.textContent = "Вход";
     entryVLineEl.appendChild(entryVLineLabelEl);
-    chartEl.appendChild(entryVLineEl);
+    overlay.appendChild(entryVLineEl);
   }
 
   function clearEntryVerticalLine() {
@@ -1016,12 +1067,18 @@
     });
   }
 
-  function applyChartDefaultView(barCount) {
+  function applyChartDefaultView(barCount, entryTime) {
     if (!chartApi || barCount <= 0) return;
     try {
       const vis = Math.min(barCount, CHART_VISIBLE_BARS);
-      const from = Math.max(0, barCount - vis);
-      const to = barCount - 1 + 6;
+      let from = Math.max(0, barCount - vis);
+      let to = barCount - 1 + 6;
+      const idx = entryBarLogicalIndex(lastCandleBars, entryTime);
+      if (idx >= 0) {
+        const padBefore = Math.min(24, Math.floor(vis / 5));
+        from = Math.min(from, Math.max(0, idx - padBefore));
+        to = Math.max(to, idx + Math.min(vis, 40));
+      }
       chartApi.timeScale().setVisibleLogicalRange({ from, to });
     } catch (_) {
       try {
@@ -1064,18 +1121,18 @@
     }
   }
 
-  function syncChartViewport(el, bars, loadSeq, resetView, viewKey, extraPrices) {
+  function syncChartViewport(el, bars, loadSeq, resetView, viewKey, extraPrices, entryTime) {
     if (loadSeq !== chartLoadSeq || !chartApi) return;
     resizeChartEl(el);
     if (!resetView) return;
     applyVisiblePriceScale(bars, extraPrices);
-    applyChartDefaultView(bars.length);
+    applyChartDefaultView(bars.length, entryTime);
     chartViewKey = viewKey;
     requestAnimationFrame(() => {
       if (loadSeq !== chartLoadSeq) return;
       resizeChartEl(el);
       applyVisiblePriceScale(bars, extraPrices);
-      applyChartDefaultView(bars.length);
+      applyChartDefaultView(bars.length, entryTime);
       syncEntryVerticalLine();
     });
   }
@@ -1424,7 +1481,15 @@
 
     const scaleExtras = [entry, mark, trailPx];
     if (resetView) {
-      syncChartViewport(el, bars, loadSeq, true, viewKey, scaleExtras);
+      syncChartViewport(
+        el,
+        bars,
+        loadSeq,
+        true,
+        viewKey,
+        scaleExtras,
+        entryChartMarker?.time || 0
+      );
     } else if (prevVisibleRange) {
       try {
         chartApi.timeScale().setVisibleLogicalRange(prevVisibleRange);
@@ -1432,6 +1497,7 @@
         /* ignore */
       }
     }
+    syncEntryVerticalLine();
   }
 
   function openChartForSymbol(symbol) {

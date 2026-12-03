@@ -463,6 +463,11 @@ class Em6BybitStrategy:
                 "nw_upper": (live.entry_json or {}).get("nw_upper") if live else None,
                 "nw_lower": (live.entry_json or {}).get("nw_lower") if live else None,
                 "nw_cross": (live.entry_json or {}).get("cross") if live else None,
+                "signal_bar_ts": int(
+                    (live.entry_json or {}).get("signal_bar_ts") or 0
+                )
+                if live
+                else 0,
                 **trail_fields,
             }
             if live is not None and live.last_trail_roe_pct > 0:

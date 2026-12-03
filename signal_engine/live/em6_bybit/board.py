@@ -235,6 +235,7 @@ def _merge_open_with_engine(
             "trail_roe_exchange",
             "trail_armed",
             "entry_json",
+            "signal_bar_ts",
             "stop_hint",
             "chart_trail_price",
             "unrealised_pnl",
