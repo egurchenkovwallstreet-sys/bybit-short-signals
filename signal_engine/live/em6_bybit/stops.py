@@ -349,6 +349,41 @@ def em6_bybit_display_trail_fields(
     }
 
 
+def em6_bybit_stop_rule_text(
+    *,
+    gap_roe: float,
+    max_roe: float,
+    trailing_active: bool,
+    be_armed: bool = False,
+    stoch_trail_armed: bool = False,
+) -> str:
+    """Короткая подпись этапа выхода для таблицы (без цен)."""
+    hard = config.em6_bybit_hard_stop_roe()
+    if not config.em6_bybit_use_nw_smoother():
+        if trailing_active and gap_roe > 0:
+            return f"Трейл {gap_roe:.0f}%"
+        if be_armed or max_roe + 1e-6 >= config.em6_bybit_be_plus_arm_roe():
+            return f"Безубыток +{config.em6_bybit_be_plus_net_roe():.0f}%"
+        return f"Вход −{hard:.0f}%"
+
+    stoch_gap = config.em6_bybit_stoch_trail_dist_roe()
+    trail_arm = config.em6_bybit_trail_be_arm_roe()
+    trail_gap = config.em6_bybit_trail_be_dist_roe()
+    be_arm = config.em6_bybit_be_plus_arm_roe()
+    be_net = config.em6_bybit_be_plus_net_roe()
+
+    if trailing_active:
+        gap = gap_roe if gap_roe > 0 else trail_gap
+        if stoch_trail_armed or abs(gap - stoch_gap) < 0.75:
+            return f"Трейл {stoch_gap:.0f}% (stoch)"
+        return f"Трейл {gap:.0f}%"
+    if max_roe + 1e-6 >= trail_arm:
+        return f"Трейл {trail_gap:.0f}%"
+    if be_armed or max_roe + 1e-6 >= be_arm:
+        return f"Безубыток +{be_net:.0f}%"
+    return f"Вход −{hard:.0f}%"
+
+
 def em6_bybit_stop_hint_text(
     *,
     gap_roe: float,
@@ -357,19 +392,13 @@ def em6_bybit_stop_hint_text(
     stop_loss: float = 0.0,
     be_armed: bool = False,
     be_px: float = 0.0,
+    stoch_trail_armed: bool = False,
 ) -> str:
-    armed = trailing_active or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-    if be_armed and be_px > 0:
-        return (
-            f"BE+ {config.em6_bybit_be_plus_net_roe():.0f}% · SL {round(be_px, 4)}"
-            f" · trail {gap_roe:.0f}%"
-        )
-    sl_bit = (
-        f"SL {round(stop_loss, 8)} · "
-        if stop_loss > 0 and config.em6_bybit_use_nw_smoother()
-        else ""
-    )
-    return (
-        f"{sl_bit}trail {gap_roe:.0f}% ROE"
-        + (" от пика" if armed and gap_roe > 0 else " старт")
+    del stop_loss, be_px  # цены в таблице не показываем
+    return em6_bybit_stop_rule_text(
+        gap_roe=gap_roe,
+        max_roe=max_roe,
+        trailing_active=trailing_active,
+        be_armed=be_armed,
+        stoch_trail_armed=stoch_trail_armed,
     )

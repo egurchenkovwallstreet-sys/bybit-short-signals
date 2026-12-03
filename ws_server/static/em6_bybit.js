@@ -505,25 +505,36 @@
     el.dataset.built = "1";
   }
 
-  function fmtStop(r) {
-    if (r.stop_hint) return r.stop_hint;
-    const trail = Number(r.trailing_stop || 0);
-    const sl = Number(r.stop_loss || 0);
-    const target = Number(r.trail_roe_target ?? r.trail_roe_pct ?? 0);
-    const onEx = Number(r.trail_roe_exchange ?? 0);
-    if (trail > 0 || target > 0 || onEx > 0) {
-      if (onEx > 0) {
-        if (target > 0 && Math.abs(onEx - target) > 1.5) {
-          return `trail ${onEx.toFixed(1)}% (цель ${target.toFixed(1)}%)`;
-        }
-        return `trail ${onEx.toFixed(1)}% ROE`;
-      }
-      if (target > 0) return `trail цель ${target.toFixed(1)}% ROE`;
-      return `trail ${num(trail)}`;
+  function fmtStopRule(r) {
+    const raw = r.stop_hint || "";
+    if (raw) {
+      const cls =
+        /^Трейл/.test(raw)
+          ? "em6b-stop-trail"
+          : /^Безубыток/.test(raw)
+            ? "em6b-stop-be"
+            : /^Вход/.test(raw)
+              ? "em6b-stop-hard"
+              : "";
+      const mark = r.trailing_stop > 0 || r.trail_armed ? " ✓" : "";
+      if (cls) return `<span class="${cls}">${raw}</span>${mark}`;
+      return `${raw}${mark}`;
     }
-    if (sl > 0) return num(sl);
-    if (r.stop_price != null) return `${num(r.stop_price)} (расч.)`;
-    return "—";
+    const maxR = Number(r.max_roe || 0);
+    const trail = Number(r.trailing_stop || 0);
+    if (trail > 0) {
+      const g = Number(r.trail_roe_exchange || r.trail_roe_pct || 0);
+      return `<span class="em6b-stop-trail">Трейл ${g > 0 ? g.toFixed(0) : "?"}%</span> ✓`;
+    }
+    if (maxR >= 20) return `<span class="em6b-stop-trail">Трейл 15%</span>`;
+    if (maxR >= 10) return `<span class="em6b-stop-be">Безубыток +1%</span>`;
+    return `<span class="em6b-stop-hard">Вход −30%</span>`;
+  }
+
+  function fmtStop(r) {
+    const el = document.createElement("div");
+    el.innerHTML = fmtStopRule(r);
+    return el.textContent || "—";
   }
 
   function rowOpen(r) {
@@ -537,7 +548,7 @@
       <td>${fmtEntryPrice(r.mark_price)}</td>
       <td class="${pnlClass(upnl)}">$${num(upnl)}</td>
       <td class="${pnlClass(roe)}">${pct(roe)}</td>
-      <td>${fmtStop(r)}${r.trail_armed ? " ✓" : ""}</td>
+      <td class="em6b-stop-stage">${fmtStopRule(r)}</td>
       <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).peak)}</td>
       <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>$${num(r.notional_usd)}</td>
@@ -2032,7 +2043,7 @@
 
   const OPEN_TABLE_SHELL = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
-        <th>SL / trail</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody></tbody>`;
+        <th>Этап SL</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody></tbody>`;
   const CLOSED_TABLE_SHELL = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
         <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Закрыта</th></tr></thead><tbody></tbody>`;

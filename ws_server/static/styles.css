@@ -2174,6 +2174,14 @@ th { cursor: pointer; color: var(--muted); }
 }
 .em6b-long { background: rgba(61, 214, 140, 0.15); color: #3dd68c; }
 .em6b-short { background: rgba(255, 93, 115, 0.15); color: #ff5d73; }
+#em6b-open td.em6b-stop-stage {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#em6b-open .em6b-stop-hard { color: #ff8a8a; }
+#em6b-open .em6b-stop-be { color: #e6c96a; }
+#em6b-open .em6b-stop-trail { color: #58a6ff; }
 #em6b-open tbody tr.em6b-row-long { border-left: 3px solid rgba(61, 214, 140, 0.45); }
 #em6b-open tbody tr.em6b-row-short { border-left: 3px solid rgba(255, 93, 115, 0.45); }
 #em6b-closed tbody tr.em6b-closed-row.pos { background: rgba(61, 214, 140, 0.06); }

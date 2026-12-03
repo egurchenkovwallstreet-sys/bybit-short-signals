@@ -494,8 +494,12 @@ class Em6BybitStrategy:
                 max_roe=max_roe,
                 trailing_active=trail_dist > 0,
                 stop_loss=sl_px,
-                be_armed=be_armed,
+                be_armed=be_armed or (live.be_plus_armed if live else False),
                 be_px=be_px,
+                stoch_trail_armed=bool(
+                    (live.stoch_trail_armed if live else False)
+                    or ej.get("stoch_trail_armed")
+                ),
             )
             if live is not None and live.ema60 > 0:
                 self._refresh_live_grid(live, live.ema60, mark)

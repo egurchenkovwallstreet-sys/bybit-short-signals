@@ -16,8 +16,10 @@ from signal_engine.live.em6_bybit.history import (
 )
 from signal_engine.live.em6_bybit.stops import (
     chart_stop_line_price,
+    em6_bybit_display_trail_fields,
     em6_bybit_initial_trail_roe_pct,
     em6_bybit_ladder_trail_gap_candidate,
+    em6_bybit_stop_rule_text,
     trail_roe_pct_from_trailing_distance,
 )
 from signal_engine.live.em6_bybit.store import Em6BybitStore
@@ -78,6 +80,30 @@ def _attach_wallet_and_performance(
         log.exception("em6 bybit: performance periods")
 
 
+def _entry_json_dict(row: dict[str, Any]) -> dict[str, Any]:
+    ej = row.get("entry_json")
+    if isinstance(ej, str):
+        try:
+            return json.loads(ej) or {}
+        except Exception:
+            return {}
+    return ej if isinstance(ej, dict) else {}
+
+
+def _apply_stop_rule_label(row: dict[str, Any]) -> None:
+    ej = _entry_json_dict(row)
+    max_roe = float(row.get("max_roe") or 0)
+    trail_dist = float(row.get("trailing_stop") or 0)
+    trail_pack = em6_bybit_display_trail_fields(row, max_roe=max_roe)
+    row["stop_hint"] = em6_bybit_stop_rule_text(
+        gap_roe=float(trail_pack["gap_roe"]),
+        max_roe=max_roe,
+        trailing_active=trail_dist > 0,
+        be_armed=bool(ej.get("be_plus_armed")),
+        stoch_trail_armed=bool(ej.get("stoch_trail_armed")),
+    )
+
+
 def _summary_label() -> str:
     if config.em6_bybit_use_nw_smoother():
         return "NW Smoothers · Bybit Demo · 1h"
@@ -116,11 +142,6 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
         )
         trail_dist = float(pos.get("trailing_stop") or 0)
         sl = float(pos.get("stop_loss") or 0)
-        from signal_engine.live.em6_bybit.stops import (
-            em6_bybit_display_trail_fields,
-            em6_bybit_stop_hint_text,
-        )
-
         trail_pack = em6_bybit_display_trail_fields(pos, max_roe=max_roe)
         gap = float(trail_pack["gap_roe"])
         trail_armed = (
@@ -128,11 +149,10 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
         )
         exchange_trail = float(trail_pack["trail_roe_exchange"])
         target = float(trail_pack["trail_roe_target"])
-        stop_hint = em6_bybit_stop_hint_text(
+        stop_hint = em6_bybit_stop_rule_text(
             gap_roe=gap,
             max_roe=max_roe,
             trailing_active=trail_dist > 0,
-            stop_loss=sl,
         )
         if config.em6_bybit_use_nw_smoother():
             chart_trail = chart_stop_line_price(
@@ -251,6 +271,7 @@ def _merge_open_with_engine(
             orphan = dict(er)
             orphan["adopted"] = False
             orphan["entry_order_id"] = orphan.get("entry_order_id") or ""
+            _apply_stop_rule_label(orphan)
             merged.append(orphan)
             continue
         row = dict(er)
@@ -289,6 +310,9 @@ def _merge_open_with_engine(
         row["opened_at_exchange"] = ex_opened
         row["entry_order_id"] = oid
         row["adopted"] = bool(eng and not bot_managed)
+        if eng and eng.get("entry_json") is not None:
+            row["entry_json"] = eng["entry_json"]
+        _apply_stop_rule_label(row)
         merged.append(row)
     return merged
 
