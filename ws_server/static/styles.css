@@ -2001,7 +2001,14 @@ th { cursor: pointer; color: var(--muted); }
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overflow-anchor: none;
   padding-right: 4px;
+}
+#view-em6-bybit .table-wrap.paper-scroll {
+  overflow-anchor: none;
+}
+#view-em6-bybit #em6b-summary.paper-cards {
+  min-height: 120px;
 }
 .em6b-cand-col-scroll ul {
   margin: 0;

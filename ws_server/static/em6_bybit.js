@@ -177,6 +177,114 @@
       .join("");
   }
 
+  function candListSignature(candidates) {
+    return (candidates || [])
+      .map(
+        (c) =>
+          `${c.symbol}:${c.side}:${c.phase}:${c.stoch_d}:${c.close}:${c.pending ? 1 : 0}`
+      )
+      .join("|");
+  }
+
+  function patchCandGridPanels(panels) {
+    const grid = document.getElementById("em6b-candidates-grid");
+    if (!grid) return;
+    const list = panels && panels.length === 4 ? panels : buildFourCandPanels([], []);
+    if (!grid.querySelector("[data-cand-panel]")) {
+      renderCandGridPanels(list);
+      return;
+    }
+    const panelEls = grid.querySelectorAll("[data-cand-panel]");
+    list.forEach((col, idx) => {
+      const panel = panelEls[idx];
+      if (!panel) return;
+      const countEl = panel.querySelector("h4 .hint");
+      if (countEl) countEl.textContent = `(${col.candidates.length})`;
+      const scroll = panel.querySelector(".em6b-cand-col-scroll");
+      const ul = scroll?.querySelector("ul");
+      if (!ul) return;
+      const sig = candListSignature(col.candidates);
+      if (ul.dataset.sig === sig) return;
+      const st = scroll.scrollTop;
+      ul.dataset.sig = sig;
+      ul.innerHTML =
+        (col.candidates || []).map((c) => candGridListItem(c)).join("") ||
+        "<li class='quiet'>—</li>";
+      scroll.scrollTop = st;
+    });
+  }
+
+  function preserveUiScroll(run) {
+    const winY = window.scrollY;
+    const winX = window.scrollX;
+    const nodes = document.querySelectorAll(
+      "#view-em6-bybit .em6b-cand-col-scroll, #view-em6-bybit .table-wrap.paper-scroll"
+    );
+    const saved = [...nodes].map((el) => ({
+      el,
+      top: el.scrollTop,
+      left: el.scrollLeft,
+    }));
+    run();
+    for (const { el, top, left } of saved) {
+      el.scrollTop = top;
+      el.scrollLeft = left;
+    }
+    window.scrollTo(winX, winY);
+  }
+
+  function ensureTableHead(table, headHtml) {
+    if (!table) return null;
+    if (!table.querySelector("thead")) table.innerHTML = headHtml;
+    return table.querySelector("tbody");
+  }
+
+  function patchTradeTable(table, headHtml, rows, rowFn, emptyColspan, rowKey) {
+    const tbody = ensureTableHead(table, headHtml);
+    if (!tbody) return;
+    const keyOf =
+      rowKey ||
+      ((r) => (r.closed_at ? `${r.symbol}:${r.closed_at}` : String(r.symbol)));
+    const byKey = new Map();
+    for (const tr of tbody.querySelectorAll("tr[data-symbol]")) {
+      const id =
+        tr.getAttribute("data-closed-id") || tr.getAttribute("data-symbol") || "";
+      byKey.set(id, tr);
+    }
+    const keep = new Set();
+    for (const r of rows) {
+      const sym = r.symbol;
+      if (!sym) continue;
+      const id = keyOf(r);
+      keep.add(id);
+      const html = rowFn(r);
+      const prev = byKey.get(id);
+      if (prev) {
+        if (prev.getAttribute("data-row-sig") === html) continue;
+        const wrap = document.createElement("tbody");
+        wrap.innerHTML = html.trim();
+        const next = wrap.firstElementChild;
+        if (next) {
+          next.setAttribute("data-row-sig", html);
+          prev.replaceWith(next);
+        }
+      } else {
+        tbody.insertAdjacentHTML("beforeend", html);
+        const added = tbody.lastElementChild;
+        if (added) added.setAttribute("data-row-sig", html);
+      }
+    }
+    for (const [id, tr] of byKey) {
+      if (!keep.has(id)) tr.remove();
+    }
+    if (!rows.length && !tbody.querySelector("tr")) {
+      tbody.innerHTML = `<tr class="quiet"><td colspan="${emptyColspan}">—</td></tr>`;
+    } else {
+      const empty = tbody.querySelector("tr.quiet td[colspan]");
+      if (empty) empty.parentElement.remove();
+    }
+  }
+
   function ensureCandGridFourPanels() {
     const grid = document.getElementById("em6b-candidates-grid");
     if (!grid || grid.querySelector("[data-cand-panel]")) return;
@@ -255,10 +363,80 @@
     </div>`;
   }
 
+  function patchSummaryValues(data) {
+    const s = data.summary || {};
+    const el = document.getElementById("em6b-summary");
+    if (!el || el.dataset.built !== "1") return false;
+    const pnlClosed = Number(s.total_pnl_closed || 0);
+    const pnlOpen = Number(s.total_unrealised_pnl || 0);
+    const walletUsdt = Number(s.wallet_usdt ?? 0);
+    const equity =
+      Number(s.wallet_equity ?? 0) > 0
+        ? Number(s.wallet_equity)
+        : walletUsdt + pnlOpen;
+    const setVal = (sel, text, cls) => {
+      const n = el.querySelector(sel);
+      if (!n) return;
+      if (n.textContent !== text) n.textContent = text;
+      if (cls != null) n.className = cls ? `value ${cls}` : "value";
+    };
+    setVal(".em6b-patch-equity", equity > 0 ? `$${num(equity)}` : "—", pnlClass(pnlOpen));
+    setVal(
+      ".em6b-patch-avail",
+      Number(s.wallet_available ?? 0) > 0 ? `$${num(s.wallet_available)}` : "—",
+      null
+    );
+    setVal(".em6b-patch-upnl", `$${num(pnlOpen)}`, pnlClass(pnlOpen));
+    setVal(".em6b-patch-pnl-closed", `$${num(pnlClosed)}`, pnlClass(pnlClosed));
+    setVal(".em6b-patch-open", `${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}`, null);
+    setVal(".em6b-patch-closed", `${s.closed_trades ?? 0}`, null);
+    setVal(".em6b-patch-wr", pct(s.win_rate), null);
+    setVal(".em6b-patch-watch", `${s.watch_count ?? 0}`, null);
+    const perf = s.performance || {};
+    const periods = [
+      ["day", ".em6b-patch-perf-day"],
+      ["week", ".em6b-patch-perf-week"],
+      ["month", ".em6b-patch-perf-month"],
+      ["total", ".em6b-patch-perf-total"],
+    ];
+    for (const [key, sel] of periods) {
+      const box = el.querySelector(sel);
+      const p = perf[key] || {};
+      if (!box) continue;
+      const pnlEl = box.querySelector(".em6b-perf-pnl");
+      const pctEl = box.querySelector(".em6b-perf-pct");
+      const usd = Number(p.pnl_usd ?? 0);
+      if (pnlEl) {
+        pnlEl.textContent = `${usd >= 0 ? "+" : ""}$${num(usd)}`;
+        pnlEl.className = `em6b-perf-pnl ${pnlClass(usd)}`;
+      }
+      if (pctEl) {
+        pctEl.textContent = pct(p.return_pct);
+        pctEl.className = `em6b-perf-pct ${pnlClass(p.return_pct)}`;
+      }
+    }
+    const hint = el.querySelector(".em6b-patch-watch-hint");
+    if (hint) {
+      const scan = !!s.watch_scan_in_progress;
+      const p = s.watch_scan_progress;
+      const uni = p?.universe ?? s.nw_universe_top ?? 500;
+      const t = scan
+        ? p?.batch_from != null && p?.batch_to != null
+          ? `очередь ${p.batch_from}–${p.batch_to} из ${uni} · каждые 5 мин`
+          : `поиск top-${uni}…`
+        : s.last_universe_scan_ms
+          ? `обновлено ${ts(s.last_universe_scan_ms)}`
+          : "";
+      if (hint.textContent !== t) hint.textContent = t;
+    }
+    return true;
+  }
+
   function renderSummary(data) {
     const s = data.summary || {};
     const el = document.getElementById("em6b-summary");
     if (!el) return;
+    if (patchSummaryValues(data)) return;
     const pnlClosed = Number(s.total_pnl_closed || 0);
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const statsSrc =
@@ -283,27 +461,27 @@
     const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
     const perf = s.performance || {};
     el.innerHTML = `
-      <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value ${pnlClass(pnlOpen)}">${balText}</div><span class="hint">${walletHint ? `${walletHint} · ` : ""}${src}</span></div>
-      <div class="paper-card"><span class="label">Свободно под маржу</span><div class="value">${marginText}</div></div>
+      <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint">${walletHint ? `${walletHint} · ` : ""}${src}</span></div>
+      <div class="paper-card"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
       <div class="paper-card em6b-perf-wide"><span class="label">Доходность (UTC+3, МСК)</span>
         <div class="em6b-perf-grid">
-          ${periodCell("day", "День", perf)}
-          ${periodCell("week", "Неделя", perf)}
-          ${periodCell("month", "Месяц", perf)}
-          ${periodCell("total", "Всего", perf)}
+          <div class="em6b-patch-perf-day">${periodCell("day", "День", perf)}</div>
+          <div class="em6b-patch-perf-week">${periodCell("week", "Неделя", perf)}</div>
+          <div class="em6b-patch-perf-month">${periodCell("month", "Месяц", perf)}</div>
+          <div class="em6b-patch-perf-total">${periodCell("total", "Всего", perf)}</div>
         </div>
         <span class="hint">PnL и % — закрытые за период + текущий uPnL открытых</span>
       </div>
       ${renderExtendedStats(perf)}
       <div class="paper-card"><span class="label">Profit factor (все закрытые)</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
-      <div class="paper-card"><span class="label">uPnL открытых</span><div class="value ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
-      <div class="paper-card"><span class="label">Открыто</span><div class="value">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
-      <div class="paper-card"><span class="label">Закрыто</span><div class="value">${s.closed_trades ?? 0}</div></div>
-      <div class="paper-card"><span class="label">Win rate</span><div class="value">${pct(s.win_rate)}</div></div>
-      <div class="paper-card"><span class="label">PnL закрытых</span><div class="value ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
-      <div class="paper-card"><span class="label">Претенденты</span><div class="value">${
+      <div class="paper-card"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
+      <div class="paper-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
+      <div class="paper-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div></div>
+      <div class="paper-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
+      <div class="paper-card"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
+      <div class="paper-card"><span class="label">Претенденты</span><div class="value em6b-patch-watch">${
         s.watch_count ?? 0
-      }</div><span class="hint">${
+      }</div><span class="hint em6b-patch-watch-hint">${
         s.watch_scan_in_progress
           ? (() => {
               const p = s.watch_scan_progress;
@@ -324,6 +502,7 @@
           : ""
       }
     `;
+    el.dataset.built = "1";
   }
 
   function fmtStop(r) {
@@ -351,7 +530,7 @@
     const upnl = r.unrealised_pnl;
     const roe = r.roe_pct;
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
-    return `<tr class="em6b-open-row ${rowCls}" data-symbol="${r.symbol}">
+    return `<tr class="em6b-open-row ${rowCls}" data-symbol="${r.symbol}" data-row-kind="open">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
       <td>${fmtEntryPrice(r.entry_price)}</td>
@@ -381,7 +560,7 @@
         : pending
           ? "ждём PnL"
           : r.exit_reason || "—";
-    return `<tr class="${rowCls} em6b-closed-row ${cls}">
+    return `<tr class="${rowCls} em6b-closed-row ${cls}" data-symbol="${r.symbol}" data-closed-id="${r.symbol}:${r.closed_at || 0}" data-row-kind="closed">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
       <td>${num(r.entry_price)}</td>
@@ -416,7 +595,7 @@
             ? c.stoch_k
             : c.entry_json?.stoch_k;
     const stochLbl = sd != null ? `D ${Number(sd).toFixed(1)}` : "—";
-    return `<tr class="em6b-cand-row" data-symbol="${c.symbol}">
+    return `<tr class="em6b-cand-row" data-symbol="${c.symbol}" data-row-kind="cand">
       <td><strong>${c.symbol}</strong></td>
       <td>${sideLabel(c.side)}</td>
       <td>${arrow}</td>
@@ -451,7 +630,7 @@
     candSymbolsOnPage.clear();
     for (const c of cands) candSymbolsOnPage.add(c.symbol);
     if (grid) {
-      renderCandGridPanels(buildFourCandPanels(cols, cands));
+      patchCandGridPanels(buildFourCandPanels(cols, cands));
     }
     if (table) {
       const rows = cands.map((c) => rowCand(c)).join("");
@@ -1159,7 +1338,7 @@
   function scheduleChartRefreshFromSnapshot() {
     if (!selectedChartSymbol || !lastChartCtx) return;
     const now = Date.now();
-    refreshChartCandlesOnly();
+    void refreshChartCandlesOnly();
     if (now - lastChartVisualRefresh < CHART_LIVE_MS) return;
     lastChartVisualRefresh = now;
     clearTimeout(chartRefreshTimer);
@@ -1851,6 +2030,13 @@
     }
   }
 
+  const OPEN_TABLE_SHELL = `<thead><tr>
+        <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
+        <th>SL / trail</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody></tbody>`;
+  const CLOSED_TABLE_SHELL = `<thead><tr>
+        <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
+        <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
+
   function renderTables(data) {
     const open = document.getElementById("em6b-open");
     const closed = document.getElementById("em6b-closed");
@@ -1860,16 +2046,13 @@
         data.summary?.data_source === "bybit"
           ? "Открытые позиции и uPnL — с Bybit Demo."
           : "Биржа недоступна — локальный журнал.";
-      srcNote.textContent = src;
+      if (srcNote.textContent !== src) srcNote.textContent = src;
     }
     if (open) {
       const openSorted = [...(data.open_trades || [])].sort(
         (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
       );
-      const rows = openSorted.map(rowOpen).join("");
-      open.innerHTML = `<thead><tr>
-        <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
-        <th>SL / trail</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody>${rows || "<tr><td colspan='12'>Нет открытых на бирже</td></tr>"}</tbody>`;
+      patchTradeTable(open, OPEN_TABLE_SHELL, openSorted, rowOpen, 12);
       bindChartClicks();
       markChartSelectedRow(selectedChartSymbol);
       prefetchChartForSymbols(openSorted.map((r) => r.symbol), 8);
@@ -1878,22 +2061,28 @@
       const closedSorted = [...(data.closed_trades || [])].sort(
         (a, b) => (Number(b.closed_at) || 0) - (Number(a.closed_at) || 0),
       );
-      const rows = closedSorted.map(rowClosed).join("");
-      closed.innerHTML = `<thead><tr>
-        <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
-        <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Закрыта</th></tr></thead><tbody>${rows || "<tr><td colspan='10'>Пока нет</td></tr>"}</tbody>`;
+      patchTradeTable(closed, CLOSED_TABLE_SHELL, closedSorted, rowClosed, 10);
     }
   }
+
+  let lastChartCandleRefresh = 0;
+  const CHART_CANDLE_POLL_MS = 5000;
 
   function onSnapshot(payload) {
     const data = payload && payload.data ? payload.data : payload;
     if (!data) return;
-    if (isNwMode(data) && !lastData) chartInterval = "15";
-    lastData = data;
-    renderSummary(data);
-    renderCandidates(data);
-    renderTables(data);
-    scheduleChartRefreshFromSnapshot();
+    preserveUiScroll(() => {
+      if (isNwMode(data) && !lastData) chartInterval = "15";
+      lastData = data;
+      renderSummary(data);
+      renderCandidates(data);
+      renderTables(data);
+      const now = Date.now();
+      if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
+        lastChartCandleRefresh = now;
+        scheduleChartRefreshFromSnapshot();
+      }
+    });
   }
 
   async function fetchFallback() {
