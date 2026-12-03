@@ -269,9 +269,14 @@ class Em6BybitStore:
         self, conn: sqlite3.Connection, status: str | None, limit: int = 500
     ) -> list[dict[str, Any]]:
         if status:
+            order = (
+                "closed_at DESC, opened_at DESC"
+                if status == "closed"
+                else "opened_at DESC"
+            )
             rows = conn.execute(
-                """
-                SELECT * FROM em6_bybit_trades WHERE status=? ORDER BY opened_at DESC LIMIT ?
+                f"""
+                SELECT * FROM em6_bybit_trades WHERE status=? ORDER BY {order} LIMIT ?
                 """,
                 (status, limit),
             ).fetchall()

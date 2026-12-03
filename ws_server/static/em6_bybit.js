@@ -1239,7 +1239,10 @@
       markChartSelectedRow(selectedChartSymbol);
     }
     if (closed) {
-      const rows = (data.closed_trades || []).map(rowClosed).join("");
+      const closedSorted = [...(data.closed_trades || [])].sort(
+        (a, b) => Number(b.closed_at || 0) - Number(a.closed_at || 0)
+      );
+      const rows = closedSorted.map(rowClosed).join("");
       closed.innerHTML = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
         <th>Источник</th><th>Закрыта</th></tr></thead><tbody>${rows || "<tr><td colspan='8'>Пока нет</td></tr>"}</tbody>`;
