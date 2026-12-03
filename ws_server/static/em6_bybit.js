@@ -65,11 +65,50 @@
     };
   }
 
+  const pfText = (p) => {
+    if (p?.profit_factor_infinite) return "∞";
+    if (p?.profit_factor == null || p.profit_factor === "") return "—";
+    return Number(p.profit_factor).toFixed(2);
+  };
+
   function periodCell(key, label, perf) {
     const p = (perf && perf[key]) || {};
     const usd = Number(p.pnl_usd ?? 0);
     const rp = p.return_pct;
     return `<h4>${label}</h4><div class="em6b-perf-pnl ${pnlClass(usd)}">${usd >= 0 ? "+" : ""}$${num(usd)}</div><div class="em6b-perf-pct ${pnlClass(rp)}">${pct(rp)}</div>`;
+  }
+
+  function renderExtendedStats(perf) {
+    const keys = [
+      ["day", "День"],
+      ["week", "Неделя"],
+      ["month", "Месяц"],
+      ["total", "Всего"],
+    ];
+    const rows = keys
+      .map(([key, label]) => {
+        const p = (perf && perf[key]) || {};
+        const usd = Number(p.pnl_usd ?? 0);
+        return `<tr>
+          <td><strong>${label}</strong></td>
+          <td class="${pnlClass(usd)}">${usd >= 0 ? "+" : ""}$${num(usd)}</td>
+          <td class="${pnlClass(p.return_pct)}">${pct(p.return_pct)}</td>
+          <td>${pfText(p)}</td>
+          <td>${pct(p.win_rate)}</td>
+          <td>${p.closed_trades ?? "—"}</td>
+        </tr>`;
+      })
+      .join("");
+    return `<div class="paper-card em6b-perf-wide em6b-extended-stats">
+      <span class="label">Расширенная статистика</span>
+      <div class="table-wrap"><table class="paper-table em6b-stats-table">
+        <thead><tr>
+          <th>Период</th><th>PnL</th><th>Доходность</th><th>Profit factor</th><th>Win rate</th><th>Сделок</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <span class="hint">PF — сумма плюсов / сумма минусов по закрытым; «всего» в доходности включает uPnL</span>
+    </div>`;
   }
 
   function renderSummary(data) {
@@ -101,6 +140,8 @@
         </div>
         <span class="hint">день/неделя/месяц — реализ. PnL; всего — закрытые + uPnL</span>
       </div>
+      ${renderExtendedStats(perf)}
+      <div class="paper-card"><span class="label">Profit factor (все закрытые)</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
       <div class="paper-card"><span class="label">uPnL открытых</span><div class="value ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
       <div class="paper-card"><span class="label">Открыто</span><div class="value">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
       <div class="paper-card"><span class="label">Закрыто</span><div class="value">${s.closed_trades ?? 0}</div></div>

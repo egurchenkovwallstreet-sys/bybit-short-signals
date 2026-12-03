@@ -164,6 +164,24 @@ def _period_return_pct(pnl_usd: float, wallet_usdt: float, unrealized: float) ->
     return round(100.0 * pnl_usd / base, 2)
 
 
+def _profit_factor_stats(rows: list[dict[str, Any]]) -> tuple[float | None, bool]:
+    gross_win = sum(float(r.get("pnl_usd") or 0) for r in rows if float(r.get("pnl_usd") or 0) > 0)
+    gross_loss = sum(
+        -float(r.get("pnl_usd") or 0) for r in rows if float(r.get("pnl_usd") or 0) < 0
+    )
+    if gross_loss <= 1e-9:
+        return (None, gross_win > 0)
+    return (round(gross_win / gross_loss, 2), False)
+
+
+def _rows_closed_since(
+    rows: list[dict[str, Any]], since_ms: int | None
+) -> list[dict[str, Any]]:
+    if since_ms is None:
+        return rows
+    return [r for r in rows if int(r.get("closed_at") or 0) >= since_ms]
+
+
 def performance_periods(
     closed: list[dict[str, Any]],
     *,
@@ -176,34 +194,34 @@ def performance_periods(
     rows = _synced_closed_rows(closed)
     day0, week0, month0 = _moscow_period_starts_ms(now_ms)
 
-    def pnl_since(since_ms: int) -> float:
-        return round(
-            sum(
-                float(r.get("pnl_usd") or 0)
-                for r in rows
-                if int(r.get("closed_at") or 0) >= since_ms
-            ),
-            2,
-        )
-
-    pnl_day = pnl_since(day0)
-    pnl_week = pnl_since(week0)
-    pnl_month = pnl_since(month0)
-    pnl_all_closed = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
-    pnl_total = round(pnl_all_closed + unrealized, 2)
-
-    def pack(pnl: float, unreal: float) -> dict[str, float]:
+    def pack_period(
+        since_ms: int | None, pnl: float, unreal: float
+    ) -> dict[str, float | int | bool | None]:
+        subset = _rows_closed_since(rows, since_ms)
+        pf, pf_inf = _profit_factor_stats(subset)
+        wins = sum(1 for r in subset if float(r.get("pnl_usd") or 0) > 0)
+        n = len(subset)
         return {
             "pnl_usd": pnl,
             "return_pct": _period_return_pct(pnl, wallet_usdt, unreal),
+            "profit_factor": pf,
+            "profit_factor_infinite": pf_inf,
+            "closed_trades": n,
+            "win_rate": round(100.0 * wins / n, 1) if n else 0.0,
         }
+
+    pnl_day = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, day0)), 2)
+    pnl_week = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, week0)), 2)
+    pnl_month = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, month0)), 2)
+    pnl_all_closed = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
+    pnl_total = round(pnl_all_closed + unrealized, 2)
 
     u = float(unrealized)
     return {
-        "day": pack(pnl_day, u),
-        "week": pack(pnl_week, u),
-        "month": pack(pnl_month, u),
-        "total": pack(pnl_total, 0.0),
+        "day": pack_period(day0, pnl_day, u),
+        "week": pack_period(week0, pnl_week, u),
+        "month": pack_period(month0, pnl_month, u),
+        "total": pack_period(None, pnl_total, 0.0),
     }
 
 
@@ -212,11 +230,15 @@ def summary_from_closed(closed: list[dict[str, Any]]) -> dict[str, float | int]:
     n = len(synced)
     wins = sum(1 for r in synced if float(r.get("pnl_usd") or 0) > 0)
     pnl = sum(float(r.get("pnl_usd") or 0) for r in synced)
-    return {
+    pf, pf_inf = _profit_factor_stats(synced)
+    out: dict[str, float | int | bool | None] = {
         "closed_trades": n,
         "win_rate": round(100.0 * wins / n, 1) if n else 0.0,
         "total_pnl_closed": round(pnl, 2),
+        "profit_factor": pf,
+        "profit_factor_infinite": pf_inf,
     }
+    return out
 
 
 def load_closed_for_dashboard(

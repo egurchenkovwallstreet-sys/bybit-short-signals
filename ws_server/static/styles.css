@@ -2044,6 +2044,9 @@ th { cursor: pointer; color: var(--muted); }
 }
 .em6b-perf-pnl { font-size: 17px; font-weight: 700; }
 .em6b-perf-pct { font-size: 13px; margin-top: 2px; opacity: 0.92; }
+.em6b-stats-table { font-size: 12px; }
+.em6b-stats-table th { white-space: nowrap; }
+.em6b-extended-stats .table-wrap { margin-top: 8px; max-width: 100%; overflow-x: auto; }
 @media (max-width: 900px) {
   .em6b-perf-grid { grid-template-columns: repeat(2, 1fr); }
 }
