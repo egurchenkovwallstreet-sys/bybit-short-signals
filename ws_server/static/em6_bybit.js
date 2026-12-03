@@ -145,7 +145,11 @@
     const p = (perf && perf[key]) || {};
     const usd = Number(p.pnl_usd ?? 0);
     const rp = p.return_pct;
-    return `<h4>${label}</h4><div class="em6b-perf-pnl ${pnlClass(usd)}">${usd >= 0 ? "+" : ""}$${num(usd)}</div><div class="em6b-perf-pct ${pnlClass(rp)}">${pct(rp)}</div>`;
+    return `<div class="em6b-perf-period">
+      <h4>${label}</h4>
+      <div class="em6b-perf-pnl ${pnlClass(usd)}">${usd >= 0 ? "+" : ""}$${num(usd)}</div>
+      <div class="em6b-perf-pct ${pnlClass(rp)}">${pct(rp)}</div>
+    </div>`;
   }
 
   function renderExtendedStats(perf) {

@@ -2068,6 +2068,9 @@ th { cursor: pointer; color: var(--muted); }
   gap: 12px;
   margin-top: 8px;
 }
+.em6b-perf-period {
+  min-width: 0;
+}
 .em6b-perf-grid h4 {
   margin: 0 0 4px;
   font-size: 12px;
