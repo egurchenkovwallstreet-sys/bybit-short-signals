@@ -25,6 +25,20 @@ from signal_engine.live.em6_bybit.store import Em6BybitStore
 log = logging.getLogger(__name__)
 
 
+def wallet_equity_usdt(
+    wallet_bal: float,
+    unrealized: float,
+    wallet: dict[str, float] | None = None,
+) -> float:
+    if wallet:
+        api = float(
+            wallet.get("equity_usdt") or wallet.get("equity") or 0
+        )
+        if api > 0:
+            return round(api, 2)
+    return round(float(wallet_bal) + float(unrealized), 2)
+
+
 def _attach_wallet_and_performance(
     summary: dict[str, Any],
     closed: list[dict[str, Any]],
@@ -45,11 +59,12 @@ def _attach_wallet_and_performance(
         )
         summary["wallet_usdt"] = wallet_bal
         summary["wallet_available"] = round(float(wallet.get("available") or 0), 2)
-        summary["wallet_equity"] = summary["wallet_available"]
     if wallet_bal <= 0:
         wallet_bal = float(summary.get("wallet_available") or 0)
         if wallet_bal > 0:
             summary["wallet_usdt"] = round(wallet_bal, 2)
+            wallet_bal = float(summary["wallet_usdt"])
+    summary["wallet_equity"] = wallet_equity_usdt(wallet_bal, unreal, wallet)
     try:
         summary["performance"] = performance_periods(
             closed,
@@ -183,11 +198,12 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
     closed_stats = summary_from_closed(closed)
     avail = round(float(wallet.get("available") or 0), 2)
     wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
+    equity_bal = wallet_equity_usdt(wallet_bal, unrealized, wallet if broker.configured() else None)
     summary = {
             "label": _summary_label(),
             "entry_mode": config.EM6_BYBIT_ENTRY_MODE,
             "wallet_usdt": wallet_bal,
-            "wallet_equity": avail,
+            "wallet_equity": equity_bal,
             "wallet_available": avail,
             "margin_usd": config.em6_bybit_margin_usd(),
             "leverage": config.em6_bybit_leverage(),
@@ -299,7 +315,6 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
         out["summary"]["wallet_usdt"] = wallet_bal
         out["summary"]["wallet_available"] = avail
-        out["summary"]["wallet_equity"] = avail
         out["summary"]["data_source"] = "bybit"
     except Exception:
         pass
@@ -308,8 +323,12 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         ex_open = _open_rows_from_positions(positions)
         out["open_trades"] = _merge_open_with_engine(ex_open, out["open_trades"])
         out["summary"]["open_trades"] = len(out["open_trades"])
-        out["summary"]["total_unrealised_pnl"] = round(
+        unreal_sum = round(
             sum(float(r.get("unrealised_pnl") or 0) for r in out["open_trades"]), 2
+        )
+        out["summary"]["total_unrealised_pnl"] = unreal_sum
+        out["summary"]["wallet_equity"] = wallet_equity_usdt(
+            wallet_bal, unreal_sum, wallet
         )
     except Exception:
         pass

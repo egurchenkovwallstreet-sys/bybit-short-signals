@@ -197,13 +197,23 @@
       s.data_source === "bybit" || s.data_source === "bybit_wallet"
         ? `Bybit Demo · ${statsSrc}`
         : "локальный журнал";
-    const walletUsdt = Number(s.wallet_usdt ?? s.wallet_available ?? 0);
-    const balText = walletUsdt > 0 ? `$${num(walletUsdt)}` : "—";
-    const marginAvail = Number(s.wallet_available ?? s.wallet_equity ?? 0);
+    const walletUsdt = Number(s.wallet_usdt ?? 0);
+    const equity =
+      Number(s.wallet_equity ?? 0) > 0
+        ? Number(s.wallet_equity)
+        : walletUsdt + pnlOpen;
+    const balText = equity > 0 ? `$${num(equity)}` : "—";
+    const walletHint =
+      walletUsdt > 0
+        ? `кошелёк $${num(walletUsdt)} · uPnL <span class="${pnlClass(pnlOpen)}">${
+            pnlOpen >= 0 ? "+" : ""
+          }$${num(pnlOpen)}</span>`
+        : "";
+    const marginAvail = Number(s.wallet_available ?? 0);
     const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
     const perf = s.performance || {};
     el.innerHTML = `
-      <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (кошелёк)</span><div class="value">${balText}</div><span class="hint">только USDT · ${src}</span></div>
+      <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value ${pnlClass(pnlOpen)}">${balText}</div><span class="hint">${walletHint ? `${walletHint} · ` : ""}${src}</span></div>
       <div class="paper-card"><span class="label">Свободно под маржу</span><div class="value">${marginText}</div></div>
       <div class="paper-card em6b-perf-wide"><span class="label">Доходность (UTC+3, МСК)</span>
         <div class="em6b-perf-grid">

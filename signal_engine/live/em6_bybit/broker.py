@@ -167,13 +167,19 @@ class Em6BybitBroker:
         resp = self._client().get_wallet_balance(accountType="UNIFIED")
         avail = 0.0
         wallet_usdt = 0.0
+        unreal = 0.0
+        eq = 0.0
         for acct in (resp.get("result") or {}).get("list") or []:
             for coin in acct.get("coin") or []:
                 if str(coin.get("coin")) != "USDT":
                     continue
                 wb = coin.get("walletBalance")
-                eq = float(coin.get("equity") or wb or 0)
-                wallet_usdt = float(wb if wb not in (None, "") else eq)
+                wallet_usdt = float(wb if wb not in (None, "") else 0)
+                unreal = float(coin.get("unrealisedPnl") or 0)
+                eq_coin = float(coin.get("equity") or 0)
+                if eq_coin <= 0 and wallet_usdt > 0:
+                    eq_coin = wallet_usdt + unreal
+                eq = eq_coin
                 im = float(coin.get("totalPositionIM") or 0)
                 oim = float(coin.get("totalOrderIM") or 0)
                 avail = max(0.0, eq - im - oim)
@@ -183,10 +189,16 @@ class Em6BybitBroker:
                 tav = acct.get("totalAvailableBalance")
                 if tav not in (None, ""):
                     avail = float(tav or 0)
+            te = acct.get("totalEquity")
+            if te not in (None, "") and float(te or 0) > 0:
+                eq = float(te)
+        equity_usdt = eq if eq > 0 else wallet_usdt
         return {
             "available": avail,
             "wallet_balance_usdt": wallet_usdt,
-            "equity": avail,
+            "equity_usdt": equity_usdt,
+            "unrealised_usdt": unreal,
+            "equity": equity_usdt,
         }
 
     def linear_positions(self) -> list[dict[str, Any]]:

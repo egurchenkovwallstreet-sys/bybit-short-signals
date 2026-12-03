@@ -2030,7 +2030,11 @@ class Em6BybitStrategy:
                 "label": label,
                 "entry_mode": config.EM6_BYBIT_ENTRY_MODE,
                 "wallet_usdt": wallet_bal,
-                "wallet_equity": round(wallet.get("available", 0), 2),
+                "wallet_equity": round(
+                    float(wallet.get("equity_usdt") or wallet.get("equity") or 0)
+                    or (wallet_bal + unrealized_total),
+                    2,
+                ),
                 "wallet_available": round(wallet.get("available", 0), 2),
                 "performance": perf,
                 "margin_usd": config.em6_bybit_margin_usd(),
