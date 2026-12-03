@@ -659,24 +659,47 @@
     }
   }
 
-  function chartTrailPrice(trade) {
-    if (!trade) return 0;
-    const px = Number(trade.chart_trail_price);
-    if (px > 0) return px;
+  function chartTrailArmed(trade) {
+    if (!trade) return false;
+    const gap = Number(trade.trail_roe_target || trade.trail_roe_exchange || 0);
+    const maxR = Number(trade.max_roe || 0);
+    return (
+      !!trade.trail_armed || Number(trade.trailing_stop) > 0 || (gap > 0 && maxR + 1e-6 >= 20)
+    );
+  }
+
+  function chartProtectivePrice(trade) {
+    if (!trade) return { px: 0, armed: false, label: "SL" };
     const side = trade.side;
     const mark = Number(trade.mark_price);
     const entry = Number(trade.entry_price);
     const dist = Number(trade.trailing_stop);
     const sl = Number(trade.stop_loss);
-    if (mark <= 0) return 0;
-    if (dist > 0) {
-      return side === "short" ? mark + dist : mark - dist;
+    const armed = chartTrailArmed(trade);
+    let px = Number(trade.chart_trail_price);
+    if (!(px > 0) && mark > 0) {
+      if (dist > 0) {
+        px = side === "short" ? mark + dist : mark - dist;
+      } else if (sl > 0) {
+        px = sl;
+      } else if (entry > 0) {
+        const gap = Number(trade.trail_roe_target || trade.trail_roe_pct || 0);
+        const lev = Number(trade.leverage || 10) || 10;
+        const move = (entry * (gap || 30)) / 100 / lev;
+        px = side === "short" ? entry + move : entry - move;
+      }
     }
-    if (sl > 0) return sl;
-    const gap = Number(trade.trail_roe_target || trade.trail_roe_pct || 50);
-    const lev = Number(trade.leverage || 10);
-    const move = entry * (gap / 100) / lev;
-    return side === "short" ? entry + move : entry - move;
+    if (side === "short" && mark > 0 && px > 0 && px < mark && sl > 0) {
+      px = sl;
+    }
+    if (side === "long" && mark > 0 && px > 0 && px > mark && sl > 0 && !armed) {
+      px = sl;
+    }
+    return { px, armed, label: armed ? "Trail" : "SL" };
+  }
+
+  function chartTrailPrice(trade) {
+    return chartProtectivePrice(trade).px;
   }
 
   function updateChartTradeHud(base, titleEl, hudEl) {
@@ -690,11 +713,12 @@
     const r = roe == null || roe === "" ? null : Number(roe);
     const sideCls = base.side === "long" ? "long" : base.side === "short" ? "short" : "";
     const opened = Number(base.opened_at || 0);
+    const protHud = chartProtectivePrice(base);
     if (hudEl) {
       hudEl.hidden = false;
       hudEl.innerHTML = `
         <span class="em6b-chart-hud-entry ${sideCls}">Вход · ${base.side === "long" ? "LONG" : base.side === "short" ? "SHORT" : "—"} · <strong>${fmtEntryPrice(base.entry_price)}</strong>${opened ? ` · ${ts(opened)}` : ""}</span>
-        <span class="em6b-chart-hud-trail">Трейл <strong>${num(chartTrailPrice(base))}</strong> · ${base.stop_hint || fmtStop(base)}</span>
+        <span class="em6b-chart-hud-trail">${protHud.label} <strong>${num(protHud.px)}</strong> · ${base.stop_hint || fmtStop(base)}</span>
         <span class="em6b-chart-hud-pnl ${pnlClass(u)}">${
           u != null && !Number.isNaN(u) ? `$${num(u)} (${pct(r)})` : "—"
         }</span>`;
@@ -717,8 +741,8 @@
       syncChartMarkers();
     }
     if (mark > 0) addPriceLine(mark, "#58a6ff", "Mark");
-    const trail = chartTrailPrice(base);
-    if (trail > 0) addPriceLine(trail, "#f97316", "Trail");
+    const prot = chartProtectivePrice(base);
+    if (prot.px > 0) addPriceLine(prot.px, "#f97316", prot.label);
   }
 
   function markChartSelectedRow(symbol) {

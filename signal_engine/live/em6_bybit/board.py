@@ -14,9 +14,9 @@ from signal_engine.live.em6_bybit.history import (
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.stops import (
+    chart_stop_line_price,
     em6_bybit_initial_trail_roe_pct,
     em6_bybit_ladder_trail_gap_candidate,
-    stop_price_for_trail_gap,
     trail_roe_pct_from_trailing_distance,
 )
 from signal_engine.live.em6_bybit.store import Em6BybitStore
@@ -95,12 +95,17 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
             stop_hint = f"trail {gap:.0f}% ROE" + (
                 " от пика" if trail_armed else " старт"
             )
-            chart_trail = stop_price_for_trail_gap(
+            chart_trail = chart_stop_line_price(
                 pos["side"],
-                entry,
-                mark,
-                margin,
-                gap,
+                entry=entry,
+                mark=mark,
+                margin=margin,
+                qty=qty,
+                gap_roe=gap,
+                max_roe=max_roe,
+                ref_best=mark,
+                stop_loss=sl,
+                trailing_active_exchange=trail_dist > 0,
             )
         else:
             stop_hint = (

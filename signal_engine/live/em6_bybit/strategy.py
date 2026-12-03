@@ -48,6 +48,7 @@ from signal_engine.live.em6_bybit.stops import (
     em6_bybit_initial_trail_roe_pct,
     em6_bybit_next_trail_milestone,
     hard_stop_price,
+    chart_stop_line_price,
     em6_bybit_stop_with_be_plus_floor,
     em6_bybit_trailing_stop_price,
     infer_trail_ladder_step,
@@ -372,20 +373,28 @@ class Em6BybitStrategy:
             )
             ref_px = live.best_price if live and live.best_price > 0 else mark
             fee = self._entry_fee(entry, qty) if qty > 0 else 0.0
-            chart_trail = stop_price_for_trail_gap(
+            ej = (live.entry_json or {}) if live else {}
+            be_armed = bool(ej.get("be_plus_armed"))
+            be_px = float(ej.get("be_plus_stop_price") or 0)
+            trail_dist = float(pos.get("trailing_stop") or 0)
+            chart_trail = chart_stop_line_price(
                 pos["side"],
-                entry,
-                ref_px,
-                margin,
-                gap_roe,
+                entry=entry,
+                mark=mark,
+                margin=margin,
+                qty=qty,
+                gap_roe=gap_roe,
+                max_roe=max_roe,
+                ref_best=ref_px,
+                stop_loss=float(pos.get("stop_loss") or 0),
+                be_armed=be_armed,
+                be_px=be_px,
                 entry_fee=fee,
+                trailing_active_exchange=trail_dist > 0,
             )
             trail_armed = bool(
                 live and live.profit_lock_armed
             ) or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-            ej = (live.entry_json or {}) if live else {}
-            be_armed = bool(ej.get("be_plus_armed"))
-            be_px = float(ej.get("be_plus_stop_price") or 0)
             if be_armed and be_px > 0:
                 stop_hint = (
                     f"BE+ {config.em6_bybit_be_plus_net_roe():.0f}% · SL {round(be_px, 4)}"

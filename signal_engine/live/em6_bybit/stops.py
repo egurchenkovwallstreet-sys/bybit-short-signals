@@ -162,6 +162,64 @@ def em6_bybit_stop_with_be_plus_floor(
     return min(trail_stop, floor_stop)
 
 
+def chart_stop_line_price(
+    side: str,
+    *,
+    entry: float,
+    mark: float,
+    margin: float,
+    qty: float,
+    gap_roe: float,
+    max_roe: float,
+    ref_best: float,
+    stop_loss: float,
+    be_armed: bool = False,
+    be_px: float = 0.0,
+    entry_fee: float = 0.0,
+    trailing_active_exchange: bool = False,
+) -> float:
+    """Линия SL/трейла на графике: до arm трейла — биржевой SL, не цена у mark."""
+    sl = float(stop_loss or 0)
+    if config.em6_bybit_use_nw_smoother():
+        trail_gap = float(gap_roe or 0)
+        trail_on = trailing_active_exchange or (
+            trail_gap > 0
+            and max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
+        )
+        if not trail_on:
+            if sl > 0:
+                return sl
+            return hard_stop_price(
+                side,
+                entry,
+                margin,
+                qty,
+                stop_roe=config.em6_bybit_hard_stop_roe(),
+            )
+        ref = ref_best if ref_best > 0 else mark
+        trail = stop_price_for_trail_gap(
+            side,
+            entry,
+            ref,
+            margin,
+            trail_gap,
+            entry_fee=entry_fee,
+        )
+        if be_armed and be_px > 0:
+            trail = em6_bybit_stop_with_be_plus_floor(side, trail, be_px)
+        return trail
+    if sl > 0:
+        return sl
+    if trail_gap := float(gap_roe or 0):
+        ref = ref_best if ref_best > 0 else mark
+        return stop_price_for_trail_gap(
+            side, entry, ref, margin, trail_gap, entry_fee=entry_fee
+        )
+    return hard_stop_price(
+        side, entry, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
+    )
+
+
 def stop_price_for_trail_gap(
     side: str,
     entry: float,
