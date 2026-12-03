@@ -2014,6 +2014,67 @@ th { cursor: pointer; color: var(--muted); }
 #view-em6-bybit .table-wrap.paper-scroll {
   overflow-anchor: none;
 }
+#view-em6-bybit .em6b-summary-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+#view-em6-bybit .em6b-balance-band {
+  width: 100%;
+}
+#view-em6-bybit .em6b-balance-main {
+  padding: 16px 20px 14px;
+}
+#view-em6-bybit .em6b-balance-main .label {
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+#view-em6-bybit .em6b-balance-main .value {
+  font-size: clamp(28px, 4vw, 36px);
+  font-weight: 800;
+  line-height: 1.15;
+  margin-top: 4px;
+}
+#view-em6-bybit .em6b-balance-main .hint {
+  display: block;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+#view-em6-bybit .em6b-metrics-band {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+#view-em6-bybit .em6b-metrics-band .em6b-metric-card {
+  padding: 8px 10px;
+  min-width: 0;
+}
+#view-em6-bybit .em6b-metrics-band .em6b-metric-card .value {
+  font-size: 15px;
+}
+#view-em6-bybit .em6b-metrics-band .em6b-metric-card .label {
+  font-size: 11px;
+  line-height: 1.25;
+}
+#view-em6-bybit .em6b-metrics-band .hint {
+  font-size: 10px;
+  line-height: 1.2;
+  display: block;
+  margin-top: 2px;
+}
+@media (max-width: 1280px) {
+  #view-em6-bybit .em6b-metrics-band {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  #view-em6-bybit .em6b-metrics-band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 #view-em6-bybit .em6b-stats-panel #em6b-stats-body {
   display: flex;
   flex-direction: column;

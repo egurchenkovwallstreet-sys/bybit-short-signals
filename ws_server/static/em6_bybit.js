@@ -371,6 +371,7 @@
     }
     return (
       !!sum.querySelector(".em6b-patch-equity") &&
+      !!sum.querySelector(".em6b-metrics-band") &&
       !!stats.querySelector(".em6b-patch-perf-day") &&
       !!stats.querySelector(".em6b-extended-stats")
     );
@@ -497,16 +498,15 @@
     const marginAvail = Number(s.wallet_available ?? 0);
     const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
     const perf = s.performance || {};
-    el.innerHTML = `
-      <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint">${walletHint ? `${walletHint} · ` : ""}${src}</span></div>
-      <div class="paper-card"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
-      <div class="paper-card"><span class="label">Profit factor (все закрытые)</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
-      <div class="paper-card"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
-      <div class="paper-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
-      <div class="paper-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div></div>
-      <div class="paper-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
-      <div class="paper-card"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
-      <div class="paper-card"><span class="label">Претенденты</span><div class="value em6b-patch-watch">${
+    const metricsCards = `
+      <div class="paper-card em6b-metric-card"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Profit factor</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Претенденты</span><div class="value em6b-patch-watch">${
         s.watch_count ?? 0
       }</div><span class="hint em6b-patch-watch-hint">${
         s.watch_scan_in_progress
@@ -514,7 +514,7 @@
               const p = s.watch_scan_progress;
               const uni = p?.universe ?? s.nw_universe_top ?? 500;
               if (p?.batch_from != null && p?.batch_to != null) {
-                return `очередь ${p.batch_from}–${p.batch_to} из ${uni} · каждые 5 мин`;
+                return `очередь ${p.batch_from}–${p.batch_to} из ${uni}`;
               }
               return `поиск top-${uni}…`;
             })()
@@ -522,12 +522,18 @@
             ? `обновлено ${ts(s.last_universe_scan_ms)}`
             : ""
       }</span></div>
-      <div class="paper-card"><span class="label">Цель номинала</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Номинал</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       ${
         isNwMode({ summary: s })
-          ? `<div class="paper-card"><span class="label">NW · %D M15 + 4h · вход M5</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">h=${num(s.nw_bandwidth ?? 8)} · SL −30% · +10%→+1% · +20%→trail 15% · stoch→10%</span></div>`
+          ? `<div class="paper-card em6b-metric-card"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · M5</span></div>`
           : ""
       }
+    `;
+    el.innerHTML = `
+      <div class="em6b-balance-band">
+        <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src}</span></div>
+      </div>
+      <div class="em6b-metrics-band paper-cards">${metricsCards}</div>
     `;
     statsEl.innerHTML = `
       <div class="paper-card em6b-perf-wide"><span class="label">Доходность (UTC+3, МСК)</span>
