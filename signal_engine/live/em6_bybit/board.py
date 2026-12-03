@@ -10,6 +10,7 @@ import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.history import (
     load_closed_for_dashboard,
+    performance_periods,
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.stops import (
@@ -118,18 +119,27 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
             pass
     open_rows = _open_rows_from_positions(positions)
     syms = [p["symbol"] for p in positions]
-    closed = load_closed_for_dashboard(
-        broker, symbol_hints=syms, limit=min(closed_limit, 200)
+    closed_all = load_closed_for_dashboard(
+        broker, symbol_hints=syms, limit=min(max(closed_limit, 500), 500)
     )
+    closed = closed_all
     unrealized = sum(float(r.get("unrealised_pnl") or 0) for r in open_rows)
     closed_stats = summary_from_closed(closed)
     avail = round(float(wallet.get("available") or 0), 2)
+    wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
+    periods = performance_periods(
+        closed,
+        wallet_usdt=wallet_bal,
+        unrealized=unrealized,
+    )
     return {
         "summary": {
             "label": _summary_label(),
             "entry_mode": config.EM6_BYBIT_ENTRY_MODE,
+            "wallet_usdt": wallet_bal,
             "wallet_equity": avail,
             "wallet_available": avail,
+            "performance": periods,
             "margin_usd": config.em6_bybit_margin_usd(),
             "leverage": config.em6_bybit_leverage(),
             "notional_usd": round(
@@ -152,7 +162,7 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
         "candidates": [],
         "candidate_columns": [],
         "open_trades": open_rows,
-        "closed_trades": closed,
+        "closed_trades": closed[:200],
     }
 
 
@@ -203,11 +213,14 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         out["summary"]["entry_mode"] = config.EM6_BYBIT_ENTRY_MODE
         out["summary"].setdefault("label", _summary_label())
     broker = Em6BybitBroker()
+    wallet_bal = float(out["summary"].get("wallet_usdt") or 0)
     if not broker.configured():
         return out
     try:
         wallet = broker.wallet_usdt()
         avail = round(float(wallet.get("available") or 0), 2)
+        wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
+        out["summary"]["wallet_usdt"] = wallet_bal
         out["summary"]["wallet_available"] = avail
         out["summary"]["wallet_equity"] = avail
         out["summary"]["data_source"] = "bybit"
@@ -225,9 +238,15 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         pass
     try:
         hints = [str(r["symbol"]) for r in out["open_trades"]]
-        closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=200)
-        out["closed_trades"] = closed
+        closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=500)
+        out["closed_trades"] = closed[:200]
         out["summary"].update(summary_from_closed(closed))
+        unreal = float(out["summary"].get("total_unrealised_pnl") or 0)
+        out["summary"]["performance"] = performance_periods(
+            closed,
+            wallet_usdt=wallet_bal,
+            unrealized=unreal,
+        )
         if config.em6_bybit_stats_journal_only():
             out["summary"]["closed_stats_source"] = "journal"
     except Exception:

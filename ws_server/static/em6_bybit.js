@@ -65,6 +65,13 @@
     };
   }
 
+  function periodCell(key, label, perf) {
+    const p = (perf && perf[key]) || {};
+    const usd = Number(p.pnl_usd ?? 0);
+    const rp = p.return_pct;
+    return `<h4>${label}</h4><div class="em6b-perf-pnl ${pnlClass(usd)}">${usd >= 0 ? "+" : ""}$${num(usd)}</div><div class="em6b-perf-pct ${pnlClass(rp)}">${pct(rp)}</div>`;
+  }
+
   function renderSummary(data) {
     const s = data.summary || {};
     const el = document.getElementById("em6b-summary");
@@ -77,10 +84,23 @@
       s.data_source === "bybit" || s.data_source === "bybit_wallet"
         ? `Bybit Demo · ${statsSrc}`
         : "локальный журнал";
+    const walletUsdt = Number(s.wallet_usdt ?? 0);
+    const balText = walletUsdt > 0 ? `$${num(walletUsdt)}` : "—";
     const marginAvail = Number(s.wallet_available ?? s.wallet_equity ?? 0);
-    const balText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
+    const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
+    const perf = s.performance || {};
     el.innerHTML = `
-      <div class="paper-card em6b-balance-main"><span class="label">Доступная маржа USDT</span><div class="value">${balText}</div><span class="hint">${src}</span></div>
+      <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (кошелёк)</span><div class="value">${balText}</div><span class="hint">только USDT · ${src}</span></div>
+      <div class="paper-card"><span class="label">Свободно под маржу</span><div class="value">${marginText}</div></div>
+      <div class="paper-card em6b-perf-wide"><span class="label">Доходность (UTC+3, МСК)</span>
+        <div class="em6b-perf-grid">
+          ${periodCell("day", "День", perf)}
+          ${periodCell("week", "Неделя", perf)}
+          ${periodCell("month", "Месяц", perf)}
+          ${periodCell("total", "Всего", perf)}
+        </div>
+        <span class="hint">день/неделя/месяц — реализ. PnL; всего — закрытые + uPnL</span>
+      </div>
       <div class="paper-card"><span class="label">uPnL открытых</span><div class="value ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
       <div class="paper-card"><span class="label">Открыто</span><div class="value">${s.open_trades ?? 0} / ${s.max_open_trades ?? 20}</div></div>
       <div class="paper-card"><span class="label">Закрыто</span><div class="value">${s.closed_trades ?? 0}</div></div>

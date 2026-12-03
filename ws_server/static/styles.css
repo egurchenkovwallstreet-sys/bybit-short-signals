@@ -2027,6 +2027,26 @@ th { cursor: pointer; color: var(--muted); }
 .em6b-iv-btn.active { background: rgba(88, 166, 255, 0.2); color: #58a6ff; border-color: rgba(88, 166, 255, 0.45); }
 .em6b-chart { width: 100%; min-height: 720px; border-radius: 10px; overflow: hidden; }
 .em6b-source-note { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+.em6b-perf-wide { grid-column: 1 / -1; }
+.em6b-perf-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+.em6b-perf-grid h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.em6b-perf-pnl { font-size: 17px; font-weight: 700; }
+.em6b-perf-pct { font-size: 13px; margin-top: 2px; opacity: 0.92; }
+@media (max-width: 900px) {
+  .em6b-perf-grid { grid-template-columns: repeat(2, 1fr); }
+}
 .paper-card .hint { display: block; font-size: 10px; color: var(--muted); margin-top: 4px; }
 .em6b-side {
   display: inline-block;

@@ -11,7 +11,11 @@ from typing import Any
 
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
-from signal_engine.live.em6_bybit.history import load_closed_for_dashboard, summary_from_closed
+from signal_engine.live.em6_bybit.history import (
+    load_closed_for_dashboard,
+    performance_periods,
+    summary_from_closed,
+)
 from signal_engine.live.em6_bybit.grid_entry import (
     entry_price_ok,
     CandidateWatch,
@@ -1659,7 +1663,7 @@ class Em6BybitStrategy:
                 log.exception("em6 bybit view positions")
         hints = list(self.open_trades.keys())
         closed = load_closed_for_dashboard(
-            self.broker, symbol_hints=hints, limit=200
+            self.broker, symbol_hints=hints, limit=500
         )
         open_rows: list[dict[str, Any]] = []
         if positions:
@@ -1695,6 +1699,13 @@ class Em6BybitStrategy:
                 )
         unrealized_total = sum(float(r.get("unrealised_pnl") or 0) for r in open_rows)
         closed_stats = summary_from_closed(closed)
+        wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
+        perf = performance_periods(
+            closed,
+            wallet_usdt=wallet_bal,
+            unrealized=unrealized_total,
+            now_ms=now_ms,
+        )
         n_closed = int(closed_stats["closed_trades"])
         closed_from_exchange = bool(
             closed and str(closed[0].get("source") or "") == "bybit"
@@ -1760,8 +1771,10 @@ class Em6BybitStrategy:
             "summary": {
                 "label": label,
                 "entry_mode": config.EM6_BYBIT_ENTRY_MODE,
+                "wallet_usdt": wallet_bal,
                 "wallet_equity": round(wallet.get("available", 0), 2),
                 "wallet_available": round(wallet.get("available", 0), 2),
+                "performance": perf,
                 "margin_usd": config.em6_bybit_margin_usd(),
                 "leverage": config.em6_bybit_leverage(),
                 "notional_usd": round(
@@ -1807,5 +1820,5 @@ class Em6BybitStrategy:
             "candidates": cand_rows,
             "candidate_columns": columns,
             "open_trades": open_rows,
-            "closed_trades": closed,
+            "closed_trades": closed[:200],
         }

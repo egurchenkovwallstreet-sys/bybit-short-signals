@@ -128,13 +128,85 @@ def enrich_exchange_with_journal(
     return out
 
 
-def summary_from_closed(closed: list[dict[str, Any]]) -> dict[str, float | int]:
-    synced = [
+def _synced_closed_rows(closed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
         r
         for r in closed
         if r.get("pnl_usd") is not None
         and not str(r.get("exit_reason") or "").endswith("_await_exchange")
     ]
+
+
+def _moscow_period_starts_ms(now_ms: int) -> tuple[int, int, int]:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Europe/Moscow")
+    now = datetime.fromtimestamp(now_ms / 1000.0, tz=tz)
+    day0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week0 = day0
+    while week0.weekday() != 0:
+        week0 -= timedelta(days=1)
+    month0 = day0.replace(day=1)
+    return (
+        int(day0.timestamp() * 1000),
+        int(week0.timestamp() * 1000),
+        int(month0.timestamp() * 1000),
+    )
+
+
+def _period_return_pct(pnl_usd: float, wallet_usdt: float, unrealized: float) -> float:
+    base = wallet_usdt - pnl_usd - unrealized
+    if base <= 1e-6:
+        base = wallet_usdt if wallet_usdt > 0 else 1.0
+    return round(100.0 * pnl_usd / base, 2)
+
+
+def performance_periods(
+    closed: list[dict[str, Any]],
+    *,
+    wallet_usdt: float,
+    unrealized: float = 0.0,
+    now_ms: int | None = None,
+) -> dict[str, dict[str, float]]:
+    """Доходность по закрытым сделкам; «всего» включает текущий uPnL."""
+    now_ms = now_ms or int(time.time() * 1000)
+    rows = _synced_closed_rows(closed)
+    day0, week0, month0 = _moscow_period_starts_ms(now_ms)
+
+    def pnl_since(since_ms: int) -> float:
+        return round(
+            sum(
+                float(r.get("pnl_usd") or 0)
+                for r in rows
+                if int(r.get("closed_at") or 0) >= since_ms
+            ),
+            2,
+        )
+
+    pnl_day = pnl_since(day0)
+    pnl_week = pnl_since(week0)
+    pnl_month = pnl_since(month0)
+    pnl_all_closed = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
+    pnl_total = round(pnl_all_closed + unrealized, 2)
+
+    def pack(pnl: float, unreal: float) -> dict[str, float]:
+        return {
+            "pnl_usd": pnl,
+            "return_pct": _period_return_pct(pnl, wallet_usdt, unreal),
+        }
+
+    u = float(unrealized)
+    return {
+        "day": pack(pnl_day, u),
+        "week": pack(pnl_week, u),
+        "month": pack(pnl_month, u),
+        "total": pack(pnl_total, 0.0),
+    }
+
+
+def summary_from_closed(closed: list[dict[str, Any]]) -> dict[str, float | int]:
+    synced = _synced_closed_rows(closed)
     n = len(synced)
     wins = sum(1 for r in synced if float(r.get("pnl_usd") or 0) > 0)
     pnl = sum(float(r.get("pnl_usd") or 0) for r in synced)
