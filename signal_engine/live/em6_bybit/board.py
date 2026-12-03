@@ -220,7 +220,12 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
     )
     closed = closed_all
     unrealized = sum(float(r.get("unrealised_pnl") or 0) for r in open_rows)
-    closed_stats = summary_from_closed(closed)
+    if config.em6_bybit_stats_journal_only() and broker.configured():
+        closed_stats = summary_from_closed(
+            load_closed_for_dashboard(broker, limit=500, for_stats=True)
+        )
+    else:
+        closed_stats = summary_from_closed(closed)
     avail = round(float(wallet.get("available") or 0), 2)
     wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
     equity_bal = wallet_equity_usdt(wallet_bal, unrealized, wallet if broker.configured() else None)
@@ -362,9 +367,15 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         hints = [str(r["symbol"]) for r in out["open_trades"]]
         closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=500)
         out["closed_trades"] = closed[:200]
-        out["summary"].update(summary_from_closed(closed))
         if config.em6_bybit_stats_journal_only():
+            stats_closed = load_closed_for_dashboard(
+                broker, limit=500, for_stats=True
+            )
+            out["summary"].update(summary_from_closed(stats_closed))
             out["summary"]["closed_stats_source"] = "journal"
+        else:
+            out["summary"].update(summary_from_closed(closed))
+            out["summary"]["closed_stats_source"] = "bybit"
     except Exception:
         log.exception("em6 bybit merge closed")
     out["summary"]["watch_count"] = len(out.get("candidates") or [])

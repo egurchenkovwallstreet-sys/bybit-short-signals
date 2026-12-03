@@ -265,13 +265,14 @@ def load_closed_for_dashboard(
     *,
     symbol_hints: list[str] | None = None,
     limit: int = 200,
-    start_days: int = 7,
+    start_days: int | None = None,
+    for_stats: bool = False,
 ) -> list[dict[str, Any]]:
-    """Закрытые сделки: журнал em6 (или Demo API, если журнал пуст)."""
+    """Закрытые сделки: Bybit closed PnL (время updatedTime); журнал — доп. поля / stats."""
     del symbol_hints
     lim = min(max(1, limit), 500)
     journal = journal_closed_rows(limit=lim)
-    if config.em6_bybit_stats_journal_only():
+    if for_stats and config.em6_bybit_stats_journal_only():
         return journal[:lim]
     if not broker.configured():
         return journal[:lim]
@@ -284,7 +285,12 @@ def load_closed_for_dashboard(
     ):
         return list(_closed_cache["rows"])[:lim]
 
-    start_ms = int(time.time() * 1000) - start_days * 86400 * 1000
+    if start_days is not None:
+        window_ms = start_days * 86400 * 1000
+    else:
+        hours = config.em6_bybit_closed_retention_hours()
+        window_ms = max(hours, 24 * 7) * 3_600_000
+    start_ms = int(time.time() * 1000) - window_ms
     exchange: list[dict[str, Any]] = []
     try:
         exchange = broker.list_recent_closed_pnl(

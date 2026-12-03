@@ -2149,9 +2149,12 @@
       prefetchChartForSymbols(openSorted.map((r) => r.symbol), 8);
     }
     if (closed) {
-      const closedSorted = [...(data.closed_trades || [])].sort(
-        (a, b) => (Number(b.closed_at) || 0) - (Number(a.closed_at) || 0),
-      );
+      const closedSorted = [...(data.closed_trades || [])].sort((a, b) => {
+        const tb = Number(b.closed_at) || 0;
+        const ta = Number(a.closed_at) || 0;
+        if (tb !== ta) return tb - ta;
+        return String(b.symbol || "").localeCompare(String(a.symbol || ""));
+      });
       patchTradeTable(closed, CLOSED_TABLE_SHELL, closedSorted, rowClosed, 10);
     }
   }

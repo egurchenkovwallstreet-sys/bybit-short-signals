@@ -239,7 +239,7 @@ class Em6BybitBroker:
     def _parse_closed_pnl_row(self, row: dict[str, Any]) -> dict[str, Any]:
         side_raw = str(row.get("side") or "")
         side = "long" if side_raw == "Buy" else "short"
-        ct = int(row.get("createdTime") or row.get("updatedTime") or 0)
+        ct = self._closed_pnl_event_ms(row)
         pnl = float(row.get("closedPnl") or 0)
         qty = float(row.get("qty") or row.get("closedSize") or 0)
         entry = float(row.get("avgEntryPrice") or 0)
@@ -308,7 +308,7 @@ class Em6BybitBroker:
         symbols: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Закрытые позиции / PnL с биржи (linear)."""
-        lim = min(max(1, limit), 100)
+        lim = min(max(1, limit), 500)
         rows: list[dict[str, Any]] = []
         if symbols:
             merged: list[dict[str, Any]] = []
