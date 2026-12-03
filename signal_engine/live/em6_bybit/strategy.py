@@ -22,10 +22,17 @@ from signal_engine.live.em6_bybit.grid_entry import (
     stretch_column_label,
 )
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
+from signal_engine.live.em6_bybit.em6_scan_schedule import (
+    entry_scan_slot_key,
+    watch_scan_slot_key,
+)
 from signal_engine.live.em6_bybit.rest_nw_universe import (
+    StochWatchCandidate,
     scan_nw_arrows,
     scan_nw_signals,
+    scan_stoch_entries_for_watch,
     scan_stoch_nw_universe,
+    scan_stoch_watch_universe,
 )
 from signal_engine.live.em6_bybit.stoch_trail import m15_stoch_cross_event
 from signal_engine.live.em6_bybit.store import Em6BybitStore
@@ -92,6 +99,10 @@ class Em6BybitStrategy:
     _last_universe_ms: int = -1
     _last_universe_done_ms: int = -1
     _universe_scan_running: bool = False
+    _entry_scan_running: bool = False
+    _last_entry_done_ms: int = -1
+    _last_watch_slot: str = ""
+    _last_entry_slot: str = ""
     _last_universe_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
     _universe_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _last_candidate_ms: int = -1
@@ -117,9 +128,6 @@ class Em6BybitStrategy:
             mode,
             len(self.open_trades),
         )
-        if config.em6_bybit_use_nw_entry():
-            self._schedule_universe_scan({}, int(time.time() * 1000))
-
     def close(self) -> None:
         if self._conn is not None:
             self._conn.close()
@@ -1152,6 +1160,46 @@ class Em6BybitStrategy:
             nw_arrow=True,
         )
 
+    def _apply_stoch_watch_list(
+        self, watch: list[StochWatchCandidate], now_ms: int
+    ) -> None:
+        built: dict[str, NwCandidateWatch] = {}
+        for cand in watch:
+            if cand.symbol in self.open_trades:
+                continue
+            prev = self._watch.get(cand.symbol)
+            since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
+            built[cand.symbol] = NwCandidateWatch.from_stoch(
+                cand, now_ms, since_ms=since
+            )
+        with self._universe_lock:
+            merged = {
+                sym: w for sym, w in self._watch.items() if sym in self.open_trades
+            }
+            merged.update(built)
+            self._watch = merged
+            self._last_universe_watch = dict(built)
+
+    def _stoch_watch_for_entry_scan(self) -> list[StochWatchCandidate]:
+        out: list[StochWatchCandidate] = []
+        with self._universe_lock:
+            for sym, w in self._watch.items():
+                if sym in self.open_trades:
+                    continue
+                if not isinstance(w, NwCandidateWatch):
+                    continue
+                if w.phase != "stoch_watch":
+                    continue
+                out.append(
+                    StochWatchCandidate(
+                        symbol=w.symbol,
+                        side=w.side,  # type: ignore[arg-type]
+                        close=float(w.close),
+                        entry_filters=dict(w.entry_filters or {}),
+                    )
+                )
+        return out
+
     def _refresh_universe_nw(
         self,
         states: dict[str, SymbolState],
@@ -1164,36 +1212,16 @@ class Em6BybitStrategy:
         client = http if http is not None else self.broker._client()
         try:
             if config.em6_bybit_use_nw_smoother():
-                stoch_scan = scan_stoch_nw_universe(client, now_ms=now_ms)
+                watch = scan_stoch_watch_universe(client, now_ms=now_ms)
             else:
-                stoch_scan = None
+                watch = None
                 signals = scan_nw_signals(client, now_ms=now_ms)
         except Exception:
             log.exception("em6 bybit NW universe scan")
             return
         if config.em6_bybit_use_nw_smoother():
-            assert stoch_scan is not None
-            keep = {c.symbol for c in stoch_scan.watch} | set(self.open_trades.keys())
-            built: dict[str, NwCandidateWatch] = {}
-            for cand in stoch_scan.watch:
-                if cand.symbol in self.open_trades:
-                    continue
-                prev = self._watch.get(cand.symbol)
-                since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
-                built[cand.symbol] = NwCandidateWatch.from_stoch(
-                    cand, now_ms, since_ms=since
-                )
-            with self._universe_lock:
-                merged = {
-                    sym: w
-                    for sym, w in self._watch.items()
-                    if sym in self.open_trades
-                }
-                merged.update(built)
-                self._watch = merged
-                self._last_universe_watch = dict(built)
-            for sig in stoch_scan.entries:
-                self._handle_closed_arrow(states, sig, now_ms)
+            assert watch is not None
+            self._apply_stoch_watch_list(watch, now_ms)
             return
         keep = {s.symbol for s in signals} | set(self.open_trades.keys())
         for sym in list(self._watch.keys()):
@@ -1212,26 +1240,93 @@ class Em6BybitStrategy:
                 st.last_price = sig.close
             self._watch[sig.symbol] = NwCandidateWatch.from_signal(sig, now_ms)
 
-    def _universe_scan_worker(
-        self, states: dict[str, SymbolState], now_ms: int
-    ) -> None:
+    @staticmethod
+    def _em6_async_http() -> Any:
         from pybit.unified_trading import HTTP
 
+        return HTTP(
+            testnet=False,
+            demo=True,
+            api_key=config.BYBIT_DEMO_API_KEY,
+            api_secret=config.BYBIT_DEMO_API_SECRET,
+        )
+
+    def _watch_scan_worker(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
         try:
-            http = HTTP(
-                testnet=False,
-                demo=True,
-                api_key=config.BYBIT_DEMO_API_KEY,
-                api_secret=config.BYBIT_DEMO_API_SECRET,
-            )
+            http = self._em6_async_http()
             self._refresh_universe_nw(states, now_ms, http=http)
         except Exception:
-            log.exception("em6 bybit NW universe scan (async)")
+            log.exception("em6 bybit watch scan (async)")
         finally:
             with self._universe_lock:
                 self._universe_scan_running = False
                 self._last_universe_done_ms = int(time.time() * 1000)
                 self._last_universe_ms = self._last_universe_done_ms
+
+    def _entry_scan_worker(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        try:
+            http = self._em6_async_http()
+            watch = self._stoch_watch_for_entry_scan()
+            entries = scan_stoch_entries_for_watch(
+                http, now_ms=now_ms, watch=watch
+            )
+            for sig in entries:
+                self._handle_closed_arrow(states, sig, now_ms)
+        except Exception:
+            log.exception("em6 bybit entry scan (async)")
+        finally:
+            with self._universe_lock:
+                self._entry_scan_running = False
+                self._last_entry_done_ms = int(time.time() * 1000)
+
+    def _schedule_watch_scan_if_slot(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        if not self.broker.configured():
+            return
+        slot = watch_scan_slot_key(now_ms)
+        if slot is None or slot == self._last_watch_slot:
+            return
+        with self._universe_lock:
+            if self._universe_scan_running:
+                return
+            self._universe_scan_running = True
+            self._last_watch_slot = slot
+        threading.Thread(
+            target=self._watch_scan_worker,
+            args=(states, now_ms),
+            daemon=True,
+            name="em6-watch-scan",
+        ).start()
+
+    def _schedule_entry_scan_if_slot(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        if not self.broker.configured():
+            return
+        slot = entry_scan_slot_key(now_ms)
+        if slot is None or slot == self._last_entry_slot:
+            return
+        with self._universe_lock:
+            if self._entry_scan_running:
+                return
+            self._entry_scan_running = True
+            self._last_entry_slot = slot
+        threading.Thread(
+            target=self._entry_scan_worker,
+            args=(states, now_ms),
+            daemon=True,
+            name="em6-entry-scan",
+        ).start()
+
+    def _universe_scan_worker(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        self._watch_scan_worker(states, now_ms)
 
     def _schedule_universe_scan(
         self, states: dict[str, SymbolState], now_ms: int
@@ -1557,7 +1652,10 @@ class Em6BybitStrategy:
             log.exception("em6 bybit positions")
             on_exchange = set()
 
-        if config.em6_bybit_use_nw_entry():
+        if config.em6_bybit_use_nw_smoother():
+            self._schedule_watch_scan_if_slot(states, now_ms)
+            self._schedule_entry_scan_if_slot(states, now_ms)
+        elif config.em6_bybit_use_nw_entry():
             self._schedule_universe_scan(states, now_ms)
         elif self._last_universe_ms < 0 or now_ms - self._last_universe_ms >= config.EM6_BYBIT_UNIVERSE_SCAN_MS:
             self._last_universe_ms = now_ms
@@ -1646,7 +1744,7 @@ class Em6BybitStrategy:
         cand_rows = []
         by_column: dict[str, list[dict]] = {}
         with self._universe_lock:
-            scan_in_progress = self._universe_scan_running
+            scan_in_progress = self._universe_scan_running or self._entry_scan_running
             live_watch = [
                 w for w in self._watch.values() if w.symbol not in self.open_trades
             ]
@@ -1718,9 +1816,14 @@ class Em6BybitStrategy:
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "watch_count": len(cand_rows),
                 "universe_scan_in_progress": scan_in_progress,
+                "watch_scan_in_progress": self._universe_scan_running,
+                "entry_scan_in_progress": self._entry_scan_running,
                 "watch_list_stale": watch_stale,
                 "last_universe_scan_ms": self._last_universe_done_ms
                 if self._last_universe_done_ms >= 0
+                else None,
+                "last_entry_scan_ms": self._last_entry_done_ms
+                if self._last_entry_done_ms >= 0
                 else None,
                 "max_open_trades": config.em6_bybit_max_open_trades(),
                 "nw_universe_top": config.em6_bybit_nw_universe_top()
