@@ -80,7 +80,7 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
         notional = pv if pv > 0 else qty * mark
         upnl = float(pos.get("unrealised_pnl") or 0)
         roe = (upnl / margin * 100.0) if margin > 0 else 0.0
-        max_roe = roe
+        max_roe = max(0.0, roe)
         trail_dist = float(pos.get("trailing_stop") or 0)
         sl = float(pos.get("stop_loss") or 0)
         target = em6_bybit_ladder_trail_gap_candidate(roe)
@@ -223,11 +223,13 @@ def _merge_open_with_engine(
             "entry_json",
             "stop_hint",
             "chart_trail_price",
-            "max_roe",
             "unrealised_pnl",
             "roe_pct",
         ):
             if eng.get(key) not in (None, "", 0, 0.0, []):
+                row[key] = eng[key]
+        for key in ("max_roe", "min_roe"):
+            if eng.get(key) is not None:
                 row[key] = eng[key]
         if eng.get("opened_at"):
             row["opened_at"] = eng["opened_at"]

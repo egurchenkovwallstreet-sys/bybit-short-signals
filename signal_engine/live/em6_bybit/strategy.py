@@ -365,7 +365,11 @@ class Em6BybitStrategy:
                 roe,
                 live.locked_trail_gap_roe if live else None,
             )
-            max_roe = self._max_roe(live) if live else roe
+            max_roe = (
+                max(self._max_roe(live), roe, 0.0)
+                if live
+                else max(0.0, roe)
+            )
             gap_roe = (
                 float(live.last_trail_roe_pct)
                 if live and live.last_trail_roe_pct > 0
@@ -426,7 +430,10 @@ class Em6BybitStrategy:
                 "take_profit": float(pos.get("take_profit") or 0),
                 "liq_price": float(pos.get("liq_price") or 0),
                 "max_roe": round(max_roe, 2),
-                "min_roe": round(self._min_roe(live), 2) if live else round(min(0.0, roe), 2),
+                "min_roe": round(
+                    min(self._min_roe(live), roe, 0.0) if live else min(0.0, roe),
+                    2,
+                ),
                 "opened_at": int(live.opened_at if live else pos.get("open_time_ms") or 0),
                 "trail_armed": trail_armed,
                 "stop_hint": stop_hint,
