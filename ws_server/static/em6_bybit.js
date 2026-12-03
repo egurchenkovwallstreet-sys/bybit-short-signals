@@ -71,6 +71,65 @@
     return Number(p.profit_factor).toFixed(2);
   };
 
+  const STOCH_LONG_MAX = 30;
+  const STOCH_SHORT_MIN = 70;
+
+  function candStochD(c) {
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const raw =
+      c.stoch_d != null
+        ? c.stoch_d
+        : ej.stoch_d != null
+          ? ej.stoch_d
+          : c.stoch_k != null
+            ? c.stoch_k
+            : ej.stoch_k;
+    const d = Number(raw);
+    return Number.isFinite(d) ? d : null;
+  }
+
+  /** Выше ранг — глубже перепрод (long) / перекуп (short). */
+  function candStochRank(c) {
+    const d = candStochD(c);
+    if (d == null) return -1;
+    const side = c.side;
+    if (side === "long") {
+      let score = STOCH_LONG_MAX - d;
+      if (d <= STOCH_LONG_MAX + 1e-9) score += 100;
+      return score;
+    }
+    if (side === "short") {
+      let score = d - STOCH_SHORT_MIN;
+      if (d >= STOCH_SHORT_MIN - 1e-9) score += 100;
+      return score;
+    }
+    return Math.abs(d - 50);
+  }
+
+  function sortCandidatesByStoch(list) {
+    return [...(list || [])].sort((a, b) => {
+      const ra = candStochRank(a);
+      const rb = candStochRank(b);
+      if (rb !== ra) return rb - ra;
+      return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+    });
+  }
+
+  function roeToPnlUsd(margin, roe) {
+    const m = Number(margin);
+    const r = Number(roe);
+    if (!m || m <= 0 || roe == null || roe === "" || Number.isNaN(r)) return null;
+    return (m * r) / 100;
+  }
+
+  function fmtPeakPnl(margin, roe) {
+    const usd = roeToPnlUsd(margin, roe);
+    if (usd == null) return roe != null && roe !== "" ? pct(roe) : "—";
+    const cls = pnlClass(usd);
+    const sign = usd >= 0 ? "+" : "";
+    return `<span class="${cls}">${sign}$${num(usd)}</span> <span class="hint">(${pct(roe)})</span>`;
+  }
+
   function periodCell(key, label, perf) {
     const p = (perf && perf[key]) || {};
     const usd = Number(p.pnl_usd ?? 0);
@@ -200,7 +259,8 @@
       <td class="${pnlClass(upnl)}">$${num(upnl)}</td>
       <td class="${pnlClass(roe)}">${pct(roe)}</td>
       <td>${fmtStop(r)}${r.trail_armed ? " ✓" : ""}</td>
-      <td>${pct(r.max_roe)}</td>
+      <td>${fmtPeakPnl(r.margin, r.max_roe)}</td>
+      <td>${fmtPeakPnl(r.margin, r.min_roe)}</td>
       <td>$${num(r.notional_usd)}</td>
       <td>${num(r.margin)}</td>
       <td>${ts(r.opened_at)}</td>
@@ -228,6 +288,8 @@
       <td>${num(r.exit_price)}</td>
       <td class="${cls}"><strong>${pending ? "—" : `$${num(pnl)}`}</strong></td>
       <td class="${pnlClass(roe)}">${pending ? "—" : pct(roe)}</td>
+      <td>${pending ? "—" : fmtPeakPnl(r.margin, r.max_roe)}</td>
+      <td>${pending ? "—" : fmtPeakPnl(r.margin, r.min_roe)}</td>
       <td>${src}</td>
       <td>${ts(r.closed_at)}</td>
     </tr>`;
@@ -269,11 +331,16 @@
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
     const title = document.getElementById("em6b-cand-title");
-    const cands = nwCandidates(data.candidates);
-    const cols = (data.candidate_columns || []).filter((col) => {
-      const l = String(col.label || "");
-      return l.includes("NW") || l.includes("STOCH");
-    });
+    const cands = sortCandidatesByStoch(nwCandidates(data.candidates));
+    const cols = (data.candidate_columns || [])
+      .filter((col) => {
+        const l = String(col.label || "");
+        return l.includes("NW") || l.includes("STOCH");
+      })
+      .map((col) => ({
+        ...col,
+        candidates: sortCandidatesByStoch(col.candidates || []),
+      }));
     if (title) {
       title.textContent = "Претенденты (%D M15 + 4h, вход NW M5)";
     }
@@ -289,7 +356,9 @@
           <ul>${(col.candidates || [])
             .map((c) => {
               const arrow = c.side === "long" ? "▲" : "▼";
-              const sub = `${arrow} ${c.side} · close ${num(c.close)} · ${
+              const sd = candStochD(c);
+              const st = sd != null ? ` · D ${sd.toFixed(1)}` : "";
+              const sub = `${arrow} ${c.side}${st} · close ${num(c.close)} · ${
                 c.pending ? "форм." : "—"
               }`;
               return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
@@ -1331,7 +1400,7 @@
       const rows = (data.open_trades || []).map(rowOpen).join("");
       open.innerHTML = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
-        <th>SL / trail</th><th>Max ROE</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody>${rows || "<tr><td colspan='11'>Нет открытых на бирже</td></tr>"}</tbody>`;
+        <th>SL / trail</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody>${rows || "<tr><td colspan='12'>Нет открытых на бирже</td></tr>"}</tbody>`;
       bindChartClicks();
       markChartSelectedRow(selectedChartSymbol);
     }
@@ -1342,7 +1411,7 @@
       const rows = closedSorted.map(rowClosed).join("");
       closed.innerHTML = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
-        <th>Источник</th><th>Закрыта</th></tr></thead><tbody>${rows || "<tr><td colspan='8'>Пока нет</td></tr>"}</tbody>`;
+        <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Закрыта</th></tr></thead><tbody>${rows || "<tr><td colspan='10'>Пока нет</td></tr>"}</tbody>`;
     }
   }
 

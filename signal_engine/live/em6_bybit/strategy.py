@@ -1727,16 +1727,17 @@ class Em6BybitStrategy:
             )
         watch_stale = scan_in_progress and not live_watch and bool(watch_snapshot)
         if config.em6_bybit_use_nw_entry():
-            for w in sorted(
-                watch_snapshot,
-                key=lambda x: getattr(x, "signal_bar_ts", 0),
-                reverse=True,
-            ):
+            from signal_engine.live.em6_bybit.nw_entry_filters import sort_candidates_by_stoch
+
+            for w in watch_snapshot:
                 if hasattr(w, "to_view"):
                     v = w.to_view()
                     col = v.get("stretch_column") or "NW"
                     cand_rows.append(v)
                     by_column.setdefault(col, []).append(v)
+            cand_rows = sort_candidates_by_stoch(cand_rows)
+            for col in list(by_column.keys()):
+                by_column[col] = sort_candidates_by_stoch(by_column[col])
         else:
             for w in sorted(watch_snapshot, key=lambda x: x.last_stretch, reverse=True):  # type: ignore[union-attr]
                 v = w.to_view()

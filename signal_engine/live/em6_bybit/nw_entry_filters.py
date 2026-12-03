@@ -229,6 +229,54 @@ def stoch_entry_ok(side: Side, stoch_d: float | None) -> bool:
     return stoch_d >= config.em6_bybit_stoch_short_min()
 
 
+def _stoch_d_from_view(view: dict[str, Any]) -> float | None:
+    ef = view.get("entry_json") or {}
+    if not isinstance(ef, dict):
+        ef = {}
+    for key in ("stoch_d", "stoch_k"):
+        raw = view.get(key)
+        if raw is None:
+            raw = ef.get(key)
+        if raw is None:
+            continue
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if np.isfinite(v):
+            return v
+    return None
+
+
+def candidate_stoch_rank(view: dict[str, Any]) -> float:
+    """Выше ранг — глубже зона: long ниже 30, short выше 70."""
+    d = _stoch_d_from_view(view)
+    if d is None:
+        return -1.0
+    side = str(view.get("side") or "")
+    lo = config.em6_bybit_stoch_long_max()
+    hi = config.em6_bybit_stoch_short_min()
+    if side == "long":
+        score = lo - d
+        if d <= lo + 1e-9:
+            score += 100.0
+        return score
+    if side == "short":
+        score = d - hi
+        if d + 1e-9 >= hi:
+            score += 100.0
+        return score
+    return abs(d - 50.0)
+
+
+def sort_candidates_by_stoch(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return sorted(
+        views,
+        key=lambda v: (candidate_stoch_rank(v), str(v.get("symbol") or "")),
+        reverse=True,
+    )
+
+
 def stoch_meta_last_closed(
     side: Side,
     highs: list[float],

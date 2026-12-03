@@ -23,6 +23,9 @@ def invalidate_closed_cache() -> None:
 def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
     pnl = row.get("pnl_usd")
     roe = row.get("roe_pct")
+    margin = float(row.get("margin") or 0)
+    max_roe = row.get("max_roe")
+    min_roe = row.get("min_roe")
     return {
         "symbol": str(row.get("symbol") or ""),
         "side": str(row.get("side") or ""),
@@ -30,6 +33,9 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
         "exit_price": float(row.get("exit_price") or 0),
         "pnl_usd": round(float(pnl), 4) if pnl is not None else None,
         "roe_pct": round(float(roe), 2) if roe is not None else None,
+        "margin": round(margin, 4) if margin > 0 else None,
+        "max_roe": round(float(max_roe), 2) if max_roe is not None else None,
+        "min_roe": round(float(min_roe), 2) if min_roe is not None else None,
         "closed_at": int(row.get("closed_at") or 0),
         "exit_reason": str(row.get("exit_reason") or "journal"),
         "source": "journal" if pnl is not None else "local",
@@ -123,6 +129,9 @@ def enrich_exchange_with_journal(
                 reason = str(j.get("exit_reason") or "").strip()
                 if reason and reason not in ("journal", "exchange"):
                     row["exit_reason"] = reason
+                for key in ("margin", "max_roe", "min_roe"):
+                    if j.get(key) is not None and row.get(key) is None:
+                        row[key] = j[key]
                 used.add(i)
                 break
         out.append(row)
