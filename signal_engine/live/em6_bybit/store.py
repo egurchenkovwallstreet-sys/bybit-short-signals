@@ -208,6 +208,7 @@ class Em6BybitStore:
             "margin",
             "entry_price",
             "qty",
+            "opened_at",
             "profit_lock_armed",
             "locked_stop_roe",
             "trail_ladder_step",
@@ -257,7 +258,6 @@ class Em6BybitStore:
         qty = float(pos["size"])
         lev = int(pos.get("leverage") or config.em6_bybit_leverage())
         margin = qty * entry / lev if lev else 0.0
-        opened_ms = int(pos.get("open_time_ms") or 0)
         conn.execute(
             """
             UPDATE em6_bybit_trades SET
@@ -269,11 +269,10 @@ class Em6BybitStore:
                 pnl_usd=NULL,
                 roe_pct=NULL,
                 side=?, entry_price=?, qty=?, margin=?, leverage=?,
-                opened_at=COALESCE(NULLIF(?, 0), opened_at),
                 stop_price=?
             WHERE id=?
             """,
-            (side, entry, qty, margin, lev, opened_ms, stop_price, trade_id),
+            (side, entry, qty, margin, lev, stop_price, trade_id),
         )
         conn.execute(
             """

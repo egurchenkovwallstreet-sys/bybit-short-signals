@@ -167,14 +167,19 @@ class Em6BybitStrategy:
         lev = int(pos.get("leverage") or config.em6_bybit_leverage())
         margin = qty * entry / lev if lev else 0.0
         stop = self._stop_for_exchange_pos(pos)
-        opened_ms = int(pos.get("open_time_ms") or time.time() * 1000)
+        exchange_ms = int(pos.get("open_time_ms") or 0)
+        sync_ms = int(time.time() * 1000)
         oid = "exchange_sync"
+        ej = {
+            "exchange_opened_ms": exchange_ms,
+            "journal_synced_ms": sync_ms,
+        }
         tid = self.store.insert_open(
             self._conn,
             {
                 "symbol": sym,
                 "side": side,
-                "opened_at": opened_ms,
+                "opened_at": sync_ms,
                 "entry_price": entry,
                 "qty": qty,
                 "margin": margin,
@@ -183,6 +188,7 @@ class Em6BybitStrategy:
                 "best_price": entry,
                 "worst_price": entry,
                 "entry_order_id": oid,
+                "entry_json": ej,
             },
         )
         live = LiveOpen(
@@ -196,8 +202,9 @@ class Em6BybitStrategy:
             stop_price=stop,
             best_price=entry,
             worst_price=entry,
-            opened_at=opened_ms,
+            opened_at=sync_ms,
             entry_order_id=oid,
+            entry_json=ej,
         )
         self.open_trades[sym] = live
         self._update_live(live, None, exchange_pos=pos)
@@ -237,6 +244,7 @@ class Em6BybitStrategy:
             if live is None:
                 continue
             pos = by_sym[sym]
+            self._repair_adopted_timestamps(live, pos)
             self._update_live(live, None, exchange_pos=pos)
             if config.em6_bybit_use_nw_smoother():
                 self._ensure_nw_hard_stop(live, pos)
@@ -635,14 +643,44 @@ class Em6BybitStrategy:
         bot_ms: int,
         entry_order_id: str,
     ) -> tuple[int, int]:
-        """Открытие: время журнала бота (сигнал); opened_at_exchange — createdTime Bybit."""
+        """Отображение: время NW/журнала; opened_at_exchange — createdTime Bybit."""
         ex = int(exchange_ms or 0)
         bot = int(bot_ms or 0)
-        if Em6BybitStrategy._is_bot_managed_open(
-            entry_order_id, bot_opened_ms=bot, exchange_opened_ms=ex
-        ):
+        oid = str(entry_order_id or "")
+        if oid.startswith("e6b-"):
             return bot or ex, ex
-        return ex or bot, ex
+        if bot > 0:
+            return bot, ex
+        return ex, ex
+
+    def _repair_adopted_timestamps(self, live: LiveOpen, pos: dict[str, Any]) -> None:
+        if self._conn is None:
+            return
+        oid = str(live.entry_order_id or "")
+        if oid.startswith("e6b-"):
+            return
+        ex = int(pos.get("open_time_ms") or 0)
+        bot = int(live.opened_at or 0)
+        if ex <= 0 or bot <= 0:
+            return
+        if abs(bot - ex) > 120_000 and oid not in ("exchange_sync", "recovered", ""):
+            return
+        if oid not in ("exchange_sync", "recovered") and abs(bot - ex) <= 120_000:
+            return
+        ej = dict(live.entry_json or {})
+        ej.setdefault("exchange_opened_ms", ex)
+        sync_ms = int(ej.get("journal_synced_ms") or 0)
+        if sync_ms <= 0 or abs(sync_ms - ex) < 120_000:
+            sync_ms = int(time.time() * 1000)
+            ej["journal_synced_ms"] = sync_ms
+        if bot == ex or abs(bot - ex) < 120_000:
+            live.opened_at = sync_ms
+            live.entry_json = ej
+            self.store.update_open(
+                self._conn,
+                live.id,
+                {"opened_at": sync_ms, "entry_json": ej},
+            )
 
     def _be_plus_floor_price(self, live: LiveOpen) -> float:
         fee = self._entry_fee(live.entry_price, live.qty)

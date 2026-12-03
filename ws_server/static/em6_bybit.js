@@ -283,9 +283,13 @@
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
     const exMs = Number(r.opened_at_exchange || 0);
     const botMs = Number(r.opened_at || 0);
+    const ejEx = Number(
+      (typeof r.entry_json === "object" && r.entry_json?.exchange_opened_ms) || 0
+    );
+    const legMs = ejEx > 0 ? ejEx : exMs;
     const oldEx =
-      exMs > 0 && botMs > 0 && Math.abs(exMs - botMs) > 3_600_000
-        ? ` <span class="hint" title="Залог Bybit с ${ts(exMs)}">· залог ${ts(exMs).split(",")[0]}</span>`
+      legMs > 0 && botMs > 0 && Math.abs(legMs - botMs) > 3_600_000
+        ? ` <span class="hint" title="Залог Bybit с ${ts(legMs)}">· залог ${ts(legMs).split(",")[0]}</span>`
         : "";
     const adop =
       r.adopted
@@ -761,8 +765,13 @@
   function entryMarkerRawMs(base) {
     const ej = parseEntryJson(base);
     const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
+    const exLeg = Number(ej.exchange_opened_ms || 0);
+    const exCol = Number(base.opened_at_exchange || 0);
     const opened = Number(base.opened_at || 0);
-    return signalTs > 0 ? signalTs : opened;
+    if (signalTs > 0) return signalTs;
+    if (exLeg > 0) return exLeg;
+    if (exCol > 0) return exCol;
+    return opened;
   }
 
   /** Линия EMA60 (5m) на таймлайне графика (1m или 5m). */

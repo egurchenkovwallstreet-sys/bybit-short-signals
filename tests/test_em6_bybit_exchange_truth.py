@@ -23,6 +23,16 @@ class TestEm6BybitExchangeTruth(unittest.TestCase):
             Em6BybitStrategy._is_bot_managed_open("e6b-abc", bot_opened_ms=0)
         )
 
+    def test_opened_at_row_prefers_journal_not_exchange(self) -> None:
+        ex = 1_700_000_000_000
+        bot = ex + 12 * 3_600_000
+        oid = "exchange_sync"
+        oa, ox = Em6BybitStrategy._opened_at_for_row(
+            exchange_ms=ex, bot_ms=bot, entry_order_id=oid
+        )
+        self.assertEqual(oa, bot)
+        self.assertEqual(ox, ex)
+
 
 if __name__ == "__main__":
     unittest.main()
