@@ -239,6 +239,30 @@
     return table.querySelector("tbody");
   }
 
+  function patchTableRow(prev, html) {
+    if (prev.getAttribute("data-row-sig") === html) return;
+    const wrap = document.createElement("tbody");
+    wrap.innerHTML = html.trim();
+    const next = wrap.firstElementChild;
+    if (!next) return;
+    if (
+      prev.children.length === next.children.length &&
+      prev.children.length > 0
+    ) {
+      for (let i = 0; i < prev.children.length; i++) {
+        const o = prev.children[i];
+        const n = next.children[i];
+        if (o.innerHTML !== n.innerHTML) o.innerHTML = n.innerHTML;
+        if (o.className !== n.className) o.className = n.className;
+      }
+      if (prev.className !== next.className) prev.className = next.className;
+      prev.setAttribute("data-row-sig", html);
+      return;
+    }
+    next.setAttribute("data-row-sig", html);
+    prev.replaceWith(next);
+  }
+
   function patchTradeTable(table, headHtml, rows, rowFn, emptyColspan, rowKey) {
     const tbody = ensureTableHead(table, headHtml);
     if (!tbody) return;
@@ -252,6 +276,7 @@
       byKey.set(id, tr);
     }
     const keep = new Set();
+    const ordered = [];
     for (const r of rows) {
       const sym = r.symbol;
       if (!sym) continue;
@@ -260,19 +285,20 @@
       const html = rowFn(r);
       const prev = byKey.get(id);
       if (prev) {
-        if (prev.getAttribute("data-row-sig") === html) continue;
+        patchTableRow(prev, html);
+        ordered.push(prev);
+      } else {
         const wrap = document.createElement("tbody");
         wrap.innerHTML = html.trim();
-        const next = wrap.firstElementChild;
-        if (next) {
-          next.setAttribute("data-row-sig", html);
-          prev.replaceWith(next);
+        const tr = wrap.firstElementChild;
+        if (tr) {
+          tr.setAttribute("data-row-sig", html);
+          ordered.push(tr);
         }
-      } else {
-        tbody.insertAdjacentHTML("beforeend", html);
-        const added = tbody.lastElementChild;
-        if (added) added.setAttribute("data-row-sig", html);
       }
+    }
+    for (const tr of ordered) {
+      tbody.appendChild(tr);
     }
     for (const [id, tr] of byKey) {
       if (!keep.has(id)) tr.remove();
@@ -627,7 +653,7 @@
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).peak)}</td>
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>${src}</td>
-      <td>${ts(r.closed_at)}</td>
+      <td class="paper-time">${ts(r.closed_at)}</td>
     </tr>`;
   }
 
@@ -2087,10 +2113,18 @@
     }
   }
 
-  const OPEN_TABLE_SHELL = `<thead><tr>
+  const OPEN_TABLE_SHELL_EXTRA = `<colgroup>
+        <col class="col-o-sym"><col class="col-o-side"><col class="col-o-px"><col class="col-o-px">
+        <col class="col-o-pnl"><col class="col-o-roe"><col class="col-o-sl"><col class="col-o-exc">
+        <col class="col-o-exc"><col class="col-o-nom"><col class="col-o-mar"><col class="col-o-time"></colgroup>`;
+  const OPEN_TABLE_SHELL = `${OPEN_TABLE_SHELL_EXTRA}<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
         <th>Этап SL</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody></tbody>`;
-  const CLOSED_TABLE_SHELL = `<thead><tr>
+  const CLOSED_TABLE_SHELL = `<colgroup>
+        <col class="col-c-sym"><col class="col-c-side"><col class="col-c-px"><col class="col-c-px">
+        <col class="col-c-pnl"><col class="col-c-roe"><col class="col-c-exc"><col class="col-c-exc">
+        <col class="col-c-src"><col class="col-c-time"></colgroup>
+        <thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
         <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
 

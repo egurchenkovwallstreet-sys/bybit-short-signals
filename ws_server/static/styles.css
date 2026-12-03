@@ -2013,7 +2013,42 @@ th { cursor: pointer; color: var(--muted); }
 }
 #view-em6-bybit .table-wrap.paper-scroll {
   overflow-anchor: none;
+  scrollbar-gutter: stable;
 }
+#em6b-closed,
+#em6b-open {
+  table-layout: fixed;
+  width: 100%;
+}
+#em6b-closed .col-c-sym { width: 10%; }
+#em6b-closed .col-c-side { width: 7%; }
+#em6b-closed .col-c-px { width: 8%; }
+#em6b-closed .col-c-pnl { width: 8%; }
+#em6b-closed .col-c-roe { width: 7%; }
+#em6b-closed .col-c-exc { width: 13%; }
+#em6b-closed .col-c-src { width: 8%; }
+#em6b-closed .col-c-time { width: 12%; }
+#em6b-closed td,
+#em6b-open td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#em6b-closed td:nth-child(7),
+#em6b-closed td:nth-child(8),
+#em6b-open td:nth-child(8),
+#em6b-open td:nth-child(9) {
+  font-size: 12px;
+}
+#em6b-open .col-o-sym { width: 9%; }
+#em6b-open .col-o-side { width: 6%; }
+#em6b-open .col-o-px { width: 8%; }
+#em6b-open .col-o-pnl { width: 7%; }
+#em6b-open .col-o-roe { width: 6%; }
+#em6b-open .col-o-sl { width: 11%; }
+#em6b-open .col-o-exc { width: 11%; }
+#em6b-open .col-o-nom { width: 7%; }
+#em6b-open .col-o-mar { width: 6%; }
+#em6b-open .col-o-time { width: 12%; }
 #view-em6-bybit .em6b-summary-layout {
   display: flex;
   flex-direction: column;
