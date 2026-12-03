@@ -30,13 +30,16 @@ def wallet_equity_usdt(
     unrealized: float,
     wallet: dict[str, float] | None = None,
 ) -> float:
+    computed = round(float(wallet_bal) + float(unrealized), 2)
     if wallet:
         api = float(
             wallet.get("equity_usdt") or wallet.get("equity") or 0
         )
         if api > 0:
-            return round(api, 2)
-    return round(float(wallet_bal) + float(unrealized), 2)
+            base = max(abs(computed), abs(float(wallet_bal)), 1.0)
+            if abs(api - computed) / base <= 0.2:
+                return round(api, 2)
+    return computed
 
 
 def _attach_wallet_and_performance(

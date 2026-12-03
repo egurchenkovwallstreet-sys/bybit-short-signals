@@ -189,10 +189,7 @@ class Em6BybitBroker:
                 tav = acct.get("totalAvailableBalance")
                 if tav not in (None, ""):
                     avail = float(tav or 0)
-            te = acct.get("totalEquity")
-            if te not in (None, "") and float(te or 0) > 0:
-                eq = float(te)
-        equity_usdt = eq if eq > 0 else wallet_usdt
+        equity_usdt = eq if eq > 0 else wallet_usdt + unreal
         return {
             "available": avail,
             "wallet_balance_usdt": wallet_usdt,
