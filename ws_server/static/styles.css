@@ -2025,7 +2025,33 @@ th { cursor: pointer; color: var(--muted); }
   cursor: pointer;
 }
 .em6b-iv-btn.active { background: rgba(88, 166, 255, 0.2); color: #58a6ff; border-color: rgba(88, 166, 255, 0.45); }
-.em6b-chart { width: 100%; min-height: 720px; border-radius: 10px; overflow: hidden; }
+.em6b-chart { width: 100%; min-height: 720px; border-radius: 10px; overflow: hidden; position: relative; }
+.em6b-entry-vline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  margin: 0;
+  padding: 0;
+  border-left: 2px dashed rgba(249, 115, 22, 0.9);
+  pointer-events: none;
+  z-index: 12;
+  transform: translateX(-1px);
+}
+.em6b-entry-vline-label {
+  position: absolute;
+  top: 6px;
+  left: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(15, 20, 25, 0.88);
+  border: 1px solid rgba(249, 115, 22, 0.85);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
 .em6b-source-note { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
 .em6b-perf-wide { grid-column: 1 / -1; }
 .em6b-perf-grid {

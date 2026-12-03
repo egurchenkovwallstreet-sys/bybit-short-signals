@@ -391,6 +391,8 @@
   let chartScaleSubscribed = false;
   let nwArrowMarkers = [];
   let entryChartMarker = null;
+  let entryVLineEl = null;
+  let entryVLineLabelEl = null;
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
   const NW_CHART_INTERVALS = new Set(["5", "15", "30", "60", "240"]);
@@ -656,6 +658,57 @@
       chartSeries.setMarkers(merged);
     } catch (_) {
       /* ignore */
+    }
+    syncEntryVerticalLine();
+  }
+
+  function ensureEntryVLineDom(chartEl) {
+    if (!chartEl || entryVLineEl) return;
+    chartEl.style.position = "relative";
+    entryVLineEl = document.createElement("div");
+    entryVLineEl.className = "em6b-entry-vline";
+    entryVLineEl.hidden = true;
+    entryVLineLabelEl = document.createElement("span");
+    entryVLineLabelEl.className = "em6b-entry-vline-label";
+    entryVLineLabelEl.textContent = "Вход";
+    entryVLineEl.appendChild(entryVLineLabelEl);
+    chartEl.appendChild(entryVLineEl);
+  }
+
+  function clearEntryVerticalLine() {
+    if (entryVLineEl) entryVLineEl.hidden = true;
+  }
+
+  function syncEntryVerticalLine() {
+    const chartEl = document.getElementById("em6b-chart");
+    ensureEntryVLineDom(chartEl);
+    if (!entryVLineEl || !chartApi) {
+      clearEntryVerticalLine();
+      return;
+    }
+    const time = entryChartMarker?.time;
+    if (!time) {
+      clearEntryVerticalLine();
+      return;
+    }
+    let x = null;
+    try {
+      x = chartApi.timeScale().timeToCoordinate(time);
+    } catch (_) {
+      x = null;
+    }
+    if (x == null || !Number.isFinite(x)) {
+      clearEntryVerticalLine();
+      return;
+    }
+    const side = lastChartCtx?.side || entryChartMarker?.side;
+    const color = entrySideColor(side === "long" || side === "short" ? side : lastChartCtx?.side);
+    entryVLineEl.hidden = false;
+    entryVLineEl.style.left = `${Math.round(x)}px`;
+    entryVLineEl.style.borderLeftColor = color;
+    if (entryVLineLabelEl) {
+      entryVLineLabelEl.style.color = color;
+      entryVLineLabelEl.style.borderColor = color;
     }
   }
 
@@ -939,6 +992,7 @@
     if (!chartApi || !el) return;
     const w = el.clientWidth || el.parentElement?.clientWidth || 640;
     if (w > 0) chartApi.resize(w, CHART_HEIGHT);
+    syncEntryVerticalLine();
   }
 
   function trimSeriesToBars(points, bars) {
@@ -1011,6 +1065,7 @@
       resizeChartEl(el);
       applyVisiblePriceScale(bars, extraPrices);
       applyChartDefaultView(bars.length);
+      syncEntryVerticalLine();
     });
   }
 
@@ -1040,7 +1095,9 @@
     });
     const resize = () => {
       if (chartApi && el.clientWidth > 0) chartApi.resize(el.clientWidth, CHART_HEIGHT);
+      syncEntryVerticalLine();
     };
+    ensureEntryVLineDom(el);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(el);
     requestAnimationFrame(resize);
   }
@@ -1155,6 +1212,7 @@
   function clearOverlays() {
     nwArrowMarkers = [];
     entryChartMarker = null;
+    clearEntryVerticalLine();
     nwSmootherSeries = null;
     for (const s of [stochKSeries, stochDSeries]) {
       if (!s) continue;
@@ -1242,6 +1300,7 @@
       chartScaleSubscribed = true;
       chartApi.timeScale().subscribeVisibleLogicalRangeChange(() => {
         lastChartVisualRefresh = Date.now();
+        syncEntryVerticalLine();
       });
     }
     const prevVisibleRange =
