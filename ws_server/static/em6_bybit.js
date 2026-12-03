@@ -776,6 +776,55 @@
     return n.toFixed(8);
   }
 
+  function chartPriceFormatFromSamples(samples) {
+    const prices = (samples || []).map(Number).filter((p) => p > 0);
+    if (!prices.length) return { type: "price", precision: 2, minMove: 0.01 };
+    const p = Math.min(...prices);
+    let precision = 2;
+    let minMove = 0.01;
+    if (p >= 1000) {
+      precision = 2;
+      minMove = 0.01;
+    } else if (p >= 1) {
+      precision = 4;
+      minMove = 0.0001;
+    } else if (p >= 0.1) {
+      precision = 5;
+      minMove = 0.00001;
+    } else if (p >= 0.01) {
+      precision = 6;
+      minMove = 0.000001;
+    } else if (p >= 0.001) {
+      precision = 7;
+      minMove = 0.0000001;
+    } else {
+      precision = 8;
+      minMove = 0.00000001;
+    }
+    return { type: "price", precision, minMove };
+  }
+
+  function applyChartPriceFormat(samples) {
+    if (!chartSeries) return;
+    const priceFormat = chartPriceFormatFromSamples(samples);
+    const opts = { priceFormat };
+    chartSeries.applyOptions(opts);
+    if (ema60Series) ema60Series.applyOptions(opts);
+    if (nwSmootherSeries) nwSmootherSeries.applyOptions(opts);
+    for (const s of lineSeries) {
+      if (!s || s === stochKSeries || s === stochDSeries) continue;
+      s.applyOptions(opts);
+    }
+  }
+
+  function candlePriceSamples(bars) {
+    const out = [];
+    for (const b of bars || []) {
+      out.push(b.open, b.high, b.low, b.close);
+    }
+    return out;
+  }
+
   function buildEntryChartMarker(base, interval) {
     const rawMs = entryMarkerRawMs(base);
     const entry = Number(base.entry_price || 0);
@@ -930,7 +979,7 @@
       hudEl.hidden = false;
       hudEl.innerHTML = `
         <span class="em6b-chart-hud-entry ${sideCls}">Вход · ${base.side === "long" ? "LONG" : base.side === "short" ? "SHORT" : "—"} · <strong>${fmtEntryPrice(base.entry_price)}</strong>${opened ? ` · ${ts(opened)}` : ""}</span>
-        <span class="em6b-chart-hud-trail">${protHud.label} <strong>${num(protHud.px)}</strong> · ${base.stop_hint || fmtStop(base)}</span>
+        <span class="em6b-chart-hud-trail">${protHud.label} <strong>${fmtEntryPrice(protHud.px)}</strong> · ${base.stop_hint || fmtStop(base)}</span>
         <span class="em6b-chart-hud-pnl ${pnlClass(u)}">${
           u != null && !Number.isNaN(u) ? `$${num(u)} (${pct(r)})` : "—"
         }</span>`;
@@ -976,6 +1025,14 @@
         Number(trade.mark_price) > 0
           ? Number(trade.mark_price)
           : Number(bars[bars.length - 1].close);
+      const entry = Number(trade.entry_price || 0);
+      const trailPx = chartTrailPrice(trade);
+      applyChartPriceFormat([
+        entry,
+        mark,
+        trailPx,
+        ...candlePriceSamples(bars),
+      ]);
       clearPriceLinesOnly();
       paintTradePriceLines({ ...lastChartCtx, ...trade, kind: "open" }, mark);
       updateChartTradeHud(
@@ -1567,6 +1624,12 @@
 
     const entry = Number(base.entry_price || 0);
     const trailPx = chartTrailPrice(base);
+  applyChartPriceFormat([
+      entry,
+      mark,
+      trailPx,
+      ...candlePriceSamples(bars),
+    ]);
     paintTradePriceLines(base, mark);
     updateChartTradeHud(
       base,
