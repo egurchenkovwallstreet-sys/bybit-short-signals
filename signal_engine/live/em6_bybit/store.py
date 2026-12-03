@@ -211,8 +211,14 @@ class Em6BybitStore:
         if isinstance(ej, str):
             ej = json.loads(ej) if ej else {}
         mode = ej.get("entry_mode")
-        if not mode and config.em6_bybit_use_nw_entry():
-            mode = "nw_envelope"
+        if not mode:
+            if config.em6_bybit_use_nw_smoother():
+                mode = "nw_smoother"
+            elif config.em6_bybit_use_nw_entry():
+                mode = "nw_envelope"
+        order_id = str(row.get("entry_order_id") or "")
+        if order_id.startswith("e6b-") and not ej.get("entry_mode"):
+            ej = {**ej, "entry_mode": mode or config.EM6_BYBIT_ENTRY_MODE}
         conn.execute(
             """
             INSERT INTO em6_bybit_trade_stats(

@@ -271,11 +271,18 @@
     const upnl = r.unrealised_pnl;
     const roe = r.roe_pct;
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
-    const adop = r.adopted
-      ? ' <span class="hint" title="Позиция была на демо до запуска бота">· с демо</span>'
-      : "";
+    const exMs = Number(r.opened_at_exchange || 0);
+    const botMs = Number(r.opened_at || 0);
+    const oldEx =
+      exMs > 0 && botMs > 0 && Math.abs(exMs - botMs) > 3_600_000
+        ? ` <span class="hint" title="Залог Bybit с ${ts(exMs)}">· залог ${ts(exMs).split(",")[0]}</span>`
+        : "";
+    const adop =
+      r.adopted
+        ? ' <span class="hint" title="Не открыто ботом NW (нет ордера e6b-)">· с демо</span>'
+        : "";
     return `<tr class="em6b-open-row ${rowCls}" data-symbol="${r.symbol}">
-      <td><strong>${r.symbol}</strong>${adop}</td>
+      <td><strong>${r.symbol}</strong>${adop}${oldEx}</td>
       <td>${sideLabel(r.side)}</td>
       <td>${fmtEntryPrice(r.entry_price)}</td>
       <td>${fmtEntryPrice(r.mark_price)}</td>

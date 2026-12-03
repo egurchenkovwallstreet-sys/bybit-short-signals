@@ -88,6 +88,7 @@ class LiveOpen:
     stoch_last_m15_bar_ts: int = 0
     be_plus_armed: bool = False
     be_plus_stop_price: float = 0.0
+    entry_order_id: str = ""
     entry_json: dict[str, Any] = field(default_factory=dict)
 
 
@@ -204,6 +205,7 @@ class Em6BybitStrategy:
                 best_price=entry,
                 worst_price=entry,
                 opened_at=opened_ms,
+                entry_order_id="recovered",
             )
             self.open_trades[sym] = live
             self._update_live(live, None, exchange_pos=pos)
@@ -254,6 +256,7 @@ class Em6BybitStrategy:
                 float(row.get("locked_stop_roe") or 0),
                 float(row.get("max_roe") or 0),
             ),
+            entry_order_id=str(row.get("entry_order_id") or ""),
             entry_json=self._parse_entry_json(row),
             stoch_trail_armed=bool(
                 (self._parse_entry_json(row) or {}).get("stoch_trail_armed")
@@ -462,8 +465,19 @@ class Em6BybitStrategy:
                 "liq_price": float(pos.get("liq_price") or 0),
                 "max_roe": max_roe,
                 "min_roe": min_roe,
-                "opened_at": int(
-                    pos.get("open_time_ms") or (live.opened_at if live else 0) or 0
+                **(
+                    lambda _oa: {
+                        "opened_at": _oa[0],
+                        "opened_at_exchange": _oa[1],
+                    }
+                )(
+                    self._opened_at_for_row(
+                        exchange_ms=int(pos.get("open_time_ms") or 0),
+                        bot_ms=int(live.opened_at if live else 0),
+                        entry_order_id=(
+                            live.entry_order_id if live else ""
+                        ),
+                    )
                 ),
                 "trail_armed": trail_armed,
                 "stop_hint": stop_hint,
@@ -471,7 +485,10 @@ class Em6BybitStrategy:
                 "source": "bybit",
                 "ema60": live.ema60 if live else 0.0,
                 "grid_levels": grid,
-                "entry_json": live.entry_json if live else {},
+                "entry_json": (
+                    self._ensure_entry_json_meta(live) if live else {}
+                ),
+                "entry_order_id": live.entry_order_id if live else "",
                 "nw_out": (live.entry_json or {}).get("nw_out") if live else None,
                 "nw_upper": (live.entry_json or {}).get("nw_upper") if live else None,
                 "nw_lower": (live.entry_json or {}).get("nw_lower") if live else None,
@@ -482,8 +499,7 @@ class Em6BybitStrategy:
                 if live
                 else 0,
                 "adopted": bool(
-                    live
-                    and not (live.entry_json or {}).get("entry_mode")
+                    live and not self._is_bot_open_order(live.entry_order_id)
                 ),
                 **trail_fields,
             }
@@ -493,9 +509,34 @@ class Em6BybitStrategy:
         rows.sort(key=lambda r: int(r.get("opened_at") or 0), reverse=True)
         return rows
 
+    @staticmethod
+    def _is_bot_open_order(order_id: str | None) -> bool:
+        return str(order_id or "").startswith("e6b-")
+
+    def _ensure_entry_json_meta(self, live: LiveOpen) -> dict[str, Any]:
+        ej = dict(live.entry_json or {})
+        if self._is_bot_open_order(live.entry_order_id) and not ej.get("entry_mode"):
+            ej["entry_mode"] = config.EM6_BYBIT_ENTRY_MODE
+        return ej
+
     def _patch_entry_json(self, live: LiveOpen, patch: dict[str, Any]) -> None:
-        live.entry_json = {**(live.entry_json or {}), **patch}
+        base = self._ensure_entry_json_meta(live)
+        live.entry_json = {**base, **patch}
         self.store.update_open(self._conn, live.id, {"entry_json": live.entry_json})
+
+    @staticmethod
+    def _opened_at_for_row(
+        *,
+        exchange_ms: int,
+        bot_ms: int,
+        entry_order_id: str,
+    ) -> tuple[int, int]:
+        """Открытие: время журнала бота (сигнал); opened_at_exchange — createdTime Bybit."""
+        ex = int(exchange_ms or 0)
+        bot = int(bot_ms or 0)
+        if Em6BybitStrategy._is_bot_open_order(entry_order_id):
+            return bot or ex, ex
+        return ex or bot, ex
 
     def _be_plus_floor_price(self, live: LiveOpen) -> float:
         fee = self._entry_fee(live.entry_price, live.qty)
@@ -1647,6 +1688,7 @@ class Em6BybitStrategy:
             ema60=ema,
             peak_stretch=max(peak_st, stretch),
             grid_levels=grid_levels,
+            entry_order_id=link,
             entry_json=dict(entry_json or {}),
         )
         self.open_trades[symbol] = live
