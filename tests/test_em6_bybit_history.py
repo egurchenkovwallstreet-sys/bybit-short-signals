@@ -114,7 +114,12 @@ class TestEm6ClosedHistory(unittest.TestCase):
         stats = 1000
         self.assertFalse(
             _journal_row_is_current_strategy(
-                {"entry_order_id": "manual-1", "opened_at": 2000}, stats
+                {
+                    "entry_order_id": "manual-1",
+                    "opened_at": 2000,
+                    "entry_json": '{"entry_mode":"ema60"}',
+                },
+                stats,
             )
         )
         self.assertFalse(

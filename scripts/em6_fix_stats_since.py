@@ -18,6 +18,7 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--hours-ago", type=float, default=25.0)
     p.add_argument("--ms", type=int, default=0, help="абсолютная метка ms")
+    p.add_argument("--baseline", type=float, default=0.0, help="equity USDT на reset")
     args = p.parse_args()
     if args.ms > 0:
         since = args.ms
@@ -25,11 +26,11 @@ def main() -> int:
         since = int(time.time() * 1000) - int(args.hours_ago * 3_600_000)
     store = Em6BybitStore()
     conn = store.open()
-    store.set_meta(conn, "stats_since_ms", str(since))
-    conn.commit()
+    bl = args.baseline if args.baseline > 0 else None
+    store.record_stats_reset(conn, reset_ms=since, wallet_baseline_usd=bl)
     conn.close()
     invalidate_closed_cache()
-    print("stats_since_ms", since)
+    print("stats_reset_ms", since, "baseline", bl)
     return 0
 
 

@@ -82,6 +82,30 @@ def resolve_stats_since_ms() -> int:
         return 0
 
 
+def closed_stats_source_from_rows(closed: list[dict[str, Any]]) -> str:
+    if not closed:
+        return "journal"
+    if any(str(r.get("source") or "") == "bybit" for r in closed):
+        return "journal_bybit"
+    return "journal"
+
+
+def resolve_wallet_baseline_usd() -> float | None:
+    try:
+        store = Em6BybitStore()
+        conn = store.open()
+        try:
+            raw = store.get_meta(conn, "wallet_baseline_usdt")
+            if raw:
+                v = float(raw)
+                return v if v > 0 else None
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("em6 bybit: wallet baseline")
+    return None
+
+
 def _parse_entry_json(raw: dict[str, Any]) -> dict[str, Any]:
     ej = raw.get("entry_json")
     if isinstance(ej, dict):
@@ -102,17 +126,25 @@ _NW_ENTRY_MODES = frozenset(
 def _journal_row_is_current_strategy(
     raw: dict[str, Any], stats_since_ms: int
 ) -> bool:
-    oid = str(raw.get("entry_order_id") or "")
-    if not oid.startswith("e6b-"):
-        return False
     opened = int(raw.get("opened_at") or 0)
     if stats_since_ms > 0 and opened < stats_since_ms:
         return False
+    oid = str(raw.get("entry_order_id") or "")
+    ej = _parse_entry_json(raw)
+    ej_raw = str(raw.get("entry_json") or "")
+    if oid.startswith("e6b-"):
+        if config.em6_bybit_use_nw_smoother():
+            mode = str(ej.get("entry_mode") or "").lower()
+            if mode and mode not in _NW_ENTRY_MODES:
+                return False
+        return True
     if config.em6_bybit_use_nw_smoother():
-        mode = str(_parse_entry_json(raw).get("entry_mode") or "").lower()
-        if mode and mode not in _NW_ENTRY_MODES:
-            return False
-    return True
+        mode = str(ej.get("entry_mode") or "").lower()
+        if mode in _NW_ENTRY_MODES:
+            return True
+        if "nw_smoother" in ej_raw or "nw_envelope" in ej_raw:
+            return True
+    return False
 
 
 def _exchange_row_matches_strategy(row: dict[str, Any]) -> bool:
@@ -252,25 +284,8 @@ def enrich_journal_with_exchange(
 def merge_journal_and_exchange(
     journal: list[dict[str, Any]], exchange: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Журнал + закрытые с биржи без пары в журнале (после purge stats)."""
-    enriched = enrich_journal_with_exchange(journal, exchange)
-    matched: set[str] = set()
-    for j in journal:
-        for ex in exchange:
-            if _journal_matches_exchange(j, ex):
-                matched.add(
-                    f"{ex.get('symbol')}|{ex.get('closed_at')}|{ex.get('pnl_usd')}"
-                )
-                break
-    for ex in exchange:
-        key = f"{ex.get('symbol')}|{ex.get('closed_at')}|{ex.get('pnl_usd')}"
-        if key in matched:
-            continue
-        row = dict(ex)
-        row.setdefault("exit_reason", "exchange")
-        enriched.append(row)
-    enriched.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
-    return enriched
+    """Только журнал NW; PnL/время с Bybit — без чужих closed с Demo."""
+    return enrich_journal_with_exchange(journal, exchange)
 
 
 def _synced_closed_rows(closed: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -331,26 +346,52 @@ def performance_periods(
     wallet_usdt: float,
     unrealized: float = 0.0,
     now_ms: int | None = None,
+    stats_epoch_ms: int = 0,
+    wallet_baseline_usd: float | None = None,
+    wallet_equity_usd: float | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Доходность: закрытые за период + текущий uPnL во всех колонках."""
+    """Доходность: закрытые по календарю; ВСЕГО — equity − baseline после reset."""
     now_ms = now_ms or int(time.time() * 1000)
     rows = _synced_closed_rows(closed)
+    if stats_epoch_ms > 0:
+        rows = [
+            r
+            for r in rows
+            if int(r.get("closed_at") or 0) >= stats_epoch_ms
+        ]
     day0, week0, month0 = _moscow_period_starts_ms(now_ms)
     u = round(float(unrealized), 2)
+    epoch = max(int(stats_epoch_ms), 0)
+    if epoch > 0:
+        day0 = max(day0, epoch)
+        week0 = max(week0, epoch)
+        month0 = max(month0, epoch)
 
     def pack_period(
-        since_ms: int | None, pnl: float
+        since_ms: int | None,
+        pnl: float,
+        *,
+        session_total: bool = False,
     ) -> dict[str, float | int | bool | None]:
         subset = _rows_closed_since(rows, since_ms)
         pf, pf_inf = _profit_factor_stats(subset)
         wins = sum(1 for r in subset if float(r.get("pnl_usd") or 0) > 0)
         n = len(subset)
-        pnl_show = round(float(pnl) + u, 2)
+        realized = round(float(pnl), 2)
+        if session_total and wallet_baseline_usd and wallet_equity_usd:
+            pnl_show = round(float(wallet_equity_usd) - float(wallet_baseline_usd), 2)
+            base = float(wallet_baseline_usd)
+            ret = round(100.0 * pnl_show / base, 2) if base > 0 else 0.0
+        else:
+            pnl_show = realized
+            ret = _period_return_pct(
+                pnl_show, wallet_baseline_usd or wallet_usdt, 0.0
+            )
         return {
             "pnl_usd": pnl_show,
-            "realized_pnl_usd": round(float(pnl), 2),
-            "unrealised_pnl_usd": u,
-            "return_pct": _period_return_pct(pnl_show, wallet_usdt, 0.0),
+            "realized_pnl_usd": realized,
+            "unrealised_pnl_usd": u if session_total else 0.0,
+            "return_pct": ret,
             "profit_factor": pf,
             "profit_factor_infinite": pf_inf,
             "closed_trades": n,
@@ -360,12 +401,12 @@ def performance_periods(
     pnl_day = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, day0)), 2)
     pnl_week = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, week0)), 2)
     pnl_month = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, month0)), 2)
-    pnl_all_closed = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
+    pnl_epoch = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
     return {
         "day": pack_period(day0, pnl_day),
         "week": pack_period(week0, pnl_week),
         "month": pack_period(month0, pnl_month),
-        "total": pack_period(None, pnl_all_closed),
+        "total": pack_period(None, pnl_epoch, session_total=True),
     }
 
 
@@ -435,12 +476,7 @@ def load_closed_for_dashboard(
         except Exception:
             log.exception("em6 bybit: exchange closed pnl")
 
-    if journal:
-        closed = merge_journal_and_exchange(journal, exchange)
-    elif exchange:
-        closed = list(exchange)
-    else:
-        closed = []
+    closed = merge_journal_and_exchange(journal, exchange) if journal else []
     closed = closed[:lim]
     _closed_cache["at"] = now
     _closed_cache["rows"] = closed

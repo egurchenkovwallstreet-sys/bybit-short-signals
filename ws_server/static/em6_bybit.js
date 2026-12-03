@@ -504,7 +504,13 @@
     const pnlClosed = Number(s.total_pnl_closed || 0);
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const statsSrc =
-      s.closed_stats_source === "bybit" ? "закрытые: Bybit PnL" : "закрытые: нет данных API";
+      s.closed_stats_source === "bybit"
+        ? "закрытые: Bybit PnL"
+        : s.closed_stats_source === "journal_bybit"
+          ? "закрытые: журнал + Bybit PnL"
+          : s.closed_stats_source === "journal"
+            ? "закрытые: журнал NW"
+            : "закрытые: нет данных API";
     const src =
       s.data_source === "bybit" || s.data_source === "bybit_wallet"
         ? `Bybit Demo · ${statsSrc}`

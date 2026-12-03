@@ -10,8 +10,11 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.history import (
+    closed_stats_source_from_rows,
     load_closed_for_dashboard,
     performance_periods,
+    resolve_stats_since_ms,
+    resolve_wallet_baseline_usd,
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.stops import (
@@ -70,11 +73,17 @@ def _attach_wallet_and_performance(
             summary["wallet_usdt"] = round(wallet_bal, 2)
             wallet_bal = float(summary["wallet_usdt"])
     summary["wallet_equity"] = wallet_equity_usdt(wallet_bal, unreal, wallet)
+    equity = float(summary["wallet_equity"] or wallet_bal + unreal)
+    baseline = resolve_wallet_baseline_usd()
+    epoch = resolve_stats_since_ms()
     try:
         summary["performance"] = performance_periods(
             closed,
             wallet_usdt=wallet_bal,
             unrealized=unreal,
+            stats_epoch_ms=epoch,
+            wallet_baseline_usd=baseline,
+            wallet_equity_usd=equity,
         )
     except Exception:
         log.exception("em6 bybit: performance periods")
@@ -250,9 +259,7 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
             "nw_universe_top": config.em6_bybit_nw_universe_top(),
             "nw_bandwidth": config.em6_bybit_nw_bandwidth(),
             "data_source": "bybit" if broker.configured() else "local",
-            "closed_stats_source": "journal"
-            if config.em6_bybit_stats_journal_only()
-            else "bybit",
+            "closed_stats_source": closed_stats_source_from_rows(closed_all),
     }
     _attach_wallet_and_performance(summary, closed, wallet=wallet if broker.configured() else None)
     return {
@@ -372,10 +379,14 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
                 broker, limit=500, for_stats=True
             )
             out["summary"].update(summary_from_closed(stats_closed))
-            out["summary"]["closed_stats_source"] = "journal"
+            out["summary"]["closed_stats_source"] = closed_stats_source_from_rows(
+                stats_closed
+            )
         else:
             out["summary"].update(summary_from_closed(closed))
-            out["summary"]["closed_stats_source"] = "bybit"
+            out["summary"]["closed_stats_source"] = closed_stats_source_from_rows(
+                closed
+            )
     except Exception:
         log.exception("em6 bybit merge closed")
     out["summary"]["watch_count"] = len(out.get("candidates") or [])

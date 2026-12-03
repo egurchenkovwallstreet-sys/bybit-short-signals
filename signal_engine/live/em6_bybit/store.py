@@ -454,16 +454,38 @@ class Em6BybitStore:
             conn.commit()
         return n
 
-    def purge_closed_journal(self, conn: sqlite3.Connection) -> tuple[int, int]:
+    def record_stats_reset(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        reset_ms: int | None = None,
+        wallet_baseline_usd: float | None = None,
+    ) -> int:
+        """Зафиксировать момент обнуления статистики (деплой/reset скрипт)."""
+        import time
+
+        t = int(reset_ms if reset_ms is not None else time.time() * 1000)
+        self.set_meta(conn, "stats_reset_ms", str(t))
+        self.set_meta(conn, "stats_since_ms", str(t))
+        if wallet_baseline_usd is not None and wallet_baseline_usd > 0:
+            self.set_meta(
+                conn, "wallet_baseline_usdt", f"{float(wallet_baseline_usd):.4f}"
+            )
+        conn.commit()
+        return t
+
+    def purge_closed_journal(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        wallet_baseline_usd: float | None = None,
+    ) -> tuple[int, int]:
         """Удалить закрытые сделки и статистику EM6 (demo журнал)."""
         n_stats = conn.execute("DELETE FROM em6_bybit_trade_stats").rowcount
         n_trades = conn.execute(
             "DELETE FROM em6_bybit_trades WHERE status='closed'"
         ).rowcount
-        import time
-
-        self.set_meta(conn, "stats_since_ms", str(int(time.time() * 1000)))
-        conn.commit()
+        self.record_stats_reset(conn, wallet_baseline_usd=wallet_baseline_usd)
         return n_trades, n_stats
 
     def get_meta(self, conn: sqlite3.Connection, key: str) -> str | None:
@@ -482,7 +504,10 @@ class Em6BybitStore:
         )
 
     def ensure_stats_since_ms(self, conn: sqlite3.Connection) -> int:
-        """Граница «новой» статистики: meta, env или мин. opened_at бота e6b-."""
+        """Граница «новой» статистики: stats_reset_ms, meta, env или мин. open e6b-."""
+        reset = self.get_meta(conn, "stats_reset_ms")
+        if reset:
+            return int(reset)
         if self.get_meta(conn, "stats_since_ms"):
             return int(self.get_meta(conn, "stats_since_ms") or 0)
         env = config.em6_bybit_stats_since_ms_env()

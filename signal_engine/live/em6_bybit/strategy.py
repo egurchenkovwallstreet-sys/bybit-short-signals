@@ -12,8 +12,11 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.history import (
+    closed_stats_source_from_rows,
     load_closed_for_dashboard,
     performance_periods,
+    resolve_stats_since_ms,
+    resolve_wallet_baseline_usd,
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.grid_entry import (
@@ -2111,11 +2114,15 @@ class Em6BybitStrategy:
         unrealized_total = sum(float(r.get("unrealised_pnl") or 0) for r in open_rows)
         closed_stats = summary_from_closed(closed)
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
+        equity = wallet_bal + unrealized_total
         perf = performance_periods(
             closed,
             wallet_usdt=wallet_bal,
             unrealized=unrealized_total,
             now_ms=now_ms,
+            stats_epoch_ms=resolve_stats_since_ms(),
+            wallet_baseline_usd=resolve_wallet_baseline_usd(),
+            wallet_equity_usd=equity,
         )
         n_closed = int(closed_stats["closed_trades"])
         closed_from_exchange = bool(
@@ -2244,9 +2251,7 @@ class Em6BybitStrategy:
                 "data_source": "bybit"
                 if self.broker.configured() and closed_from_exchange
                 else ("bybit_wallet" if self.broker.configured() else "local"),
-                "closed_stats_source": "journal"
-                if config.em6_bybit_stats_journal_only()
-                else ("bybit" if closed_from_exchange else "local"),
+                "closed_stats_source": closed_stats_source_from_rows(closed),
             },
             "candidates": cand_rows,
             "candidate_columns": columns,
