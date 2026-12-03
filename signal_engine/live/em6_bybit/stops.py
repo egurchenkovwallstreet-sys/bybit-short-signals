@@ -319,3 +319,57 @@ def trail_roe_pct_from_trailing_distance(ref_price: float, trail_distance: float
     if ref_price <= 0 or trail_distance <= 0:
         return 0.0
     return trail_distance / ref_price * lev * 100.0
+
+
+def em6_bybit_display_trail_fields(
+    pos: dict,
+    *,
+    max_roe: float,
+    locked_trail_gap_roe: float | None = None,
+) -> dict[str, float]:
+    """Зазор trail для UI: сначала trailing с Bybit, иначе лестница по пику ROE."""
+    mark = float(pos.get("mark_price") or 0)
+    trail_dist = float(pos.get("trailing_stop") or 0)
+    exchange = (
+        trail_roe_pct_from_trailing_distance(mark, trail_dist)
+        if mark > 0 and trail_dist > 0
+        else 0.0
+    )
+    target = em6_bybit_ladder_trail_gap_candidate(max_roe)
+    locked = locked_trail_gap_roe if trail_dist > 0 else None
+    if exchange > 0:
+        gap = exchange
+    else:
+        gap = target
+    return {
+        "trail_roe_target": round(target, 4),
+        "trail_roe_exchange": round(exchange, 4),
+        "trail_roe_pct": round(gap, 4),
+        "gap_roe": gap,
+    }
+
+
+def em6_bybit_stop_hint_text(
+    *,
+    gap_roe: float,
+    max_roe: float,
+    trailing_active: bool,
+    stop_loss: float = 0.0,
+    be_armed: bool = False,
+    be_px: float = 0.0,
+) -> str:
+    armed = trailing_active or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
+    if be_armed and be_px > 0:
+        return (
+            f"BE+ {config.em6_bybit_be_plus_net_roe():.0f}% · SL {round(be_px, 4)}"
+            f" · trail {gap_roe:.0f}%"
+        )
+    sl_bit = (
+        f"SL {round(stop_loss, 8)} · "
+        if stop_loss > 0 and config.em6_bybit_use_nw_smoother()
+        else ""
+    )
+    return (
+        f"{sl_bit}trail {gap_roe:.0f}% ROE"
+        + (" от пика" if armed and gap_roe > 0 else " старт")
+    )

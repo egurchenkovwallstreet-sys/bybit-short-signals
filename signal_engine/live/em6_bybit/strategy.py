@@ -402,22 +402,15 @@ class Em6BybitStrategy:
     @staticmethod
     def _trail_fields_for_position(
         pos: dict[str, Any],
-        roe: float,
+        *,
+        max_roe: float,
         locked_trail_gap_roe: float | None = None,
     ) -> dict[str, float]:
-        mark = float(pos.get("mark_price") or 0)
-        trail_dist = float(pos.get("trailing_stop") or 0)
-        target = em6_bybit_active_trail_roe_pct(roe, locked_trail_gap_roe)
-        exchange = (
-            trail_roe_pct_from_trailing_distance(mark, trail_dist)
-            if mark > 0 and trail_dist > 0
-            else 0.0
+        from signal_engine.live.em6_bybit.stops import em6_bybit_display_trail_fields
+
+        return em6_bybit_display_trail_fields(
+            pos, max_roe=max_roe, locked_trail_gap_roe=locked_trail_gap_roe
         )
-        return {
-            "trail_roe_target": round(target, 4),
-            "trail_roe_exchange": round(exchange, 4),
-            "trail_roe_pct": round(exchange if exchange > 0 else target, 4),
-        }
 
     def _open_rows_from_exchange(self, positions: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
@@ -433,10 +426,11 @@ class Em6BybitStrategy:
             notional = pv if pv > 0 else qty * mark
             upnl = float(pos.get("unrealised_pnl") or 0)
             roe = self._roe_from_upnl(upnl, margin)
-            trail_fields = self._trail_fields_for_position(
-                pos,
-                roe,
-                live.locked_trail_gap_roe if live else None,
+            trail_dist_pre = float(pos.get("trailing_stop") or 0)
+            locked_gap = (
+                live.locked_trail_gap_roe
+                if live and trail_dist_pre > 0
+                else None
             )
             if live:
                 peak, trough = excursion_roe_for_display(
@@ -462,17 +456,17 @@ class Em6BybitStrategy:
                     current_roe=roe,
                 )
             max_roe, min_roe = peak, trough
-            gap_roe = (
-                float(live.last_trail_roe_pct)
-                if live and live.last_trail_roe_pct > 0
-                else float(trail_fields.get("trail_roe_exchange") or trail_fields.get("trail_roe_target") or em6_bybit_initial_trail_roe_pct())
+            trail_fields = self._trail_fields_for_position(
+                pos, max_roe=max_roe, locked_trail_gap_roe=locked_gap
             )
+            gap_roe = float(trail_fields["gap_roe"])
             ref_px = live.best_price if live and live.best_price > 0 else mark
             fee = self._entry_fee(entry, qty) if qty > 0 else 0.0
             ej = (live.entry_json or {}) if live else {}
             be_armed = bool(ej.get("be_plus_armed"))
             be_px = float(ej.get("be_plus_stop_price") or 0)
             trail_dist = float(pos.get("trailing_stop") or 0)
+            sl_px = float(pos.get("stop_loss") or 0)
             chart_trail = chart_stop_line_price(
                 pos["side"],
                 entry=entry,
@@ -482,25 +476,27 @@ class Em6BybitStrategy:
                 gap_roe=gap_roe,
                 max_roe=max_roe,
                 ref_best=ref_px,
-                stop_loss=float(pos.get("stop_loss") or 0),
+                stop_loss=sl_px,
                 be_armed=be_armed,
                 be_px=be_px,
                 entry_fee=fee,
                 trailing_active_exchange=trail_dist > 0,
             )
-            trail_armed = bool(
-                live and live.profit_lock_armed
-            ) or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-            if be_armed and be_px > 0:
-                stop_hint = (
-                    f"BE+ {config.em6_bybit_be_plus_net_roe():.0f}% · SL {round(be_px, 4)}"
-                    f" · trail {gap_roe:.0f}%"
-                )
-            else:
-                stop_hint = (
-                    f"trail {gap_roe:.0f}% ROE"
-                    + (" от пика" if trail_armed else " старт")
-                )
+            trail_armed = (
+                trail_dist > 0
+                or bool(live and live.profit_lock_armed)
+                or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
+            )
+            from signal_engine.live.em6_bybit.stops import em6_bybit_stop_hint_text
+
+            stop_hint = em6_bybit_stop_hint_text(
+                gap_roe=gap_roe,
+                max_roe=max_roe,
+                trailing_active=trail_dist > 0,
+                stop_loss=sl_px,
+                be_armed=be_armed,
+                be_px=be_px,
+            )
             if live is not None and live.ema60 > 0:
                 self._refresh_live_grid(live, live.ema60, mark)
             grid = live.grid_levels if live else []
@@ -566,8 +562,6 @@ class Em6BybitStrategy:
                 ),
                 **trail_fields,
             }
-            if live is not None and live.last_trail_roe_pct > 0:
-                row["trail_roe_target"] = round(live.last_trail_roe_pct, 4)
             rows.append(row)
         rows.sort(key=lambda r: int(r.get("opened_at") or 0), reverse=True)
         return rows

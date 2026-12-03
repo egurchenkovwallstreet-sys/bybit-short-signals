@@ -33,5 +33,18 @@ class TestEm6BybitExchangeTruth(unittest.TestCase):
         self.assertEqual(ox, ex)
 
 
+    def test_display_trail_ignores_stale_lock_without_exchange_trail(self) -> None:
+        from signal_engine.live.em6_bybit.stops import em6_bybit_display_trail_fields
+
+        pos = {
+            "mark_price": 1.0,
+            "trailing_stop": 0.0,
+        }
+        fields = em6_bybit_display_trail_fields(
+            pos, max_roe=2.0, locked_trail_gap_roe=50.0
+        )
+        self.assertAlmostEqual(fields["trail_roe_pct"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()
