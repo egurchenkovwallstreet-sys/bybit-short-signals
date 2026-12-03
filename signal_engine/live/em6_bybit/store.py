@@ -505,7 +505,9 @@ class Em6BybitStore:
             return since
         import time
 
-        since = int(time.time() * 1000)
+        # Не «сейчас» — иначе отрежет все закрытия с биржи после purge журнала.
+        hours = max(25, config.em6_bybit_closed_retention_hours())
+        since = int(time.time() * 1000) - hours * 3_600_000
         self.set_meta(conn, "stats_since_ms", str(since))
         conn.commit()
         return since
