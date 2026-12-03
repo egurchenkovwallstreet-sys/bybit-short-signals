@@ -435,7 +435,7 @@ class Em6BybitStrategy:
             if live is not None and live.last_trail_roe_pct > 0:
                 row["trail_roe_target"] = round(live.last_trail_roe_pct, 4)
             rows.append(row)
-        rows.sort(key=lambda r: abs(float(r.get("unrealised_pnl") or 0)), reverse=True)
+        rows.sort(key=lambda r: int(r.get("opened_at") or 0), reverse=True)
         return rows
 
     def _patch_entry_json(self, live: LiveOpen, patch: dict[str, Any]) -> None:

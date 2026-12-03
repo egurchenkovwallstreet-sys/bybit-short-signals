@@ -1397,7 +1397,10 @@
       srcNote.textContent = src;
     }
     if (open) {
-      const rows = (data.open_trades || []).map(rowOpen).join("");
+      const openSorted = [...(data.open_trades || [])].sort(
+        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+      );
+      const rows = openSorted.map(rowOpen).join("");
       open.innerHTML = `<thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
         <th>SL / trail</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody>${rows || "<tr><td colspan='12'>Нет открытых на бирже</td></tr>"}</tbody>`;
