@@ -12,15 +12,15 @@ from signal_engine.swing_highs import closed_bars
 
 
 def stoch_extreme_cross_for_trail(side: str, k_prev: float | None, k_now: float | None) -> bool:
-    """Long: вход в зону >80. Short: вход в зону <20."""
+    """Противоположная зона входа: long → верх (≥70), short → низ (≤30)."""
     if k_prev is None or k_now is None:
         return False
-    hi = config.em6_bybit_stoch_trail_long_min()
-    lo = config.em6_bybit_stoch_trail_short_max()
+    hi = config.em6_bybit_stoch_short_min()
+    lo = config.em6_bybit_stoch_long_max()
     if side == "long":
-        return k_prev <= hi and k_now > hi
+        return k_prev < hi and k_now >= hi
     if side == "short":
-        return k_prev >= lo and k_now < lo
+        return k_prev > lo and k_now <= lo
     return False
 
 
@@ -31,7 +31,7 @@ def m15_stoch_cross_event(
     now_ms: int | None = None,
 ) -> tuple[bool, dict[str, Any]]:
     """
-    На последнем закрытом 15m: пересечение уровня 80 (long) или 20 (short).
+    На последнем закрытом 15m: переход в противоположную стох-зону (70/30).
     """
     now = now_ms if now_ms is not None else int(time.time() * 1000)
     if len(candles) < 20:

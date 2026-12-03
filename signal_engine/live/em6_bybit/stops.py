@@ -1,4 +1,4 @@
-"""EMA6 Bybit: NW smoother — trail 50% ROE при открытии; с max +20% → trail 20% ROE от пика."""
+"""EMA6 Bybit: NW smoother — вход SL −30%; +10% SL +1%; max +20% trail 15%; stoch → trail 10%."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from signal_engine.paper.position import (
 
 
 def em6_bybit_initial_trail_roe_pct() -> float:
+    if config.em6_bybit_use_nw_smoother():
+        return 0.0
     return config.em6_bybit_trail_initial_roe()
 
 
@@ -72,7 +74,7 @@ def em6_bybit_ladder_trail_gap_candidate(current_roe: float) -> float:
     if config.em6_bybit_use_nw_smoother():
         if current_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
             return config.em6_bybit_trail_be_dist_roe()
-        return em6_bybit_initial_trail_roe_pct()
+        return 0.0
     if current_roe + 1e-6 >= config.em6_bybit_trail_tight_arm_roe():
         return config.em6_bybit_trail_tight_dist_roe()
     if current_roe + 1e-6 >= config.em6_bybit_trail_profit_arm_roe():
@@ -98,6 +100,8 @@ def normalize_locked_trail_gap(raw: float | None) -> float:
     if raw is None:
         return initial
     v = float(raw)
+    if config.em6_bybit_use_nw_smoother() and v <= 0:
+        return 0.0
     for ok in (
         initial,
         config.em6_bybit_trail_be_dist_roe(),
