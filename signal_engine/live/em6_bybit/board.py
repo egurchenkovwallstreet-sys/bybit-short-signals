@@ -254,10 +254,15 @@ def _merge_open_with_engine(
                 row[key] = max(val, 0.0)
             else:
                 row[key] = min(val, float(row.get("roe_pct") or 0))
+        from signal_engine.live.em6_bybit.strategy import Em6BybitStrategy
+
         oid = str(eng.get("entry_order_id") or row.get("entry_order_id") or "")
         bot_opened = int(eng.get("opened_at") or 0)
         ex_opened = int(row.get("opened_at") or eng.get("opened_at_exchange") or 0)
-        if oid.startswith("e6b-"):
+        bot_managed = Em6BybitStrategy._is_bot_managed_open(
+            oid, bot_opened_ms=bot_opened, exchange_opened_ms=ex_opened
+        )
+        if bot_managed:
             row["opened_at"] = bot_opened or ex_opened
         elif ex_opened > 0:
             row["opened_at"] = ex_opened
@@ -265,7 +270,7 @@ def _merge_open_with_engine(
             row["opened_at"] = bot_opened
         row["opened_at_exchange"] = ex_opened
         row["entry_order_id"] = oid
-        row["adopted"] = bool(eng and not oid.startswith("e6b-"))
+        row["adopted"] = bool(eng and not bot_managed)
         merged.append(row)
     return merged
 

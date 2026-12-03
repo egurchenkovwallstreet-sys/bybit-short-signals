@@ -279,7 +279,7 @@
         : "";
     const adop =
       r.adopted
-        ? ' <span class="hint" title="Не открыто ботом NW (нет ордера e6b-)">· с демо</span>'
+        ? ' <span class="hint" title="Залог на бирже без нового сигнала NW">· с демо</span>'
         : "";
     return `<tr class="em6b-open-row ${rowCls}" data-symbol="${r.symbol}">
       <td><strong>${r.symbol}</strong>${adop}${oldEx}</td>

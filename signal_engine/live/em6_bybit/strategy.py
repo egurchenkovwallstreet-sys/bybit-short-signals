@@ -499,7 +499,12 @@ class Em6BybitStrategy:
                 if live
                 else 0,
                 "adopted": bool(
-                    live and not self._is_bot_open_order(live.entry_order_id)
+                    live
+                    and not self._is_bot_managed_open(
+                        live.entry_order_id,
+                        bot_opened_ms=live.opened_at,
+                        exchange_opened_ms=int(pos.get("open_time_ms") or 0),
+                    )
                 ),
                 **trail_fields,
             }
@@ -513,9 +518,32 @@ class Em6BybitStrategy:
     def _is_bot_open_order(order_id: str | None) -> bool:
         return str(order_id or "").startswith("e6b-")
 
+    @staticmethod
+    def _is_bot_managed_open(
+        entry_order_id: str | None,
+        *,
+        bot_opened_ms: int = 0,
+        exchange_opened_ms: int = 0,
+    ) -> bool:
+        """Новый вход NW: ордер e6b- или журнал позже залога Bybit >1ч."""
+        oid = str(entry_order_id or "")
+        if oid.startswith("e6b-"):
+            return True
+        bot = int(bot_opened_ms or 0)
+        ex = int(exchange_opened_ms or 0)
+        if bot and ex and bot - ex > 3_600_000:
+            return True
+        if oid == "recovered" and bot and ex and abs(bot - ex) <= 3_600_000:
+            return False
+        if not oid and bot and (not ex or abs(bot - ex) > 3_600_000):
+            return True
+        return False
+
     def _ensure_entry_json_meta(self, live: LiveOpen) -> dict[str, Any]:
         ej = dict(live.entry_json or {})
-        if self._is_bot_open_order(live.entry_order_id) and not ej.get("entry_mode"):
+        if self._is_bot_managed_open(
+            live.entry_order_id, bot_opened_ms=live.opened_at
+        ) and not ej.get("entry_mode"):
             ej["entry_mode"] = config.EM6_BYBIT_ENTRY_MODE
         return ej
 
@@ -534,7 +562,9 @@ class Em6BybitStrategy:
         """Открытие: время журнала бота (сигнал); opened_at_exchange — createdTime Bybit."""
         ex = int(exchange_ms or 0)
         bot = int(bot_ms or 0)
-        if Em6BybitStrategy._is_bot_open_order(entry_order_id):
+        if Em6BybitStrategy._is_bot_managed_open(
+            entry_order_id, bot_opened_ms=bot, exchange_opened_ms=ex
+        ):
             return bot or ex, ex
         return ex or bot, ex
 
