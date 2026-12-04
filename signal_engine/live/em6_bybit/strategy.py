@@ -1181,6 +1181,9 @@ class Em6BybitStrategy:
         """M15: противоположная стох-зона — trail 10% ROE при любой фазе сделки."""
         if not config.em6_bybit_use_nw_smoother():
             return
+        ej = self._parse_entry_json({"entry_json": live.entry_json})
+        if ej.get("nw_exit_stoch_trail_set"):
+            return
         target_gap = config.em6_bybit_stoch_trail_dist_roe()
         if live.locked_trail_gap_roe > 0 and live.locked_trail_gap_roe <= target_gap + 0.05:
             return
@@ -1249,6 +1252,7 @@ class Em6BybitStrategy:
                     "stoch_trail_armed": True,
                     "stoch_trail_reason": "m15_cross",
                     "stoch_trail_gap_roe": target_gap,
+                    "nw_exit_stoch_trail_set": True,
                 },
             )
             log.info(
@@ -1270,45 +1274,47 @@ class Em6BybitStrategy:
         cur_roe: float | None = None,
         exchange_pos: dict[str, Any] | None = None,
     ) -> None:
-        ex_trail = float((exchange_pos or {}).get("trailing_stop") or 0)
-        if live.stoch_trail_armed and ex_trail > 0:
-            return
-        if live.stoch_trail_armed and ex_trail <= 0:
-            live.stoch_trail_armed = False
-            self._patch_entry_json(live, {"stoch_trail_armed": False})
-        ref = ref_price if ref_price is not None and ref_price > 0 else self._ref_price(live, state)
-        if ref <= 0:
-            return
-        roe = cur_roe if cur_roe is not None else self._current_roe(live, state)
-        max_roe = max(self._max_roe(live), roe)
         initial = em6_bybit_initial_trail_roe_pct()
-        live.locked_trail_gap_roe = normalize_locked_trail_gap(live.locked_trail_gap_roe)
-
-        while True:
+        ex_trail = float((exchange_pos or {}).get("trailing_stop") or 0)
+        if config.em6_bybit_use_nw_smoother():
+            ej = self._parse_entry_json({"entry_json": live.entry_json})
+            if ej.get("nw_exit_trail_15_set") or live.trail_ladder_step >= 1:
+                return
+            ref = ref_price if ref_price is not None and ref_price > 0 else self._ref_price(
+                live, state
+            )
+            if ref <= 0:
+                return
+            roe = cur_roe if cur_roe is not None else self._current_roe(live, state)
+            max_roe = max(self._max_roe(live), roe)
+            if max_roe + 1e-6 < config.em6_bybit_trail_be_arm_roe():
+                return
+            step, target_gap = (
+                1,
+                config.em6_bybit_trail_be_dist_roe(),
+            )
+        else:
+            if live.stoch_trail_armed and ex_trail > 0:
+                return
+            ref = ref_price if ref_price is not None and ref_price > 0 else self._ref_price(
+                live, state
+            )
+            if ref <= 0:
+                return
+            roe = cur_roe if cur_roe is not None else self._current_roe(live, state)
+            max_roe = max(self._max_roe(live), roe)
+            live.locked_trail_gap_roe = normalize_locked_trail_gap(live.locked_trail_gap_roe)
             nxt = em6_bybit_next_trail_milestone(max_roe, live.trail_ladder_step)
             if nxt is None:
-                if (
-                    config.em6_bybit_use_nw_smoother()
-                    and ex_trail <= 0
-                    and max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-                    and live.trail_ladder_step >= 1
-                ):
-                    log.warning(
-                        "em6 bybit %s: no trailing on exchange (step=%s max_roe=%.1f) — re-arm",
-                        live.symbol,
-                        live.trail_ladder_step,
-                        max_roe,
-                    )
-                    live.trail_ladder_step = 0
-                    live.locked_trail_gap_roe = 0.0
-                    self.store.update_open(
-                        self._conn,
-                        live.id,
-                        {"trail_ladder_step": 0, "locked_stop_roe": 0.0},
-                    )
-                    continue
                 return
             step, target_gap = nxt
+
+        while True:
+            if not config.em6_bybit_use_nw_smoother():
+                nxt = em6_bybit_next_trail_milestone(max_roe, live.trail_ladder_step)
+                if nxt is None:
+                    return
+                step, target_gap = nxt
             try:
                 self._stop_until_exchange_confirmed(
                     live.symbol,
@@ -1354,6 +1360,8 @@ class Em6BybitStrategy:
                     max_roe,
                     prev,
                 )
+                if config.em6_bybit_use_nw_smoother():
+                    self._patch_entry_json(live, {"nw_exit_trail_15_set": True})
                 return
             except Exception:
                 log.exception("em6 bybit: trailing %s", live.symbol)
@@ -1372,6 +1380,9 @@ class Em6BybitStrategy:
         self, live: LiveOpen, exchange_pos: dict[str, Any] | None
     ) -> None:
         if not config.em6_bybit_use_nw_smoother():
+            return
+        ej = self._parse_entry_json({"entry_json": live.entry_json})
+        if ej.get("nw_exit_hard_sl_set"):
             return
         if live.be_plus_armed:
             return
@@ -1392,6 +1403,8 @@ class Em6BybitStrategy:
             needs = ex_sl <= 0 or ex_sl > target + tol
         if not needs:
             live.last_exchange_stop = ex_sl
+            if ex_sl > 0:
+                self._patch_entry_json(live, {"nw_exit_hard_sl_set": True})
             return
         mark = float((exchange_pos or {}).get("mark_price") or live.entry_price)
         try:
@@ -1422,6 +1435,7 @@ class Em6BybitStrategy:
                 target,
                 ex_sl,
             )
+            self._patch_entry_json(live, {"nw_exit_hard_sl_set": True})
         except Exception:
             log.exception("em6 bybit hard SL %s", live.symbol)
 
@@ -2691,6 +2705,8 @@ class Em6BybitStrategy:
                     ),
                 )
                 last_exchange_stop = stop
+                entry_json = dict(entry_json or {})
+                entry_json["nw_exit_hard_sl_set"] = True
             else:
                 stop = self._compute_stop_for(side, price, price, margin, qty)
                 self._stop_until_exchange_confirmed(
@@ -2912,8 +2928,6 @@ class Em6BybitStrategy:
             st = states.get(sym)
             pos = by_sym.get(sym)
             self._update_live(live, st, exchange_pos=pos)
-            if config.em6_bybit_use_nw_smoother() and pos:
-                self._ensure_nw_hard_stop(live, pos)
 
     def scan(self, states: dict[str, SymbolState], now_ms: int) -> dict[str, Any]:
         if not self.broker.configured():
