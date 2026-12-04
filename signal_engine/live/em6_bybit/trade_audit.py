@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import config
+
 
 def parse_entry_json(row: dict[str, Any]) -> dict[str, Any]:
     raw = row.get("entry_json")
@@ -63,21 +65,20 @@ def build_entry_reason(
     side_ch = "long" if side_s == "long" else ("short" if side_s == "short" else "?")
     arrow = str(ej.get("arrow") or "").strip() or "стрелка NW"
     filt = dict(ej.get("nw_entry_filters") or snap.get("entry_filters") or {})
+    arrow_iv = config.em6_bybit_entry_arrow_interval()
     if line == "nb2":
-        tier = int(
-            snap.get("nb2_tier")
-            or filt.get("nb2_tier")
-            or ej.get("nb2_tier")
-            or 0
+        iv = str(
+            snap.get("entry_arrow_interval")
+            or ej.get("nb2_entry_arrow_interval")
+            or config.em6_nb2_entry_arrow_interval()
         )
-        tier_s = f"{tier}TF" if tier in (3, 4) else "MTF"
         d = filt.get("stoch_d")
         d_s = f" M15 %D={d}" if d is not None else ""
-        return f"NB2 · {tier_s}{d_s} · NW M3 {arrow} · {side_ch}"
+        return f"NB2 · тот же watch{d_s} · NW {iv}m {arrow} · {side_ch}"
     d = filt.get("stoch_d")
     d_s = f"M15 %D={d}" if d is not None else "M15 стох"
     htf = "4H совп." if filt.get("htf_ok") else "4H —"
-    return f"NB1 · watch {d_s} · {htf} · NW M3 {arrow} · {side_ch}"
+    return f"NB1 · watch {d_s} · {htf} · NW {arrow_iv}m {arrow} · {side_ch}"
 
 
 def format_exit_reason(code: str | None) -> str:

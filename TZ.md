@@ -93,7 +93,7 @@ M15+M30+1h %D в зоне ≤30 или ≥70; **4h не участвует**; н
 | Список | Хранилище | orderLinkId | Вход | Статистика в UI |
 |--------|-----------|-------------|------|-----------------|
 | **NB1** | `em6_bybit_trades` (без `e6b2-*`) | `e6b-{symbol}-…` | Watch M15 %D + 4H NW → стрелка NW на **M3** | `open_trades` / `closed_trades`, `nb1_performance`, `nb1_*` в summary |
-| **NB2** | `nb2_trades` | `e6b2-{symbol}-…` | 3TF/4TF стох → NW **M3** | `nb2_open_trades` / `nb2_closed_trades`, `nb2_performance`, `nb2_*` |
+| **NB2** | `nb2_trades` | `e6b2-{symbol}-…` | те же **watch**, что NB1 → NW **M5** (`EM6_NB2_ENTRY_ARROW_INTERVAL`) | `nb2_open_trades` / `nb2_closed_trades`, `nb2_performance`, `nb2_*` |
 
 В каждой строке (открытой и закрытой) ведём и отдаём в snapshot:
 
@@ -102,6 +102,8 @@ M15+M30+1h %D в зоне ≤30 или ≥70; **4h не участвует**; н
 - **Причина входа:** `entry_json.entry_reason` (снимок при open), фильтры NW/стох в `entry_json` / `entry_snapshot` (NB2) — **только журнал SQLite**, в UI не выводим.
 - **Показатели биржи:** в журнале `entry_price`, `entry_fill_ms`, `last_exchange_stop`; при закрытии — `exit_price`, `pnl_usd`, `exit_json` (синх с demo). Live mark/uPnL — в UI как сейчас, без дублирования в журнал на каждый тик.
 - **Закрытие:** `exit_reason`, `exit_json`, PnL/ROE в строке таблицы сделки.
+
+**Выход NB2** — тот же контур, что NB1 (−30% → +1% → трейл 15% → stoch 10%, без перевыставления).
 
 Код записи причины входа: `trade_audit.build_entry_reason` → `entry_json` в `strategy._execute_open`. Разбор для отчётов: `trade_audit.py`, SQL `em6_bybit_trades` / `nb2_trades`.
 

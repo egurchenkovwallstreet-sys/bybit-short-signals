@@ -31,14 +31,12 @@ from signal_engine.live.em6_bybit.grid_entry import (
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
 from signal_engine.live.em6_bybit.em6_scan_schedule import (
     entry_scan_slot_key,
-    nb2_entry_m3_bar_open_ms,
+    nb2_entry_arrow_bar_open_ms,
     smoother_entry_m5_bar_open_ms,
 )
 from signal_engine.live.em6_bybit.nb2_entry import (
     nb2_entry_snapshot,
-    nb2_stoch_candidates,
-    nb2_unified_queue,
-    scan_nb2_m3_entries,
+    scan_nb2_arrow_entries,
 )
 from signal_engine.live.em6_bybit.nb2_stats import nb2_closed_rows, nb2_summary_stats
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
@@ -128,7 +126,7 @@ class Em6BybitStrategy:
     _last_entry_slot: str = ""
     _last_entry_m5_bar_ms: int = -1
     _entry_scan_bar_ms: int = -1
-    _last_nb2_m3_bar_ms: int = -1
+    _last_nb2_entry_bar_ms: int = -1
     _nb2_entry_scan_running: bool = False
     _last_entry_fill_sync_ms: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb2: dict[str, int] = field(default_factory=dict)
@@ -2147,12 +2145,19 @@ class Em6BybitStrategy:
                 )
         return out
 
-    def _nb2_candidate_queue(self) -> list[tuple[int, NwCandidateWatch]]:
+    def _nb2_watch_candidates(self) -> list[NwCandidateWatch]:
+        """Те же претенденты watch (stoch_watch), что и для NB1."""
         with self._universe_lock:
-            triple = dict(self._triple_stoch_watch)
-            quad = dict(self._quad_stoch_watch)
+            items = list(self._watch.items())
         skip = set(self.open_trades.keys())
-        return nb2_unified_queue(triple, quad, skip_symbols=skip)
+        out: list[NwCandidateWatch] = []
+        for sym, w in items:
+            if sym in skip or not isinstance(w, NwCandidateWatch):
+                continue
+            if w.phase != "stoch_watch":
+                continue
+            out.append(w)
+        return out
 
     def _handle_nb2_closed_arrow(
         self,
@@ -2160,7 +2165,6 @@ class Em6BybitStrategy:
         sig: Any,
         now_ms: int,
         *,
-        tier: int,
         watch: NwCandidateWatch,
     ) -> None:
         from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal
@@ -2179,7 +2183,8 @@ class Em6BybitStrategy:
         bars_ago = (sig.entry_filters or {}).get("entry_arrow_bars_ago")
         if bars_ago is not None and int(bars_ago) != 0:
             return
-        bar_close_ms = int(sig.bar_ts) + 180_000
+        bar_ms = config.em6_nb2_arrow_bar_ms()
+        bar_close_ms = int(sig.bar_ts) + bar_ms
         if now_ms > bar_close_ms + config.em6_bybit_smoother_signal_max_age_ms():
             return
         if self._acted_signal_bar_nb2.get(sig.symbol) == sig.bar_ts:
@@ -2191,8 +2196,8 @@ class Em6BybitStrategy:
             return
         ej = sig.to_entry_json()
         ej["strategy_line"] = "nb2"
-        ej["nb2_tier"] = tier
-        snap = nb2_entry_snapshot(watch, tier, sig)
+        ej["nb2_entry_arrow_interval"] = config.em6_nb2_entry_arrow_interval()
+        snap = nb2_entry_snapshot(watch, sig)
         self._acted_signal_bar_nb2[sig.symbol] = sig.bar_ts
         self._execute_open(
             sig.symbol,
@@ -2219,15 +2224,23 @@ class Em6BybitStrategy:
                 log.warning("em6 bybit NB2 entry scan: NB1 scan still running, skip bar")
                 return
             http = self._em6_async_http()
-            queue = self._nb2_candidate_queue()
-            if not queue:
+            watches = self._nb2_watch_candidates()
+            if not watches:
                 return
-            tier_by_sym = {w.symbol: tier for tier, w in queue}
-            watch_by_sym = {w.symbol: w for tier, w in queue}
-            entries = scan_nb2_m3_entries(
+            watch_by_sym = {w.symbol: w for w in watches}
+            candidates = [
+                StochWatchCandidate(
+                    symbol=w.symbol,
+                    side=w.side,  # type: ignore[arg-type]
+                    close=float(w.close),
+                    entry_filters=dict(w.entry_filters or {}),
+                )
+                for w in watches
+            ]
+            entries = scan_nb2_arrow_entries(
                 http,
                 now_ms=now_ms,
-                candidates=nb2_stoch_candidates(queue),
+                candidates=candidates,
             )
             for sig in entries:
                 if sig.symbol in self.open_trades:
@@ -2237,13 +2250,7 @@ class Em6BybitStrategy:
                     continue
                 with self._pending_entry_lock:
                     self._pending_entry_arrows.append(
-                        (
-                            "nb2",
-                            sig,
-                            now_ms,
-                            int(tier_by_sym.get(sig.symbol, 3)),
-                            w,
-                        )
+                        ("nb2", sig, now_ms, w),
                     )
         except Exception:
             log.exception("em6 bybit NB2 entry scan")
@@ -2251,7 +2258,7 @@ class Em6BybitStrategy:
             with self._universe_lock:
                 self._nb2_entry_scan_running = False
                 if self._entry_scan_bar_ms_nb2 >= 0:
-                    self._last_nb2_m3_bar_ms = self._entry_scan_bar_ms_nb2
+                    self._last_nb2_entry_bar_ms = self._entry_scan_bar_ms_nb2
                     self._entry_scan_bar_ms_nb2 = -1
 
     def _schedule_nb2_entry_scan_if_slot(
@@ -2259,8 +2266,8 @@ class Em6BybitStrategy:
     ) -> None:
         if not config.em6_nb2_enabled() or not self.broker.configured():
             return
-        bar_open = nb2_entry_m3_bar_open_ms(now_ms)
-        if bar_open is None or bar_open == self._last_nb2_m3_bar_ms:
+        bar_open = nb2_entry_arrow_bar_open_ms(now_ms)
+        if bar_open is None or bar_open == self._last_nb2_entry_bar_ms:
             return
         with self._universe_lock:
             if self._nb2_entry_scan_running or self._entry_scan_running:
@@ -2543,10 +2550,8 @@ class Em6BybitStrategy:
                 _, sig, ts = item
                 self._handle_closed_arrow(states, sig, ts)
             elif kind == "nb2":
-                _, sig, ts, tier, watch = item
-                self._handle_nb2_closed_arrow(
-                    states, sig, ts, tier=tier, watch=watch
-                )
+                _, sig, ts, watch = item
+                self._handle_nb2_closed_arrow(states, sig, ts, watch=watch)
 
     def _schedule_universe_scan(
         self, states: dict[str, SymbolState], now_ms: int
@@ -2729,7 +2734,9 @@ class Em6BybitStrategy:
         entry_json["entry_fill_ms"] = fill_ms
         entry_json.setdefault("strategy_line", trade_line)
         if trade_line == "nb2":
-            entry_json["entry_mode"] = "nb2_mtf_m3"
+            entry_json["entry_mode"] = (
+                f"nb2_watch_m{config.em6_nb2_entry_arrow_interval()}"
+            )
         from signal_engine.live.em6_bybit.trade_audit import build_entry_reason
 
         entry_json["entry_reason"] = build_entry_reason(
@@ -3240,32 +3247,21 @@ class Em6BybitStrategy:
                 sort_candidates_by_stoch,
             )
 
-            for tier, w in self._nb2_candidate_queue():
+            nb2_iv = config.em6_nb2_entry_arrow_interval()
+            for w in self._nb2_watch_candidates():
                 if hasattr(w, "to_view"):
                     v = w.to_view()
                     if self._skip_stale_candidate_view(v):
                         continue
-                    v["nb2_tier"] = tier
                     v["strategy_line"] = "nb2"
+                    v["nb2_entry_arrow_interval"] = nb2_iv
                     nb2_cand_rows.append(v)
             nb2_cand_rows = sort_candidates_by_stoch(nb2_cand_rows)
-            nb2_long4 = [
-                r for r in nb2_cand_rows if r.get("nb2_tier") == 4 and r.get("side") == "long"
-            ]
-            nb2_short4 = [
-                r for r in nb2_cand_rows if r.get("nb2_tier") == 4 and r.get("side") == "short"
-            ]
-            nb2_long3 = [
-                r for r in nb2_cand_rows if r.get("nb2_tier") == 3 and r.get("side") == "long"
-            ]
-            nb2_short3 = [
-                r for r in nb2_cand_rows if r.get("nb2_tier") == 3 and r.get("side") == "short"
-            ]
+            nb2_long = [r for r in nb2_cand_rows if r.get("side") == "long"]
+            nb2_short = [r for r in nb2_cand_rows if r.get("side") == "short"]
             nb2_columns = [
-                {"label": "NB2 · 4TF long", "candidates": nb2_long4},
-                {"label": "NB2 · 4TF short", "candidates": nb2_short4},
-                {"label": "NB2 · 3TF long", "candidates": nb2_long3},
-                {"label": "NB2 · 3TF short", "candidates": nb2_short3},
+                {"label": f"NB2 · вход M{nb2_iv} · long", "candidates": nb2_long},
+                {"label": f"NB2 · вход M{nb2_iv} · short", "candidates": nb2_short},
             ]
         if config.em6_bybit_use_nw_smoother():
             arrow_iv = config.em6_bybit_entry_arrow_interval()
@@ -3308,6 +3304,9 @@ class Em6BybitStrategy:
                 "nb1_performance": perf_nb1,
                 "nb2_performance": perf_nb2,
                 "nb2_enabled": config.em6_nb2_enabled(),
+                "nb2_entry_arrow_interval": config.em6_nb2_entry_arrow_interval()
+                if config.em6_nb2_enabled()
+                else None,
                 "nb2_queue_count": len(nb2_cand_rows),
                 "watch_count": len(cand_rows),
                 "triple_stoch_count": len(triple_stoch_rows),

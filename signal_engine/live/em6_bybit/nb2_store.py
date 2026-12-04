@@ -1,4 +1,4 @@
-"""Журнал сделок NB2 (3TF/4TF стох + вход NW M3), отдельные таблицы в SQLite НВ."""
+"""Журнал сделок NB2 (те же watch, вход NW на EM6_NB2_ENTRY_ARROW_INTERVAL), SQLite НВ."""
 
 from __future__ import annotations
 

@@ -18,13 +18,14 @@ def test_nb1_entry_reason():
 
 
 def test_nb2_entry_reason():
-    snap = {"nb2_tier": 4}
+    snap = {"entry_arrow_interval": "5"}
     ej = {"arrow": "down", "nw_entry_filters": {"stoch_d": 88}}
     s = build_entry_reason(
         entry_json=ej, entry_snapshot=snap, strategy_line="nb2", side="short"
     )
     assert "NB2" in s
-    assert "4TF" in s
+    assert "5m" in s
+    assert "watch" in s
 
 
 def test_enrich_trade_row():

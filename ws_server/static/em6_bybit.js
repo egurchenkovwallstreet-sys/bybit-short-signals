@@ -1234,23 +1234,22 @@
     const enabled = data.summary?.nb2_enabled !== false;
     if (panel) panel.hidden = !enabled;
     if (!enabled) return;
+    const nb2Iv = String(data.summary?.nb2_entry_arrow_interval || "5");
     renderMtfStochPanels(
       "em6b-nb2-grid",
       "em6b-nb2-title",
       "em6b-nb2-status",
       data,
       {
-        titleText: "NB2 · очередь 4TF→3TF, вход NW M3",
+        titleText: `NB2 · те же watch · вход NW M${nb2Iv}`,
         columnsKey: "nb2_columns",
         candidatesKey: "nb2_candidates",
         listItem: nb2ListItem,
         include4h: true,
         statusText: nb2StatusText,
         defaultPanels: [
-          { label: "NB2 · 4TF long", candidates: [] },
-          { label: "NB2 · 4TF short", candidates: [] },
-          { label: "NB2 · 3TF long", candidates: [] },
-          { label: "NB2 · 3TF short", candidates: [] },
+          { label: "NB2 · вход M5 · long", candidates: [] },
+          { label: "NB2 · вход M5 · short", candidates: [] },
         ],
       }
     );
