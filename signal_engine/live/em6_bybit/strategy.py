@@ -353,6 +353,7 @@ class Em6BybitStrategy:
                 (self._parse_entry_json(row) or {}).get("be_plus_stop_price") or 0
             ),
         )
+        self._try_relink_e6b_order(self.open_trades[sym])
         self._ensure_open_fill_time(self.open_trades[sym])
 
     def _entry_fee(self, entry: float, qty: float) -> float:
@@ -621,9 +622,20 @@ class Em6BybitStrategy:
                 return False
         return True
 
+    def _symbol_open_on_exchange(self, sym: str) -> bool:
+        if not self.broker.configured():
+            return False
+        try:
+            pos = self.broker.position_by_symbol(sym)
+            return bool(pos and float(pos.get("size") or 0) > 0)
+        except Exception:
+            return False
+
     def _reject_invalid_journal_open(self, sym: str, row: dict[str, Any]) -> bool:
-        """Снять из журнала открытия без e6b-/signal_bar_ts (старый exchange_sync)."""
+        """Снять из журнала только если позиции на бирже уже нет."""
         if self._is_rule_based_journal_open(row):
+            return False
+        if self._symbol_open_on_exchange(sym):
             return False
         log.warning(
             "em6 bybit: invalid journal open %s order_id=%s — closing journal row",
@@ -632,6 +644,49 @@ class Em6BybitStrategy:
         )
         self._finalize_closed(sym, row, reason="invalid_journal")
         return True
+
+    def _try_relink_e6b_order(self, live: LiveOpen) -> None:
+        if str(live.entry_order_id or "").startswith("e6b-"):
+            return
+        if self._conn is None:
+            return
+        center = int(live.opened_at or 0)
+        ej = dict(live.entry_json or {})
+        if center <= 0:
+            center = int(ej.get("journal_synced_ms") or 0)
+        link = self.broker.find_latest_e6b_entry_link(
+            live.symbol, center_ms=center or int(time.time() * 1000)
+        )
+        if not link:
+            return
+        fill = (
+            self.broker.entry_fill_ms_for_link(
+                live.symbol, link, lookback_ms=7 * 86_400_000
+            )
+            or center
+        )
+        live.entry_order_id = link
+        ej["entry_fill_ms"] = int(fill)
+        ej["relinked_from"] = "exchange_sync"
+        live.entry_json = ej
+        if fill > 0:
+            live.opened_at = int(fill)
+        self.store.update_open(
+            self._conn,
+            live.id,
+            {
+                "entry_order_id": link,
+                "opened_at": live.opened_at,
+                "entry_json": ej,
+            },
+        )
+        log.info(
+            "em6 bybit %s: journal relinked %s → %s fill_ms=%s",
+            live.symbol,
+            "exchange_sync",
+            link,
+            fill,
+        )
 
     def _skip_stale_candidate_view(self, view: dict[str, Any]) -> bool:
         """Не показывать претендента по уже отработанному signal_bar или при открытой позиции."""

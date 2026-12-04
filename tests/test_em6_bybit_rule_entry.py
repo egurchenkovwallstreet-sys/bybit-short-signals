@@ -26,6 +26,20 @@ class TestEm6BybitRuleEntry(unittest.TestCase):
         row = {"entry_order_id": "exchange_sync", "entry_json": "{}"}
         self.assertFalse(Em6BybitStrategy._is_rule_based_journal_open(row))
 
+    def test_reject_keeps_journal_while_exchange_open(self) -> None:
+        st = Em6BybitStrategy()
+        row = {"id": 1, "entry_order_id": "exchange_sync", "entry_json": "{}"}
+
+        class _B:
+            def configured(self):
+                return True
+
+            def position_by_symbol(self, sym):
+                return {"size": 100.0}
+
+        st.broker = _B()  # type: ignore[assignment]
+        self.assertFalse(st._reject_invalid_journal_open("IOTAUSDT", row))
+
     def test_skip_stale_candidate_same_signal_bar(self) -> None:
         st = Em6BybitStrategy()
         st._acted_signal_bar["AAAUSDT"] = 1000

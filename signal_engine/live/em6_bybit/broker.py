@@ -557,12 +557,14 @@ class Em6BybitBroker:
         )
         return resp, qty_f, margin, notional
 
-    def entry_fill_ms_for_link(self, symbol: str, link: str) -> int:
+    def entry_fill_ms_for_link(
+        self, symbol: str, link: str, *, lookback_ms: int = 300_000
+    ) -> int:
         """Время исполнения рыночного входа по orderLinkId (e6b-…)."""
         import time
 
         end = int(time.time() * 1000)
-        start = end - 300_000
+        start = max(0, end - max(60_000, int(lookback_ms)))
         lid = str(link or "")[:36]
         if not lid:
             return 0
@@ -584,6 +586,41 @@ class Em6BybitBroker:
             if t > best:
                 best = t
         return best
+
+    def find_latest_e6b_entry_link(
+        self, symbol: str, *, center_ms: int, window_ms: int = 86_400_000
+    ) -> str:
+        """Последний e6b-{symbol}-* в исполнениях около center_ms."""
+        prefix = f"e6b-{symbol}-"
+        cen = int(center_ms or 0)
+        if cen <= 0:
+            import time
+
+            cen = int(time.time() * 1000)
+        win = max(3_600_000, int(window_ms))
+        start = max(0, cen - win)
+        end = cen + win
+        best_link = ""
+        best_t = 0
+        try:
+            resp = self._client().get_executions(
+                category="linear",
+                symbol=symbol,
+                startTime=start,
+                endTime=end,
+                limit=100,
+            )
+        except Exception:
+            return ""
+        for row in (resp.get("result") or {}).get("list") or []:
+            lid = str(row.get("orderLinkId") or "")
+            if not lid.startswith(prefix):
+                continue
+            t = int(row.get("execTime") or 0)
+            if t > best_t:
+                best_t = t
+                best_link = lid[:36]
+        return best_link
 
     def open_market(
         self,
