@@ -147,6 +147,7 @@ class Em6BybitStrategy:
         self._conn = self.store.open()
         self._recover()
         if config.em6_bybit_use_nw_smoother():
+            self._restore_watch_snapshot()
             mode = "NW Smoothers 1h"
         elif config.em6_bybit_use_nw_entry():
             mode = "NW Envelope 1h"
@@ -161,6 +162,67 @@ class Em6BybitStrategy:
         if self._conn is not None:
             self._conn.close()
             self._conn = None
+
+    def _restore_watch_snapshot(self) -> None:
+        if self._conn is None:
+            return
+        from signal_engine.live.em6_bybit.watch_persist import load_watch_snapshot
+
+        now_ms = int(time.time() * 1000)
+        watch, triple, quad = load_watch_snapshot(
+            self.store, self._conn, now_ms=now_ms
+        )
+        if not watch and not triple and not quad:
+            return
+        with self._universe_lock:
+            for sym, w in watch.items():
+                if sym not in self.open_trades:
+                    self._watch[sym] = w
+            for sym, w in triple.items():
+                if sym not in self.open_trades:
+                    self._triple_stoch_watch[sym] = w
+            for sym, w in quad.items():
+                if sym not in self.open_trades:
+                    self._quad_stoch_watch[sym] = w
+            self._last_universe_watch = {
+                sym: w
+                for sym, w in self._watch.items()
+                if isinstance(w, NwCandidateWatch) and w.phase == "stoch_watch"
+            }
+            self._last_triple_stoch_watch = dict(self._triple_stoch_watch)
+            self._last_quad_stoch_watch = dict(self._quad_stoch_watch)
+
+    def _persist_watch_snapshot(self, now_ms: int) -> None:
+        if self._conn is None:
+            return
+        from signal_engine.live.em6_bybit.watch_persist import save_watch_snapshot
+
+        with self._universe_lock:
+            watch = {
+                sym: w
+                for sym, w in self._watch.items()
+                if sym not in self.open_trades
+                and isinstance(w, NwCandidateWatch)
+                and w.phase == "stoch_watch"
+            }
+            triple = {
+                sym: w
+                for sym, w in self._triple_stoch_watch.items()
+                if sym not in self.open_trades
+            }
+            quad = {
+                sym: w
+                for sym, w in self._quad_stoch_watch.items()
+                if sym not in self.open_trades
+            }
+        save_watch_snapshot(
+            self.store,
+            self._conn,
+            watch=watch,
+            triple=triple,
+            quad=quad,
+            saved_at_ms=now_ms,
+        )
 
     def _stop_for_exchange_pos(self, pos: dict[str, Any]) -> float:
         side = str(pos["side"])
@@ -1697,9 +1759,13 @@ class Em6BybitStrategy:
         )
 
     def _apply_stoch_watch_list(
-        self, watch: list[StochWatchCandidate], now_ms: int
+        self,
+        watch: list[StochWatchCandidate],
+        now_ms: int,
+        *,
+        partial_scope: set[str] | None = None,
     ) -> None:
-        """Полный скан топ-N: добавить/обновить прошедших; снять только не прошедших."""
+        """Скан: добавить/обновить прошедших; снять не прошедших (при partial — только в scope)."""
         built: dict[str, NwCandidateWatch] = {}
         for cand in watch:
             if cand.symbol in self.open_trades:
@@ -1723,15 +1789,29 @@ class Em6BybitStrategy:
             for sym, w in self._watch.items():
                 if sym in merged:
                     continue
-                if isinstance(w, NwCandidateWatch) and w.phase != "stoch_watch":
+                if not isinstance(w, NwCandidateWatch):
+                    continue
+                if w.phase != "stoch_watch":
+                    merged[sym] = w
+                elif partial_scope is not None and sym not in partial_scope:
                     merged[sym] = w
             merged.update(built)
             self._watch = merged
             after = set(built.keys())
-            removed = before - after
+            if partial_scope is not None:
+                removed = (before & partial_scope) - after
+            else:
+                removed = before - after
             self._watch_scan_found = len(built)
             self._watch_scan_universe = config.em6_bybit_nw_universe_top()
-            self._last_universe_watch = dict(built)
+            self._last_universe_watch = {
+                sym: w
+                for sym, w in merged.items()
+                if isinstance(w, NwCandidateWatch) and w.phase == "stoch_watch"
+            }
+            for sym in removed:
+                merged.pop(sym, None)
+            self._watch = merged
             if removed:
                 log.info(
                     "em6 watch list: removed %s (conditions fail), kept/added %s",
@@ -1740,7 +1820,11 @@ class Em6BybitStrategy:
                 )
 
     def _apply_triple_stoch_list(
-        self, watch: list[StochWatchCandidate], now_ms: int
+        self,
+        watch: list[StochWatchCandidate],
+        now_ms: int,
+        *,
+        partial_scope: set[str] | None = None,
     ) -> None:
         built: dict[str, NwCandidateWatch] = {}
         for cand in watch:
@@ -1756,11 +1840,21 @@ class Em6BybitStrategy:
             )
         with self._universe_lock:
             before = set(self._triple_stoch_watch.keys()) - set(self.open_trades.keys())
-            merged: dict[str, NwCandidateWatch] = {}
-            merged.update(built)
+            if partial_scope is not None:
+                merged = {
+                    sym: w
+                    for sym, w in self._triple_stoch_watch.items()
+                    if sym not in self.open_trades
+                }
+                merged.update(built)
+                removed = (before & partial_scope) - set(built.keys())
+                for sym in removed:
+                    merged.pop(sym, None)
+            else:
+                merged = dict(built)
+                removed = before - set(built.keys())
             self._triple_stoch_watch = merged
-            self._last_triple_stoch_watch = dict(built)
-            removed = before - set(built.keys())
+            self._last_triple_stoch_watch = dict(merged)
             if removed:
                 log.info(
                     "em6 triple-3TF list: removed %s, kept/added %s",
@@ -1769,7 +1863,11 @@ class Em6BybitStrategy:
                 )
 
     def _apply_quad_stoch_list(
-        self, watch: list[StochWatchCandidate], now_ms: int
+        self,
+        watch: list[StochWatchCandidate],
+        now_ms: int,
+        *,
+        partial_scope: set[str] | None = None,
     ) -> None:
         built: dict[str, NwCandidateWatch] = {}
         for cand in watch:
@@ -1785,11 +1883,21 @@ class Em6BybitStrategy:
             )
         with self._universe_lock:
             before = set(self._quad_stoch_watch.keys()) - set(self.open_trades.keys())
-            merged: dict[str, NwCandidateWatch] = {}
-            merged.update(built)
+            if partial_scope is not None:
+                merged = {
+                    sym: w
+                    for sym, w in self._quad_stoch_watch.items()
+                    if sym not in self.open_trades
+                }
+                merged.update(built)
+                removed = (before & partial_scope) - set(built.keys())
+                for sym in removed:
+                    merged.pop(sym, None)
+            else:
+                merged = dict(built)
+                removed = before - set(built.keys())
             self._quad_stoch_watch = merged
-            self._last_quad_stoch_watch = dict(built)
-            removed = before - set(built.keys())
+            self._last_quad_stoch_watch = dict(merged)
             if removed:
                 log.info(
                     "em6 quad-4TF list: removed %s, kept/added %s",
@@ -1824,10 +1932,14 @@ class Em6BybitStrategy:
         *,
         http: Any | None = None,
         symbols: list[str] | None = None,
+        partial_scope: set[str] | None = None,
     ) -> None:
         if not self.broker.configured():
             return
         client = http if http is not None else self.broker._client()
+        scope = partial_scope if partial_scope is not None else (
+            set(symbols) if symbols is not None else None
+        )
         try:
             if config.em6_bybit_use_nw_smoother():
                 watch, triple_stoch, quad_stoch = scan_stoch_watch_universe(
@@ -1845,9 +1957,15 @@ class Em6BybitStrategy:
             return
         if config.em6_bybit_use_nw_smoother():
             assert watch is not None
-            self._apply_stoch_watch_list(watch, now_ms)
-            self._apply_triple_stoch_list(triple_stoch, now_ms)
-            self._apply_quad_stoch_list(quad_stoch, now_ms)
+            self._apply_stoch_watch_list(
+                watch, now_ms, partial_scope=scope
+            )
+            self._apply_triple_stoch_list(
+                triple_stoch, now_ms, partial_scope=scope
+            )
+            self._apply_quad_stoch_list(quad_stoch, now_ms, partial_scope=scope)
+            if scope is None and self._conn is not None:
+                self._persist_watch_snapshot(now_ms)
             return
         keep = {s.symbol for s in signals} | set(self.open_trades.keys())
         for sym in list(self._watch.keys()):
@@ -1888,7 +2006,31 @@ class Em6BybitStrategy:
                     self._watch_batch_from = 0
                     self._watch_batch_to = top
                     self._watch_scan_universe = top
-            self._refresh_universe_nw(states, now_ms, http=http, symbols=None)
+            with self._universe_lock:
+                priority = sorted(
+                    (
+                        set(self._watch)
+                        | set(self._triple_stoch_watch)
+                        | set(self._quad_stoch_watch)
+                    )
+                    - set(self.open_trades.keys())
+                )
+            if priority:
+                log.info(
+                    "em6 watch scan: re-check %s cached pretenders before top-%s",
+                    len(priority),
+                    top,
+                )
+                self._refresh_universe_nw(
+                    states,
+                    now_ms,
+                    http=http,
+                    symbols=priority,
+                    partial_scope=set(priority),
+                )
+            self._refresh_universe_nw(
+                states, now_ms, http=http, symbols=None, partial_scope=None
+            )
         except Exception:
             log.exception("em6 bybit watch scan (async)")
         finally:
