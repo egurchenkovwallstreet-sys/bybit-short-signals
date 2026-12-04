@@ -378,7 +378,7 @@ def em6_bybit_stop_rule_text(
             return f"Трейл {stoch_gap:.0f}% (stoch)"
         return f"Трейл {gap:.0f}%"
     if max_roe + 1e-6 >= trail_arm:
-        return f"Трейл {trail_gap:.0f}%"
+        return f"Нет трейла на бирже (нужен {trail_gap:.0f}%)"
     if be_armed or max_roe + 1e-6 >= be_arm:
         return f"Безубыток +{be_net:.0f}%"
     return f"Вход −{hard:.0f}%"

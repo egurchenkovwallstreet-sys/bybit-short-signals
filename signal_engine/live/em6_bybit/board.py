@@ -153,9 +153,7 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
         sl = float(pos.get("stop_loss") or 0)
         trail_pack = em6_bybit_display_trail_fields(pos, max_roe=max_roe)
         gap = float(trail_pack["gap_roe"])
-        trail_armed = (
-            trail_dist > 0 or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-        )
+        trail_armed = trail_dist > 0
         exchange_trail = float(trail_pack["trail_roe_exchange"])
         target = float(trail_pack["trail_roe_target"])
         stop_hint = em6_bybit_stop_rule_text(

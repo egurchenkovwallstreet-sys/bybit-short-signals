@@ -40,6 +40,15 @@ class TestEm6BybitStopRule(unittest.TestCase):
         )
         self.assertEqual(t, "Трейл 15%")
 
+    def test_trail_missing_on_exchange(self) -> None:
+        t = em6_bybit_stop_rule_text(
+            gap_roe=15.0,
+            max_roe=70.0,
+            trailing_active=False,
+            be_armed=True,
+        )
+        self.assertIn("Нет трейла", t)
+
     def test_trail_stoch(self) -> None:
         t = em6_bybit_stop_rule_text(
             gap_roe=10.0,

@@ -602,8 +602,10 @@
             : /^Вход/.test(raw)
               ? "em6b-stop-hard"
               : "";
-      const mark = r.trailing_stop > 0 || r.trail_armed ? " ✓" : "";
-      if (cls) return `<span class="${cls}">${raw}</span>${mark}`;
+      const onExchange = Number(r.trailing_stop || 0) > 0;
+      const mark = onExchange ? " ✓" : "";
+      const warnCls = /Нет трейла/.test(raw) ? " em6b-stop-missing" : "";
+      if (cls) return `<span class="${cls}${warnCls}">${raw}</span>${mark}`;
       return `${raw}${mark}`;
     }
     const maxR = Number(r.max_roe || 0);
@@ -612,7 +614,9 @@
       const g = Number(r.trail_roe_exchange || r.trail_roe_pct || 0);
       return `<span class="em6b-stop-trail">Трейл ${g > 0 ? g.toFixed(0) : "?"}%</span> ✓`;
     }
-    if (maxR >= 20) return `<span class="em6b-stop-trail">Трейл 15%</span>`;
+    if (maxR >= 20) {
+      return `<span class="em6b-stop-missing">Нет трейла на бирже (нужен 15%)</span>`;
+    }
     if (maxR >= 10) return `<span class="em6b-stop-be">Безубыток +1%</span>`;
     return `<span class="em6b-stop-hard">Вход −30%</span>`;
   }

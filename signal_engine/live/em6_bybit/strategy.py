@@ -485,11 +485,7 @@ class Em6BybitStrategy:
                 entry_fee=fee,
                 trailing_active_exchange=trail_dist > 0,
             )
-            trail_armed = (
-                trail_dist > 0
-                or bool(live and live.profit_lock_armed)
-                or max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-            )
+            trail_armed = trail_dist > 0
             from signal_engine.live.em6_bybit.stops import em6_bybit_stop_hint_text
 
             stop_hint = em6_bybit_stop_hint_text(
@@ -848,9 +844,14 @@ class Em6BybitStrategy:
         *,
         ref_price: float | None = None,
         cur_roe: float | None = None,
+        exchange_pos: dict[str, Any] | None = None,
     ) -> None:
-        if live.stoch_trail_armed:
+        ex_trail = float((exchange_pos or {}).get("trailing_stop") or 0)
+        if live.stoch_trail_armed and ex_trail > 0:
             return
+        if live.stoch_trail_armed and ex_trail <= 0:
+            live.stoch_trail_armed = False
+            self._patch_entry_json(live, {"stoch_trail_armed": False})
         ref = ref_price if ref_price is not None and ref_price > 0 else self._ref_price(live, state)
         if ref <= 0:
             return
@@ -1070,6 +1071,7 @@ class Em6BybitStrategy:
                     state,
                     ref_price=mark if mark > 0 else None,
                     cur_roe=ex_roe,
+                    exchange_pos=exchange_pos,
                 )
             self._maybe_stoch_trail_tighten(
                 live,
@@ -1084,6 +1086,7 @@ class Em6BybitStrategy:
                 state,
                 ref_price=mark if mark > 0 else None,
                 cur_roe=ex_roe,
+                exchange_pos=exchange_pos,
             )
 
     def _is_initial_stop_close(self, live: LiveOpen | None, row: dict[str, Any]) -> bool:
