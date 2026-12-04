@@ -51,8 +51,10 @@ def _match_journal_to_exchange(
     opened = _row_opened_ms(row)
     closed = int(row.get("closed_at") or 0)
     entry = float(row.get("entry_price") or 0)
-    if not sym or opened <= 0 or entry <= 0:
+    if not sym or opened <= 0:
         return None
+    if entry <= 0:
+        return _match_journal_by_close_time(row, raw_rows, used)
     side = str(row.get("side") or "").lower()
     best: tuple[float, dict[str, Any]] | None = None
     for raw in raw_rows:
@@ -161,7 +163,7 @@ def sync_pending_closed_pnl(
 ) -> int:
     if not broker.api_available():
         return 0
-    fetch_lim = min(max(limit, 500), 1500)
+    fetch_lim = min(max(limit, 500), 2000)
     rows = store.list_trades(conn, "closed", fetch_lim)
     pending = [r for r in rows if _needs_exchange_sync(r)]
     if not pending:
@@ -212,7 +214,11 @@ def sync_pending_closed_pnl(
         entry = float(row.get("entry_price") or 0)
         closed = int(row.get("closed_at") or 0)
         work = {**row, "opened_at": opened}
-        hit = _match_journal_to_exchange(work, raw, used) if raw else None
+        hit = None
+        if entry <= 0 and raw:
+            hit = _match_journal_by_close_time(work, raw, used)
+        if not hit and raw:
+            hit = _match_journal_to_exchange(work, raw, used)
         if hit:
             exit_p = float(hit.get("avgExitPrice") or 0)
             pnl = float(hit.get("closedPnl") or 0)

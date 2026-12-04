@@ -75,12 +75,11 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
         start_ms = int(time.time() * 1000) - window_ms
         if stats_since > start_ms:
             start_ms = stats_since
-        syms = sorted({str(r.get("symbol") or "") for r in out if r.get("symbol")})
         try:
             raw_ex = broker.list_recent_closed_pnl(
                 start_ms=start_ms,
-                limit=min(500, limit * 2),
-                symbols=syms[:40] or None,
+                limit=500,
+                symbols=None,
             )
             exchange = filter_exchange_closed_rows(raw_ex, stats_since)
             out = enrich_journal_with_exchange(out, exchange)
