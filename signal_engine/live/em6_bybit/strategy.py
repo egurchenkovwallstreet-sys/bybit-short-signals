@@ -254,8 +254,11 @@ class Em6BybitStrategy:
             sym = str(row["symbol"])
             if sym not in by_sym:
                 continue
+            row_d = row if isinstance(row, dict) else dict(row)
             if sym not in self.open_trades:
-                self._load_live(row)
+                if self._reject_invalid_journal_open(sym, row_d):
+                    continue
+                self._load_live(row_d)
             live = self.open_trades.get(sym)
             if live is None:
                 continue
@@ -269,6 +272,11 @@ class Em6BybitStrategy:
                 continue
             if config.em6_bybit_recover_adopt_exchange():
                 self._adopt_exchange_position(sym, pos)
+            else:
+                log.warning(
+                    "em6 bybit: exchange position %s not in bot journal (adopt off)",
+                    sym,
+                )
 
     def _recover(self) -> None:
         if self._recovered or self._conn is None:
@@ -593,11 +601,39 @@ class Em6BybitStrategy:
         bot_opened_ms: int = 0,
         exchange_opened_ms: int = 0,
     ) -> bool:
-        """Новый вход NW: ордер e6b- или журнал позже залога Bybit >1ч."""
-        oid = str(entry_order_id or "")
-        if oid.startswith("e6b-"):
+        """Управляем только входы бота (e6b-…), не чужие позиции с биржи."""
+        return str(entry_order_id or "").startswith("e6b-")
+
+    @staticmethod
+    def _is_rule_based_journal_open(row: dict[str, Any]) -> bool:
+        oid = str(row.get("entry_order_id") or "")
+        if not oid.startswith("e6b-"):
+            return False
+        if config.em6_bybit_use_nw_smoother():
+            ej = Em6BybitStrategy._parse_entry_json(row)
+            if int(ej.get("signal_bar_ts") or 0) <= 0:
+                return False
+        return True
+
+    def _reject_invalid_journal_open(self, sym: str, row: dict[str, Any]) -> bool:
+        """Снять из журнала открытия без e6b-/signal_bar_ts (старый exchange_sync)."""
+        if self._is_rule_based_journal_open(row):
+            return False
+        log.warning(
+            "em6 bybit: invalid journal open %s order_id=%s — closing journal row",
+            sym,
+            row.get("entry_order_id"),
+        )
+        self._finalize_closed(sym, row, reason="invalid_journal")
+        return True
+
+    def _skip_stale_candidate_view(self, view: dict[str, Any]) -> bool:
+        """Не показывать претендента по уже отработанному signal_bar или при открытой позиции."""
+        sym = str(view.get("symbol") or "")
+        if sym in self.open_trades:
             return True
-        if oid == "exchange_sync":
+        sb = int(view.get("signal_bar_ts") or 0)
+        if sb > 0 and self._acted_signal_bar.get(sym) == sb:
             return True
         return False
 
@@ -1219,6 +1255,10 @@ class Em6BybitStrategy:
         roe_val: float | None = None
         if pnl is not None and margin > 0:
             roe_val = pnl / margin * 100.0
+        if live and live.entry_json:
+            sb = int((live.entry_json or {}).get("signal_bar_ts") or 0)
+            if sb > 0:
+                self._acted_signal_bar[symbol] = sb
         self.store.close_trade(
             self._conn,
             int(row["id"]),
@@ -1472,6 +1512,15 @@ class Em6BybitStrategy:
                 (sig.entry_filters or {}).get("stoch_k"),
             )
             return
+        if config.em6_bybit_use_nw_smoother():
+            bars_ago = (sig.entry_filters or {}).get("entry_arrow_bars_ago")
+            if bars_ago is not None and int(bars_ago) != 0:
+                log.debug(
+                    "em6 nw skip open %s: arrow not on last bar (bars_ago=%s)",
+                    sig.symbol,
+                    bars_ago,
+                )
+                return
         bar_close_ms = int(sig.bar_ts) + config.em6_bybit_arrow_bar_ms()
         max_age = (
             config.em6_bybit_smoother_signal_max_age_ms()
@@ -1917,6 +1966,20 @@ class Em6BybitStrategy:
         w = self._watch.get(symbol)
         if config.em6_bybit_use_nw_smoother() and not nw_arrow:
             return
+        if config.em6_bybit_use_nw_smoother() and nw_arrow:
+            ej_chk = dict(entry_json or {})
+            if int(ej_chk.get("signal_bar_ts") or 0) <= 0:
+                log.warning("em6 bybit skip open %s: missing signal_bar_ts", symbol)
+                return
+            filt = ej_chk.get("nw_entry_filters") or {}
+            ba = filt.get("entry_arrow_bars_ago")
+            if ba is not None and int(ba) != 0:
+                log.warning(
+                    "em6 bybit skip open %s: entry_arrow_bars_ago=%s",
+                    symbol,
+                    ba,
+                )
+                return
         if config.em6_bybit_use_nw_entry():
             if nw_arrow:
                 entry_json = dict(entry_json or {})
@@ -2337,6 +2400,8 @@ class Em6BybitStrategy:
             for w in watch_snapshot:
                 if hasattr(w, "to_view"):
                     v = w.to_view()
+                    if self._skip_stale_candidate_view(v):
+                        continue
                     col = v.get("stretch_column") or "NW"
                     cand_rows.append(v)
                     by_column.setdefault(col, []).append(v)
@@ -2382,7 +2447,10 @@ class Em6BybitStrategy:
                 )
             for w in triple_snap:
                 if hasattr(w, "to_view"):
-                    triple_stoch_rows.append(w.to_view())
+                    v = w.to_view()
+                    if self._skip_stale_candidate_view(v):
+                        continue
+                    triple_stoch_rows.append(v)
             if config.em6_bybit_use_nw_smoother():
                 from signal_engine.live.em6_bybit.nw_entry_filters import (
                     sort_candidates_by_stoch,
@@ -2411,7 +2479,10 @@ class Em6BybitStrategy:
                 )
             for w in quad_snap:
                 if hasattr(w, "to_view"):
-                    quad_stoch_rows.append(w.to_view())
+                    v = w.to_view()
+                    if self._skip_stale_candidate_view(v):
+                        continue
+                    quad_stoch_rows.append(v)
             if config.em6_bybit_use_nw_smoother():
                 from signal_engine.live.em6_bybit.nw_entry_filters import (
                     sort_candidates_by_stoch,

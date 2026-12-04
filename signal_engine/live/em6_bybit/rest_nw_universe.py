@@ -55,7 +55,7 @@ def htf_confirms_last_arrow(
     """Последняя стрелка в истории HTF (не только на последней свече) совпадает с entry_side."""
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
-    repaint = config.em6_bybit_nw_use_repaint()
+    repaint = config.em6_bybit_nw_entry_repaint()
     last = last_historical_arrow(closes, timestamps, h=h, window=window, repaint=repaint)
     if not last:
         return False, {"htf_ok": False, "htf_reason": "no_arrow"}
@@ -244,14 +244,14 @@ def nw_arrows_for_closes(
         t_list = [b.timestamp for b in closed]
         i = len(c_list) - 1
         nw_out, side, arrow, bar_ts = arrow_on_bar(
-            c_list, t_list, i, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
+            c_list, t_list, i, h=h, window=window, repaint=config.em6_bybit_nw_entry_repaint()
         )
         if side and arrow and bar_ts is not None:
             out_line = nw_smoother_line(
                 np.asarray(c_list, dtype=float),
                 h=h,
                 window=window,
-                repaint=config.em6_bybit_nw_use_repaint(),
+                repaint=config.em6_bybit_nw_entry_repaint(),
             )
             cur_nw = float(nw_out or out_line[i])
             allowed, filt = nw_entry_allowed(
@@ -294,7 +294,7 @@ def nw_arrows_for_closes(
         t_ext = [b.timestamp for b in closed] + [int(forming.timestamp)]
         j = len(c_ext) - 1
         nw_out, side, arrow, bar_ts = arrow_on_bar(
-            c_ext, t_ext, j, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
+            c_ext, t_ext, j, h=h, window=window, repaint=config.em6_bybit_nw_entry_repaint()
         )
         if side and arrow and bar_ts is not None:
             h_list = [b.high for b in closed]
@@ -539,13 +539,13 @@ def nw_last_closed_arrow_signal(
         np.asarray(c_list, dtype=float),
         h=h,
         window=window,
-        repaint=config.em6_bybit_nw_use_repaint(),
+        repaint=config.em6_bybit_nw_entry_repaint(),
     )
     i0 = max(0, i_last - lookback + 1)
     hit: tuple[int, str, str, int] | None = None
     for i in range(i_last, i0 - 1, -1):
         nw_out, side, arrow, bar_ts = arrow_on_bar(
-            c_list, t_list, i, h=h, window=window, repaint=config.em6_bybit_nw_use_repaint()
+            c_list, t_list, i, h=h, window=window, repaint=config.em6_bybit_nw_entry_repaint()
         )
         if side and arrow and bar_ts is not None and side == required_side:
             hit = (i, arrow, str(side), int(bar_ts))

@@ -108,7 +108,7 @@ def nw_arrows_on_interval(
     t_list = [b.timestamp for b in closed]
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
-    repaint = config.em6_bybit_nw_use_repaint()
+    repaint = config.em6_bybit_nw_entry_repaint()
     out = nw_smoother_line(
         np.asarray(c_list, dtype=float), h=h, window=window, repaint=repaint
     )

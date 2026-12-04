@@ -101,7 +101,7 @@ EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 50)
 EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 30.0)
 EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
 # 0 = не подхватывать чужие позиции с Demo при рестарте (только журнал e6b-).
-EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 1)
+EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 0)
 PUMP_SIGNALS_BOARD_ENABLED = _env_int("PUMP_SIGNALS_BOARD_ENABLED", 0)
 EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 500)
 EM6_BYBIT_NW_BANDWIDTH = _env_float("EM6_BYBIT_NW_BANDWIDTH", 8.0)
@@ -235,6 +235,11 @@ def em6_bybit_nw_use_repaint() -> bool:
     if not em6_bybit_use_nw_smoother():
         return False
     return int(EM6_BYBIT_NW_REPAINT) != 0
+
+
+def em6_bybit_nw_entry_repaint() -> bool:
+    """Вход/скан: endpoint на закрытом баре (без repaint). График — em6_bybit_nw_use_repaint()."""
+    return False
 
 
 def em6_bybit_entry_arrow_lookback_bars() -> int:

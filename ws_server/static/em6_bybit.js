@@ -1449,12 +1449,24 @@
     return lastCandleBars[idx].time;
   }
 
+  function isBotRuleEntry(base) {
+    if (!base || base.kind === "candidate") return false;
+    const oid = String(base.entry_order_id || "");
+    if (!oid.startsWith("e6b-")) return false;
+    if (isNwMode(lastData)) {
+      const ej = parseEntryJson(base);
+      return Number(ej.signal_bar_ts || base.signal_bar_ts || 0) > 0;
+    }
+    return true;
+  }
+
   function entryMarkerRawMs(base) {
     const ej = parseEntryJson(base);
     const exCol = Number(base.opened_at_exchange || 0);
     const exLeg = Number(ej.exchange_opened_ms || 0);
     const opened = Number(base.opened_at || 0);
     const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
+    if (isNwMode(lastData) && signalTs > 0) return signalTs;
     const exchangeMs = exCol > 0 ? exCol : exLeg;
     const MAX_EX_OPEN_SKEW_MS = 6 * 3600 * 1000;
     if (
@@ -1586,12 +1598,18 @@
   function enrichChartCtx(ctx) {
     const sym = ctx?.symbol;
     if (!sym) return ctx;
+    const kind = ctx.kind || (ctx.entry_price ? "open" : "candidate");
     const cand = findCandidate(sym);
     const open = findOpenTrade(sym);
-    const out = { ...ctx };
-    if (open) {
-      Object.assign(out, open);
+  if (kind === "candidate") {
+      return {
+        ...(cand || {}),
+        ...ctx,
+        kind: "candidate",
+      };
     }
+    const out = { ...ctx, kind };
+    if (kind === "open" && open) Object.assign(out, open);
     if ((!out.ema60 || out.ema60 <= 0) && cand?.ema60) out.ema60 = cand.ema60;
     if (!out.peak_stretch && cand?.peak_stretch) out.peak_stretch = cand.peak_stretch;
     if (!out.levels?.length && cand?.levels?.length) out.levels = cand.levels;
@@ -1729,6 +1747,13 @@
       clearEntryVerticalLine();
       return;
     }
+    if (
+      lastChartCtx?.kind === "candidate" ||
+      !isBotRuleEntry(lastChartCtx || {})
+    ) {
+      clearEntryVerticalLine();
+      return;
+    }
     const rawMs =
       Number(entryChartMarker?.eventMs || 0) ||
       entryMarkerRawMs(lastChartCtx || {});
@@ -1833,14 +1858,17 @@
 
   function paintTradePriceLines(base, mark) {
     const entry = Number(base.entry_price || 0);
-    if (entry > 0) {
+    const markBotEntry = base.kind === "open" && isBotRuleEntry(base);
+    if (entry > 0 && base.kind === "open") {
       const isLong = base.side === "long";
       const color = entrySideColor(base.side);
       const title = isLong
         ? `Вход LONG ${fmtEntryPrice(entry)}`
         : `Вход SHORT ${fmtEntryPrice(entry)}`;
       addPriceLine(entry, color, title, { lineWidth: 2 });
-      entryChartMarker = buildEntryChartMarker(base, chartInterval);
+      entryChartMarker = markBotEntry
+        ? buildEntryChartMarker(base, chartInterval)
+        : null;
       syncChartMarkers();
     } else {
       entryChartMarker = null;
