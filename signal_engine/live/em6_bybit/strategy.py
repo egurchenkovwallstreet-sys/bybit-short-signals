@@ -31,8 +31,17 @@ from signal_engine.live.em6_bybit.grid_entry import (
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
 from signal_engine.live.em6_bybit.em6_scan_schedule import (
     entry_scan_slot_key,
+    nb2_entry_m3_bar_open_ms,
     smoother_entry_m5_bar_open_ms,
 )
+from signal_engine.live.em6_bybit.nb2_entry import (
+    nb2_entry_snapshot,
+    nb2_stoch_candidates,
+    nb2_unified_queue,
+    scan_nb2_m3_entries,
+)
+from signal_engine.live.em6_bybit.nb2_stats import nb2_closed_rows, nb2_summary_stats
+from signal_engine.live.em6_bybit.nb2_store import Nb2Store
 from signal_engine.live.em6_bybit.rest_nw_universe import (
     StochWatchCandidate,
     scan_nw_arrows,
@@ -96,11 +105,13 @@ class LiveOpen:
     be_plus_stop_price: float = 0.0
     entry_order_id: str = ""
     entry_json: dict[str, Any] = field(default_factory=dict)
+    trade_line: str = "nb1"  # nb1 | nb2
 
 
 @dataclass
 class Em6BybitStrategy:
     store: Em6BybitStore = field(default_factory=Em6BybitStore)
+    nb2_store: Nb2Store = field(default_factory=Nb2Store)
     broker: Em6BybitBroker = field(default_factory=Em6BybitBroker)
     open_trades: dict[str, LiveOpen] = field(default_factory=dict)
     _conn: Any = None
@@ -117,6 +128,10 @@ class Em6BybitStrategy:
     _last_entry_slot: str = ""
     _last_entry_m5_bar_ms: int = -1
     _entry_scan_bar_ms: int = -1
+    _last_nb2_m3_bar_ms: int = -1
+    _nb2_entry_scan_running: bool = False
+    _acted_signal_bar_nb2: dict[str, int] = field(default_factory=dict)
+    _open_exec_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _last_universe_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
     _triple_stoch_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
     _last_triple_stoch_watch: dict[str, NwCandidateWatch] = field(
@@ -158,6 +173,35 @@ class Em6BybitStrategy:
             mode,
             len(self.open_trades),
         )
+
+    def _update_open_journal(self, live: LiveOpen, fields: dict[str, Any]) -> None:
+        if self._conn is None:
+            return
+        if live.trade_line == "nb2":
+            nb2_keys = {
+                k: v
+                for k, v in fields.items()
+                if k
+                in {
+                    "stop_price",
+                    "best_price",
+                    "worst_price",
+                    "max_roe",
+                    "min_roe",
+                    "last_exchange_stop",
+                    "margin",
+                    "entry_price",
+                    "qty",
+                    "opened_at",
+                    "entry_json",
+                    "entry_snapshot",
+                }
+            }
+            if nb2_keys:
+                self.nb2_store.update_open(self._conn, live.id, nb2_keys)
+        else:
+            self._update_open_journal(live, fields)
+
     def close(self) -> None:
         if self._conn is not None:
             self._conn.close()
@@ -329,6 +373,14 @@ class Em6BybitStrategy:
             if config.em6_bybit_use_nw_smoother():
                 self._ensure_nw_hard_stop(live, pos)
 
+        if config.em6_nb2_enabled():
+            for row in self.nb2_store.all_open(self._conn):
+                sym = str(row["symbol"])
+                if sym not in by_sym or sym in self.open_trades:
+                    continue
+                row_d = row if isinstance(row, dict) else dict(row)
+                self._load_live(row_d)
+
         for sym, pos in by_sym.items():
             if sym in self.open_trades:
                 continue
@@ -357,6 +409,8 @@ class Em6BybitStrategy:
         for sym, live in list(self.open_trades.items()):
             if sym not in positions or float(positions[sym].get("size") or 0) <= 0:
                 row = db_open.get(sym) or self.store.open_by_symbol(self._conn, sym)
+                if not row and config.em6_nb2_enabled():
+                    row = self.nb2_store.open_by_symbol(self._conn, sym)
                 if row:
                     row = row if isinstance(row, dict) else dict(row)
                     self._finalize_closed(
@@ -413,6 +467,11 @@ class Em6BybitStrategy:
             ),
             be_plus_stop_price=float(
                 (self._parse_entry_json(row) or {}).get("be_plus_stop_price") or 0
+            ),
+            trade_line=(
+                "nb2"
+                if str(row.get("entry_order_id") or "").startswith("e6b2-")
+                else "nb1"
             ),
         )
         self._try_relink_e6b_order(self.open_trades[sym])
@@ -653,6 +712,7 @@ class Em6BybitStrategy:
                         exchange_opened_ms=int(pos.get("open_time_ms") or 0),
                     )
                 ),
+                "strategy_line": live.trade_line if live else "nb1",
                 **trail_fields,
             }
             rows.append(row)
@@ -661,7 +721,8 @@ class Em6BybitStrategy:
 
     @staticmethod
     def _is_bot_open_order(order_id: str | None) -> bool:
-        return str(order_id or "").startswith("e6b-")
+        oid = str(order_id or "")
+        return oid.startswith("e6b-") or oid.startswith("e6b2-")
 
     @staticmethod
     def _is_bot_managed_open(
@@ -670,8 +731,9 @@ class Em6BybitStrategy:
         bot_opened_ms: int = 0,
         exchange_opened_ms: int = 0,
     ) -> bool:
-        """Управляем только входы бота (e6b-…), не чужие позиции с биржи."""
-        return str(entry_order_id or "").startswith("e6b-")
+        """Управляем только входы бота (e6b- / e6b2-…), не чужие позиции с биржи."""
+        oid = str(entry_order_id or "")
+        return oid.startswith("e6b-") or oid.startswith("e6b2-")
 
     @staticmethod
     def _is_rule_based_journal_open(row: dict[str, Any]) -> bool:
@@ -771,7 +833,7 @@ class Em6BybitStrategy:
     def _patch_entry_json(self, live: LiveOpen, patch: dict[str, Any]) -> None:
         base = self._ensure_entry_json_meta(live)
         live.entry_json = {**base, **patch}
-        self.store.update_open(self._conn, live.id, {"entry_json": live.entry_json})
+        self._update_open_journal(live, {"entry_json": live.entry_json})
 
     def _resolve_open_fill_ms(
         self, pos: dict[str, Any], live: LiveOpen | None
@@ -1343,7 +1405,7 @@ class Em6BybitStrategy:
             "max_roe": peak_exc,
             "min_roe": trough_exc,
         }
-        self.store.update_open(self._conn, live.id, fields)
+        self._update_open_journal(live, fields)
         ex_roe = self._roe_from_position(exchange_pos) if exchange_pos else None
         now_ms = int(time.time() * 1000)
         ref_tick = mark if mark > 0 else last
@@ -1450,11 +1512,20 @@ class Em6BybitStrategy:
         if live and live.entry_json:
             sb = int((live.entry_json or {}).get("signal_bar_ts") or 0)
             if sb > 0:
-                self._acted_signal_bar[symbol] = sb
-        self.store.close_trade(
-            self._conn,
-            int(row["id"]),
-            {
+                if live.trade_line == "nb2":
+                    self._acted_signal_bar_nb2[symbol] = sb
+                else:
+                    self._acted_signal_bar[symbol] = sb
+        trade_line = (
+            live.trade_line
+            if live
+            else (
+                "nb2"
+                if str(row.get("entry_order_id") or "").startswith("e6b2-")
+                else "nb1"
+            )
+        )
+        close_payload = {
                 "closed_at": now,
                 "exit_price": exit_p,
                 "exit_reason": reason if pnl is not None else f"{reason}_await_exchange",
@@ -1491,9 +1562,11 @@ class Em6BybitStrategy:
                 "stop_price": live.stop_price if live else row.get("stop_price"),
                 "best_price": live.best_price if live else row.get("best_price"),
                 "worst_price": live.worst_price if live else row.get("worst_price"),
-                "exit_json": {"sync": reason},
-            },
-        )
+        }
+        if trade_line == "nb2":
+            self.nb2_store.close_trade(self._conn, int(row["id"]), close_payload)
+        else:
+            self.store.close_trade(self._conn, int(row["id"]), close_payload)
         if pnl is None:
             self._sync_closed_journal_from_exchange()
 
@@ -1505,9 +1578,15 @@ class Em6BybitStrategy:
             return
         for sym in list(self.open_trades.keys()):
             if sym not in on_ex:
-                row = self.store.open_by_symbol(self._conn, sym) or {
-                    "id": self.open_trades[sym].id,
+                live = self.open_trades[sym]
+                row = (
+                    self.nb2_store.open_by_symbol(self._conn, sym)
+                    if live.trade_line == "nb2"
+                    else self.store.open_by_symbol(self._conn, sym)
+                ) or {
+                    "id": live.id,
                     "symbol": sym,
+                    "entry_order_id": live.entry_order_id,
                 }
                 self._finalize_closed(sym, row, reason="trailing_stop")
 
@@ -1925,6 +2004,125 @@ class Em6BybitStrategy:
                 )
         return out
 
+    def _nb2_candidate_queue(self) -> list[tuple[int, NwCandidateWatch]]:
+        with self._universe_lock:
+            triple = dict(self._triple_stoch_watch)
+            quad = dict(self._quad_stoch_watch)
+        skip = set(self.open_trades.keys())
+        return nb2_unified_queue(triple, quad, skip_symbols=skip)
+
+    def _handle_nb2_closed_arrow(
+        self,
+        states: dict[str, SymbolState],
+        sig: Any,
+        now_ms: int,
+        *,
+        tier: int,
+        watch: NwCandidateWatch,
+    ) -> None:
+        from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal
+
+        if not isinstance(sig, NwArrowSignal) or sig.pending:
+            return
+        if sig.symbol in self.open_trades:
+            return
+        if self._entry_scan_running:
+            return
+        bars_ago = (sig.entry_filters or {}).get("entry_arrow_bars_ago")
+        if bars_ago is not None and int(bars_ago) != 0:
+            return
+        bar_close_ms = int(sig.bar_ts) + 180_000
+        if now_ms > bar_close_ms + config.em6_bybit_smoother_signal_max_age_ms():
+            return
+        if self._acted_signal_bar_nb2.get(sig.symbol) == sig.bar_ts:
+            return
+        st = states.setdefault(sig.symbol, SymbolState(sig.symbol))
+        if not st.last_price or st.last_price <= 0:
+            st.last_price = sig.close
+        if self._open_count() >= config.em6_bybit_max_open_trades():
+            return
+        ej = sig.to_entry_json()
+        ej["strategy_line"] = "nb2"
+        ej["nb2_tier"] = tier
+        snap = nb2_entry_snapshot(watch, tier, sig)
+        self._acted_signal_bar_nb2[sig.symbol] = sig.bar_ts
+        self._execute_open(
+            sig.symbol,
+            st,
+            sig.side,
+            now_ms,
+            0.0,
+            entry_json=ej,
+            nw_arrow=True,
+            trade_line="nb2",
+            nb2_snapshot=snap,
+        )
+
+    def _nb2_entry_scan_worker(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        try:
+            for _ in range(90):
+                with self._universe_lock:
+                    if not self._entry_scan_running:
+                        break
+                time.sleep(0.5)
+            else:
+                log.warning("em6 bybit NB2 entry scan: NB1 scan still running, skip bar")
+                return
+            http = self._em6_async_http()
+            queue = self._nb2_candidate_queue()
+            if not queue:
+                return
+            tier_by_sym = {w.symbol: tier for tier, w in queue}
+            watch_by_sym = {w.symbol: w for tier, w in queue}
+            entries = scan_nb2_m3_entries(
+                http,
+                now_ms=now_ms,
+                candidates=nb2_stoch_candidates(queue),
+            )
+            for sig in entries:
+                if sig.symbol in self.open_trades:
+                    continue
+                w = watch_by_sym.get(sig.symbol)
+                if w is None:
+                    continue
+                self._handle_nb2_closed_arrow(
+                    states,
+                    sig,
+                    now_ms,
+                    tier=int(tier_by_sym.get(sig.symbol, 3)),
+                    watch=w,
+                )
+        except Exception:
+            log.exception("em6 bybit NB2 entry scan")
+        finally:
+            with self._universe_lock:
+                self._nb2_entry_scan_running = False
+                if self._entry_scan_bar_ms_nb2 >= 0:
+                    self._last_nb2_m3_bar_ms = self._entry_scan_bar_ms_nb2
+                    self._entry_scan_bar_ms_nb2 = -1
+
+    def _schedule_nb2_entry_scan_if_slot(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        if not config.em6_nb2_enabled() or not self.broker.configured():
+            return
+        bar_open = nb2_entry_m3_bar_open_ms(now_ms)
+        if bar_open is None or bar_open == self._last_nb2_m3_bar_ms:
+            return
+        with self._universe_lock:
+            if self._nb2_entry_scan_running or self._entry_scan_running:
+                return
+            self._nb2_entry_scan_running = True
+            self._entry_scan_bar_ms_nb2 = bar_open
+        threading.Thread(
+            target=self._nb2_entry_scan_worker,
+            args=(states, now_ms),
+            daemon=True,
+            name="em6-nb2-entry-scan",
+        ).start()
+
     def _refresh_universe_nw(
         self,
         states: dict[str, SymbolState],
@@ -2229,14 +2427,19 @@ class Em6BybitStrategy:
         *,
         entry_json: dict[str, Any] | None = None,
         nw_arrow: bool = False,
+        trade_line: str = "nb1",
+        nb2_snapshot: dict[str, Any] | None = None,
     ) -> None:
         price = float(state.last_price or 0)
         if price <= 0:
             return
+        with self._open_exec_lock:
+            if symbol in self.open_trades:
+                return
         if self._open_count() >= config.em6_bybit_max_open_trades():
             return
         w = self._watch.get(symbol)
-        if config.em6_bybit_use_nw_smoother() and not nw_arrow:
+        if trade_line == "nb1" and config.em6_bybit_use_nw_smoother() and not nw_arrow:
             return
         if config.em6_bybit_use_nw_smoother() and nw_arrow:
             ej_chk = dict(entry_json or {})
@@ -2300,7 +2503,8 @@ class Em6BybitStrategy:
                     ema = row[3]
             peak_st = float(w.peak_stretch if w and hasattr(w, "peak_stretch") else stretch)  # type: ignore[union-attr]
             grid_levels = build_grid_levels(ema, side, peak_st, stretch) if ema > 0 else []
-        link = f"e6b-{symbol}-{now_ms}"[:36]
+        oid_prefix = "e6b2" if trade_line == "nb2" else "e6b"
+        link = f"{oid_prefix}-{symbol}-{now_ms}"[:36]
         try:
             resp, qty, margin, notional = self.broker.open_market_fixed_notional(
                 symbol, side, price, link
@@ -2346,26 +2550,31 @@ class Em6BybitStrategy:
         fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
         entry_json = dict(entry_json or {})
         entry_json["entry_fill_ms"] = fill_ms
-        tid = self.store.insert_open(
-            self._conn,
-            {
-                "symbol": symbol,
-                "side": side,
-                "opened_at": fill_ms,
-                "entry_price": price,
-                "qty": qty,
-                "margin": margin,
-                "leverage": lev,
-                "stop_price": stop,
-                "best_price": price,
-                "worst_price": price,
-                "max_roe": 0.0,
-                "min_roe": 0.0,
-                "entry_order_id": link,
-                "last_exchange_stop": last_exchange_stop,
-                "entry_json": entry_json or {},
-            },
-        )
+        entry_json.setdefault("strategy_line", trade_line)
+        if trade_line == "nb2":
+            entry_json["entry_mode"] = "nb2_mtf_m3"
+        open_row = {
+            "symbol": symbol,
+            "side": side,
+            "opened_at": fill_ms,
+            "entry_price": price,
+            "qty": qty,
+            "margin": margin,
+            "leverage": lev,
+            "stop_price": stop,
+            "best_price": price,
+            "worst_price": price,
+            "max_roe": 0.0,
+            "min_roe": 0.0,
+            "entry_order_id": link,
+            "last_exchange_stop": last_exchange_stop,
+            "entry_json": entry_json or {},
+        }
+        if trade_line == "nb2":
+            open_row["entry_snapshot"] = dict(nb2_snapshot or {})
+            tid = self.nb2_store.insert_open(self._conn, open_row)
+        else:
+            tid = self.store.insert_open(self._conn, open_row)
         init_trail = em6_bybit_initial_trail_roe_pct()
         if config.em6_bybit_use_nw_smoother():
             init_trail = 0.0
@@ -2390,15 +2599,19 @@ class Em6BybitStrategy:
             grid_levels=grid_levels,
             entry_order_id=link,
             entry_json=entry_json,
+            trade_line=trade_line,
         )
         self.open_trades[symbol] = live
-        self.store.update_open(
-            self._conn,
-            tid,
+        self._update_open_journal(
+            live,
             {"locked_stop_roe": init_trail, "profit_lock_armed": 0},
         )
         if nw_arrow and entry_json.get("signal_bar_ts"):
-            self._acted_signal_bar[symbol] = int(entry_json["signal_bar_ts"])
+            sb = int(entry_json["signal_bar_ts"])
+            if trade_line == "nb2":
+                self._acted_signal_bar_nb2[symbol] = sb
+            else:
+                self._acted_signal_bar[symbol] = sb
         elif config.em6_bybit_use_nw_entry() and isinstance(w, NwCandidateWatch):
             self._acted_signal_bar[symbol] = w.signal_bar_ts
         self._watch.pop(symbol, None)
@@ -2551,6 +2764,7 @@ class Em6BybitStrategy:
         if config.em6_bybit_use_nw_smoother():
             self._schedule_watch_scan_if_slot(states, now_ms)
             self._schedule_entry_scan_if_slot(states, now_ms)
+            self._schedule_nb2_entry_scan_if_slot(states, now_ms)
         elif config.em6_bybit_use_nw_entry():
             self._schedule_universe_scan(states, now_ms)
         elif self._last_universe_ms < 0 or now_ms - self._last_universe_ms >= config.EM6_BYBIT_UNIVERSE_SCAN_MS:
@@ -2630,11 +2844,27 @@ class Em6BybitStrategy:
                     }
                 )
         unrealized_total = sum(float(r.get("unrealised_pnl") or 0) for r in open_rows)
-        closed_stats = summary_from_closed(closed)
+
+        def _row_is_nb2(r: dict[str, Any]) -> bool:
+            if str(r.get("strategy_line") or "") == "nb2":
+                return True
+            if str(r.get("source") or "") == "nb2_journal":
+                return True
+            return str(r.get("entry_order_id") or "").startswith("e6b2-")
+
+        nb1_open_rows = [r for r in open_rows if not _row_is_nb2(r)]
+        nb2_open_rows = [r for r in open_rows if _row_is_nb2(r)]
+        unreal_nb1 = sum(float(r.get("unrealised_pnl") or 0) for r in nb1_open_rows)
+        unreal_nb2 = sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open_rows)
+
+        closed_nb1 = [r for r in closed if not _row_is_nb2(r)]
+        closed_nb2 = nb2_closed_rows(limit=200) if config.em6_nb2_enabled() else []
+        closed_stats = summary_from_closed(closed_nb1)
+        nb2_stats = nb2_summary_stats(closed_nb2) if config.em6_nb2_enabled() else {}
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
         equity = wallet_bal + unrealized_total
         perf = performance_periods(
-            closed,
+            closed_nb1,
             wallet_usdt=wallet_bal,
             unrealized=unrealized_total,
             now_ms=now_ms,
@@ -2642,14 +2872,43 @@ class Em6BybitStrategy:
             wallet_baseline_usd=resolve_wallet_baseline_usd(),
             wallet_equity_usd=equity,
         )
-        n_closed = int(closed_stats["closed_trades"])
+        perf_nb1 = performance_periods(
+            closed_nb1,
+            wallet_usdt=wallet_bal,
+            unrealized=unreal_nb1,
+            now_ms=now_ms,
+            stats_epoch_ms=resolve_stats_since_ms(),
+        )
+        perf_nb2 = (
+            performance_periods(
+                closed_nb2,
+                wallet_usdt=wallet_bal,
+                unrealized=unreal_nb2,
+                now_ms=now_ms,
+                stats_epoch_ms=resolve_stats_since_ms(),
+            )
+            if config.em6_nb2_enabled()
+            else {}
+        )
+        n_closed = int(closed_stats["closed_trades"]) + int(
+            nb2_stats.get("closed_trades") or 0
+        )
+        total_pnl_closed = round(
+            float(closed_stats.get("total_pnl_closed") or 0)
+            + float(nb2_stats.get("total_pnl_closed") or 0),
+            2,
+        )
         closed_from_exchange = bool(
-            closed and str(closed[0].get("source") or "") == "bybit"
+            closed_nb1 and str(closed_nb1[0].get("source") or "") == "bybit"
         )
         cand_rows = []
         by_column: dict[str, list[dict]] = {}
         with self._universe_lock:
-            scan_in_progress = self._universe_scan_running or self._entry_scan_running
+            scan_in_progress = (
+                self._universe_scan_running
+                or self._entry_scan_running
+                or self._nb2_entry_scan_running
+            )
             live_watch = [
                 w for w in self._watch.values() if w.symbol not in self.open_trades
             ]
@@ -2770,6 +3029,40 @@ class Em6BybitStrategy:
                     {"label": "4TF ▲ long", "candidates": long4},
                     {"label": "4TF ▼ short", "candidates": short4},
                 ]
+        nb2_cand_rows: list[dict[str, Any]] = []
+        nb2_columns: list[dict[str, Any]] = []
+        if config.em6_nb2_enabled() and config.em6_bybit_use_nw_smoother():
+            from signal_engine.live.em6_bybit.nw_entry_filters import (
+                sort_candidates_by_stoch,
+            )
+
+            for tier, w in self._nb2_candidate_queue():
+                if hasattr(w, "to_view"):
+                    v = w.to_view()
+                    if self._skip_stale_candidate_view(v):
+                        continue
+                    v["nb2_tier"] = tier
+                    v["strategy_line"] = "nb2"
+                    nb2_cand_rows.append(v)
+            nb2_cand_rows = sort_candidates_by_stoch(nb2_cand_rows)
+            nb2_long4 = [
+                r for r in nb2_cand_rows if r.get("nb2_tier") == 4 and r.get("side") == "long"
+            ]
+            nb2_short4 = [
+                r for r in nb2_cand_rows if r.get("nb2_tier") == 4 and r.get("side") == "short"
+            ]
+            nb2_long3 = [
+                r for r in nb2_cand_rows if r.get("nb2_tier") == 3 and r.get("side") == "long"
+            ]
+            nb2_short3 = [
+                r for r in nb2_cand_rows if r.get("nb2_tier") == 3 and r.get("side") == "short"
+            ]
+            nb2_columns = [
+                {"label": "NB2 · 4TF long", "candidates": nb2_long4},
+                {"label": "NB2 · 4TF short", "candidates": nb2_short4},
+                {"label": "NB2 · 3TF long", "candidates": nb2_long3},
+                {"label": "NB2 · 3TF short", "candidates": nb2_short3},
+            ]
         if config.em6_bybit_use_nw_smoother():
             arrow_iv = config.em6_bybit_entry_arrow_interval()
             arrow_lbl = f"{arrow_iv}m" if arrow_iv.isdigit() else arrow_iv
@@ -2798,14 +3091,27 @@ class Em6BybitStrategy:
                 "open_trades": len(open_rows),
                 "closed_trades": n_closed,
                 "win_rate": closed_stats["win_rate"],
-                "total_pnl_closed": closed_stats["total_pnl_closed"],
+                "total_pnl_closed": total_pnl_closed,
                 "total_unrealised_pnl": round(unrealized_total, 2),
+                "nb1_pnl_closed": closed_stats.get("total_pnl_closed"),
+                "nb2_pnl_closed": nb2_stats.get("total_pnl_closed"),
+                "nb1_open_trades": len(nb1_open_rows),
+                "nb2_open_trades": len(nb2_open_rows),
+                "nb1_closed_trades": closed_stats.get("closed_trades"),
+                "nb2_closed_trades": nb2_stats.get("closed_trades"),
+                "nb1_unrealised_pnl": round(unreal_nb1, 2),
+                "nb2_unrealised_pnl": round(unreal_nb2, 2),
+                "nb1_performance": perf_nb1,
+                "nb2_performance": perf_nb2,
+                "nb2_enabled": config.em6_nb2_enabled(),
+                "nb2_queue_count": len(nb2_cand_rows),
                 "watch_count": len(cand_rows),
                 "triple_stoch_count": len(triple_stoch_rows),
                 "quad_stoch_count": len(quad_stoch_rows),
                 "universe_scan_in_progress": scan_in_progress,
                 "watch_scan_in_progress": self._universe_scan_running,
                 "entry_scan_in_progress": self._entry_scan_running,
+                "nb2_entry_scan_in_progress": self._nb2_entry_scan_running,
                 "watch_list_stale": watch_stale,
                 "watch_scan_progress": {
                     "found": watch_found,
@@ -2849,6 +3155,10 @@ class Em6BybitStrategy:
             "triple_stoch_columns": triple_stoch_columns,
             "quad_stoch_candidates": quad_stoch_rows,
             "quad_stoch_columns": quad_stoch_columns,
-            "open_trades": open_rows,
-            "closed_trades": closed[:200],
+            "open_trades": nb1_open_rows,
+            "closed_trades": closed_nb1[:200],
+            "nb2_candidates": nb2_cand_rows,
+            "nb2_columns": nb2_columns,
+            "nb2_open_trades": nb2_open_rows,
+            "nb2_closed_trades": closed_nb2,
         }

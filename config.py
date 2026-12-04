@@ -113,6 +113,8 @@ EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
 # Таймфрейм стоха/флэта/претендента (M15) и отдельно NW-стрелка входа (по умолчанию M5).
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
 EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
+# NB2: 3TF/4TF стох + вход NW на M3 (приоритет ниже NB1).
+EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 1)
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
@@ -161,6 +163,10 @@ def em6_bybit_use_nw_smoother() -> bool:
         "nw_smooth",
         "nw_smoothers",
     )
+
+
+def em6_nb2_enabled() -> bool:
+    return em6_bybit_use_nw_smoother() and int(EM6_NB2_ENABLED) > 0
 
 
 def em6_bybit_max_open_trades() -> int:

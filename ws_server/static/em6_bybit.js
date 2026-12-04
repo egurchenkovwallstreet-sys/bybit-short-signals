@@ -40,6 +40,10 @@
     "quad_stoch_candidates",
     "quad_stoch_columns",
     "open_trades",
+    "nb2_candidates",
+    "nb2_columns",
+    "nb2_open_trades",
+    "nb2_closed_trades",
   ];
 
   function stabilizeBoardSnapshot(incoming) {
@@ -640,7 +644,8 @@
       <div class="paper-card em6b-metric-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых (всего)</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">PnL NB1 / NB2</span><div class="value em6b-patch-pnl-lines"><span class="${pnlClass(s.nb1_pnl_closed)}">$${num(s.nb1_pnl_closed ?? 0)}</span> · <span class="${pnlClass(s.nb2_pnl_closed)}">$${num(s.nb2_pnl_closed ?? 0)}</span></div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Претенденты</span><div class="value em6b-patch-watch">${
         s.watch_count ?? 0
       }</div><span class="hint em6b-patch-watch-hint">${watchScanHintText(s)}</span></div>
@@ -824,9 +829,32 @@
     const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30;
     const d60 = c.stoch_d_60 ?? ej.stoch_d_60;
     const d240 = c.stoch_d_240 ?? ej.stoch_d_240;
-    let s = `${c.symbol}:${c.side}:${d15}:${d30}:${d60}`;
+    const tier = c.nb2_tier != null ? `t${c.nb2_tier}:` : "";
+    let s = `${tier}${c.symbol}:${c.side}:${d15}:${d30}:${d60}`;
     if (include4h) s += `:${d240}`;
     return s;
+  }
+
+  function nb2StatusText(s, rows) {
+    const scan = !!s.nb2_entry_scan_in_progress;
+    if (scan) return "скан входа M3…";
+    const n = Number(s.nb2_queue_count ?? rows?.length ?? 0);
+    return n > 0 ? `в очереди ${n}` : "очередь пуста";
+  }
+
+  function nb2ListItem(c) {
+    const include4h = c.nb2_tier === 4;
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const d15 = c.stoch_d_m15 ?? ej.stoch_d_m15;
+    const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30;
+    const d60 = c.stoch_d_60 ?? ej.stoch_d_60;
+    const d240 = c.stoch_d_240 ?? ej.stoch_d_240;
+    const fmt = (v) => (v == null || v === "" ? "—" : Number(v).toFixed(1));
+    let sub = `D M15 ${fmt(d15)} · M30 ${fmt(d30)} · 1h ${fmt(d60)}`;
+    if (include4h) sub += ` · 4h ${fmt(d240)}`;
+    const sym = String(c.symbol || "").replace(/"/g, "");
+    const tier = include4h ? "4TF" : "3TF";
+    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${tier} · ${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
   }
 
   function mtfPanelsSignature(panels, include4h) {
@@ -923,6 +951,37 @@
     );
   }
 
+  function renderNb2Panels(data) {
+    const panel = document.querySelector(".em6b-nb2-panel");
+    const enabled = data.summary?.nb2_enabled !== false;
+    if (panel) panel.hidden = !enabled;
+    if (!enabled) return;
+    renderMtfStochPanels(
+      "em6b-nb2-grid",
+      "em6b-nb2-title",
+      "em6b-nb2-status",
+      data,
+      {
+        titleText: "NB2 · очередь 4TF→3TF, вход NW M3",
+        columnsKey: "nb2_columns",
+        candidatesKey: "nb2_candidates",
+        listItem: nb2ListItem,
+        include4h: true,
+        defaultPanels: [
+          { label: "NB2 · 4TF long", candidates: [] },
+          { label: "NB2 · 4TF short", candidates: [] },
+          { label: "NB2 · 3TF long", candidates: [] },
+          { label: "NB2 · 3TF short", candidates: [] },
+        ],
+      }
+    );
+    const status = document.getElementById("em6b-nb2-status");
+    if (status) {
+      const t = nb2StatusText(data.summary || {}, data.nb2_candidates || []);
+      if (status.textContent !== t) status.textContent = t;
+    }
+  }
+
   function renderQuadStochPanels(data) {
     renderMtfStochPanels(
       "em6b-quad-stoch-grid",
@@ -1008,6 +1067,7 @@
   function renderCandidates(data) {
     renderTripleStochPanels(data);
     renderQuadStochPanels(data);
+    renderNb2Panels(data);
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
     const title = document.getElementById("em6b-cand-title");
@@ -1025,7 +1085,9 @@
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
     const arrLbl = chartTfLabel(s.entry_arrow_interval || "5");
-    if (title) title.textContent = `Претенденты (%D M15 + 4h, вход NW ${arrLbl})`;
+    if (title) {
+      title.textContent = `NB1 · претенденты (%D M15 + 4h, вход NW ${arrLbl})`;
+    }
     const statusText = candidateStatusText(s, cands, cols, watchScan);
     if (candStatus && candStatus.textContent !== statusText) {
       candStatus.textContent = statusText;
@@ -2865,6 +2927,16 @@
       });
       bindChartHoverPrefetch(open, "tr.em6b-open-row");
     }
+    const nb2OpenTbl = document.getElementById("em6b-nb2-open");
+    if (nb2OpenTbl && !nb2OpenTbl.dataset.chartBound) {
+      nb2OpenTbl.dataset.chartBound = "1";
+      nb2OpenTbl.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.em6b-open-row");
+        if (!tr) return;
+        openChartForSymbol(tr.getAttribute("data-symbol"));
+      });
+      bindChartHoverPrefetch(nb2OpenTbl, "tr.em6b-open-row");
+    }
     const closedTbl = document.getElementById("em6b-closed");
     if (closedTbl && !closedTbl.dataset.chartBound) {
       closedTbl.dataset.chartBound = "1";
@@ -2928,6 +3000,23 @@
       patchTradeTable(open, OPEN_TABLE_SHELL, openSorted, rowOpen, 12);
       bindChartClicks();
       markChartSelectedRow(selectedChartSymbol);
+    }
+    const nb2Open = document.getElementById("em6b-nb2-open");
+    const nb2Closed = document.getElementById("em6b-nb2-closed");
+    if (nb2Open) {
+      const rows = [...(data.nb2_open_trades || [])].sort(
+        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+      );
+      patchTradeTable(nb2Open, OPEN_TABLE_SHELL, rows, rowOpen, 12);
+    }
+    if (nb2Closed) {
+      const rows = [...(data.nb2_closed_trades || [])].sort((a, b) => {
+        const tb = Number(b.closed_at) || 0;
+        const ta = Number(a.closed_at) || 0;
+        if (tb !== ta) return tb - ta;
+        return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+      });
+      patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
     }
     if (closed) {
       const closedSorted = [...(data.closed_trades || [])].sort((a, b) => {

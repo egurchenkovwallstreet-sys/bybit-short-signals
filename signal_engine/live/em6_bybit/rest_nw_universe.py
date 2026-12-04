@@ -738,6 +738,7 @@ def scan_stoch_entries_for_watch(
     *,
     now_ms: int,
     watch: list[StochWatchCandidate],
+    arrow_interval: str | None = None,
 ) -> list[NwArrowSignal]:
     """Лёгкий проход: M5 NW только для символов в watch."""
     import time as _time
@@ -746,7 +747,7 @@ def scan_stoch_entries_for_watch(
         return []
     t0 = _time.time()
     stoch_iv = config.em6_bybit_entry_interval()
-    arrow_iv = config.em6_bybit_entry_arrow_interval()
+    arrow_iv = str(arrow_interval or config.em6_bybit_entry_arrow_interval())
     need = config.em6_bybit_nw_kline_limit()
     log.info(
         "em6 entry scan start: %s symbols (%sm NW)",

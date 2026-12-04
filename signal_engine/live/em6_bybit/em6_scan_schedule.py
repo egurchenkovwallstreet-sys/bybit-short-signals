@@ -31,3 +31,13 @@ def smoother_entry_arrow_bar_open_ms(now_ms: int) -> int | None:
 
 # Совместимость со старыми импортами
 smoother_entry_m5_bar_open_ms = smoother_entry_arrow_bar_open_ms
+
+
+def nb2_entry_m3_bar_open_ms(now_ms: int) -> int | None:
+    """Закрытая M3 для NB2 (180s bar)."""
+    bar_ms = 180_000
+    boundary = (now_ms // bar_ms) * bar_ms
+    age = now_ms - boundary
+    if age < config.em6_bybit_entry_m5_settle_ms():
+        return None
+    return boundary - bar_ms
