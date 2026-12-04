@@ -293,7 +293,13 @@
 
   function ensureTableHead(table, headHtml) {
     if (!table) return null;
-    if (!table.querySelector("thead")) table.innerHTML = headHtml;
+    const probe = document.createElement("table");
+    probe.innerHTML = headHtml;
+    const needCols = probe.querySelector("thead tr")?.children.length ?? 0;
+    const haveCols = table.querySelector("thead tr")?.children.length ?? 0;
+    if (!table.querySelector("thead") || (needCols > 0 && needCols !== haveCols)) {
+      table.innerHTML = headHtml;
+    }
     return table.querySelector("tbody");
   }
 
@@ -715,7 +721,7 @@
       <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>$${num(r.notional_usd)}</td>
       <td>${num(r.margin)}</td>
-      <td>${ts(openPositionEventMs(r))}</td>
+      <td class="paper-time">${ts(openPositionEventMs(r))}</td>
     </tr>`;
   }
 
@@ -2700,10 +2706,10 @@
   const CLOSED_TABLE_SHELL = `<colgroup>
         <col class="col-c-sym"><col class="col-c-side"><col class="col-c-px"><col class="col-c-px">
         <col class="col-c-pnl"><col class="col-c-roe"><col class="col-c-exc"><col class="col-c-exc">
-        <col class="col-c-src"><col class="col-c-time"></colgroup>
+        <col class="col-c-src"><col class="col-c-time"><col class="col-c-time"></colgroup>
         <thead><tr>
-        <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
-        <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
+        <th>Symbol</th><th>Стор.</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
+        <th>Макс</th><th>Мин</th><th>Ист.</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
 
   function renderTables(data) {
     const open = document.getElementById("em6b-open");

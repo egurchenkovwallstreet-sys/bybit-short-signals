@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NW · Bybit Demo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261204stoch4">
+  <link rel="stylesheet" href="/static/styles.css?v=20261204tradesscroll">
 </head>
 <body>
   <header class="topbar">
@@ -58,7 +58,7 @@
     <section class="paper-panel">
       <h3>Открытые позиции</h3>
       <p id="em6b-source-note" class="quiet em6b-source-note">—</p>
-      <div class="table-wrap paper-scroll"><table id="em6b-open" class="paper-table em6b-open-selectable"></table></div>
+      <div class="table-wrap paper-scroll em6b-trades-scroll"><table id="em6b-open" class="paper-table em6b-open-selectable"></table></div>
       <div id="em6b-chart-wrap" class="em6b-chart-wrap" hidden>
         <div class="em6b-chart-head">
           <h4 id="em6b-chart-title"></h4>
@@ -76,7 +76,7 @@
     </section>
     <section class="paper-panel">
       <h3>Закрытые сделки</h3>
-      <div class="table-wrap paper-scroll"><table id="em6b-closed" class="paper-table"></table></div>
+      <div class="table-wrap paper-scroll em6b-trades-scroll"><table id="em6b-closed" class="paper-table"></table></div>
     </section>
   </section>
 
@@ -84,7 +84,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261203entryv"></script>
-  <script src="/static/em6_bybit.js?v=20261204stable"></script>
+  <script src="/static/em6_bybit.js?v=20261204tradesscroll"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>

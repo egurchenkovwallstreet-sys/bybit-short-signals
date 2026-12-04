@@ -40,6 +40,7 @@ while IFS= read -r f; do
       ;;
     signal_engine/*)
       restart_engine=true
+      restart_ws=true
       ;;
     ws_server/*)
       restart_ws=true
