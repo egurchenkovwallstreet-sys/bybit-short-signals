@@ -1972,6 +1972,29 @@ th { cursor: pointer; color: var(--muted); }
   padding: 12px 14px;
 }
 .paper-panel h3 { margin: 0 0 6px; font-size: 15px; }
+#em6b-quad-stoch-grid.em6b-triple-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 6px;
+  width: 100%;
+}
+#em6b-quad-stoch-grid .em6b-cand-pane {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: clamp(180px, 22vh, 240px);
+  max-height: clamp(180px, 22vh, 240px);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#view-em6-bybit .em6b-quad-stoch-panel {
+  margin-bottom: 0.75rem;
+}
 #em6b-triple-stoch-grid.em6b-triple-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2215,14 +2238,42 @@ th { cursor: pointer; color: var(--muted); }
 .em6b-cand-row.em6b-chart-selected { background: rgba(120, 160, 255, 0.16); outline: 1px solid rgba(120, 160, 255, 0.35); }
 #em6b-candidates tbody tr.em6b-cand-row { cursor: pointer; }
 #em6b-candidates tbody tr.em6b-cand-row:hover { background: rgba(120, 160, 255, 0.08); }
-#em6b-candidates-grid .em6b-cand-pick {
+#view-em6-bybit .em6b-cand-pick {
   cursor: pointer;
   word-break: break-word;
 }
-#em6b-candidates-grid .em6b-cand-pick:hover { color: #58a6ff; }
-#em6b-candidates-grid .em6b-cand-pick strong {
+#view-em6-bybit .em6b-cand-pick:hover { color: #58a6ff; }
+#view-em6-bybit .em6b-cand-pick strong {
   display: inline-block;
   margin-right: 4px;
+}
+#view-em6-bybit .em6b-cand-pick.em6b-chart-selected {
+  color: #58a6ff;
+  outline: 1px solid rgba(120, 160, 255, 0.35);
+  border-radius: 4px;
+}
+#em6b-triple-stoch-grid .em6b-cand-col-scroll,
+#em6b-quad-stoch-grid .em6b-cand-col-scroll {
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 -2px;
+  padding-right: 4px;
+}
+#em6b-triple-stoch-grid .em6b-cand-col-scroll ul,
+#em6b-quad-stoch-grid .em6b-cand-col-scroll ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#em6b-triple-stoch-grid .em6b-cand-col-scroll li,
+#em6b-quad-stoch-grid .em6b-cand-col-scroll li {
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+#em6b-triple-stoch-grid .em6b-cand-col-scroll li:last-child,
+#em6b-quad-stoch-grid .em6b-cand-col-scroll li:last-child {
+  border-bottom: none;
 }
 .em6b-chart-wrap { margin-top: 12px; }
 .em6b-chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

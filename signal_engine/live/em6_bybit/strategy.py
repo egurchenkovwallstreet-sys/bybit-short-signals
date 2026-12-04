@@ -122,6 +122,10 @@ class Em6BybitStrategy:
     _last_triple_stoch_watch: dict[str, NwCandidateWatch] = field(
         default_factory=dict
     )
+    _quad_stoch_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
+    _last_quad_stoch_watch: dict[str, NwCandidateWatch] = field(
+        default_factory=dict
+    )
     _watch_scan_found: int = 0
     _watch_scan_universe: int = 0
     _watch_ranked: list[str] = field(default_factory=list)
@@ -1585,6 +1589,35 @@ class Em6BybitStrategy:
                     len(built),
                 )
 
+    def _apply_quad_stoch_list(
+        self, watch: list[StochWatchCandidate], now_ms: int
+    ) -> None:
+        built: dict[str, NwCandidateWatch] = {}
+        for cand in watch:
+            if cand.symbol in self.open_trades:
+                continue
+            prev = self._quad_stoch_watch.get(cand.symbol)
+            since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
+            built[cand.symbol] = NwCandidateWatch.from_stoch(
+                cand,
+                now_ms,
+                since_ms=since,
+                phase="quad_stoch_watch",
+            )
+        with self._universe_lock:
+            before = set(self._quad_stoch_watch.keys()) - set(self.open_trades.keys())
+            merged: dict[str, NwCandidateWatch] = {}
+            merged.update(built)
+            self._quad_stoch_watch = merged
+            self._last_quad_stoch_watch = dict(built)
+            removed = before - set(built.keys())
+            if removed:
+                log.info(
+                    "em6 quad-4TF list: removed %s, kept/added %s",
+                    len(removed),
+                    len(built),
+                )
+
     def _stoch_watch_for_entry_scan(self) -> list[StochWatchCandidate]:
         out: list[StochWatchCandidate] = []
         with self._universe_lock:
@@ -1618,7 +1651,7 @@ class Em6BybitStrategy:
         client = http if http is not None else self.broker._client()
         try:
             if config.em6_bybit_use_nw_smoother():
-                watch, triple_stoch = scan_stoch_watch_universe(
+                watch, triple_stoch, quad_stoch = scan_stoch_watch_universe(
                     client,
                     now_ms=now_ms,
                     symbols=symbols,
@@ -1626,6 +1659,7 @@ class Em6BybitStrategy:
             else:
                 watch = None
                 triple_stoch = []
+                quad_stoch = []
                 signals = scan_nw_signals(client, now_ms=now_ms)
         except Exception:
             log.exception("em6 bybit NW universe scan")
@@ -1634,6 +1668,7 @@ class Em6BybitStrategy:
             assert watch is not None
             self._apply_stoch_watch_list(watch, now_ms)
             self._apply_triple_stoch_list(triple_stoch, now_ms)
+            self._apply_quad_stoch_list(quad_stoch, now_ms)
             return
         keep = {s.symbol for s in signals} | set(self.open_trades.keys())
         for sym in list(self._watch.keys()):
@@ -2030,6 +2065,7 @@ class Em6BybitStrategy:
             self._acted_signal_bar[symbol] = w.signal_bar_ts
         self._watch.pop(symbol, None)
         self._triple_stoch_watch.pop(symbol, None)
+        self._quad_stoch_watch.pop(symbol, None)
         self._schedule_entry_research_capture(
             tid,
             symbol=symbol,
@@ -2359,6 +2395,34 @@ class Em6BybitStrategy:
                     {"label": "3TF ▲ long", "candidates": long3},
                     {"label": "3TF ▼ short", "candidates": short3},
                 ]
+        quad_stoch_rows: list[dict[str, Any]] = []
+        quad_stoch_columns: list[dict[str, Any]] = []
+        if config.em6_bybit_use_nw_smoother():
+            with self._universe_lock:
+                quad_live = [
+                    w
+                    for w in self._quad_stoch_watch.values()
+                    if w.symbol not in self.open_trades
+                ]
+                if self._universe_scan_running and not quad_live:
+                    quad_snap = list(self._last_quad_stoch_watch.values())
+                else:
+                    quad_snap = list(quad_live)
+            for w in quad_snap:
+                if hasattr(w, "to_view"):
+                    quad_stoch_rows.append(w.to_view())
+            if config.em6_bybit_use_nw_smoother():
+                from signal_engine.live.em6_bybit.nw_entry_filters import (
+                    sort_candidates_by_stoch,
+                )
+
+                quad_stoch_rows = sort_candidates_by_stoch(quad_stoch_rows)
+                long4 = [r for r in quad_stoch_rows if r.get("side") == "long"]
+                short4 = [r for r in quad_stoch_rows if r.get("side") == "short"]
+                quad_stoch_columns = [
+                    {"label": "4TF ▲ long", "candidates": long4},
+                    {"label": "4TF ▼ short", "candidates": short4},
+                ]
         if config.em6_bybit_use_nw_smoother():
             label = "NW Smoothers · Bybit Demo · %D M15 · вход M5"
         elif config.em6_bybit_use_nw_entry():
@@ -2389,6 +2453,7 @@ class Em6BybitStrategy:
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "watch_count": len(cand_rows),
                 "triple_stoch_count": len(triple_stoch_rows),
+                "quad_stoch_count": len(quad_stoch_rows),
                 "universe_scan_in_progress": scan_in_progress,
                 "watch_scan_in_progress": self._universe_scan_running,
                 "entry_scan_in_progress": self._entry_scan_running,
@@ -2430,6 +2495,8 @@ class Em6BybitStrategy:
             "candidate_columns": columns,
             "triple_stoch_candidates": triple_stoch_rows,
             "triple_stoch_columns": triple_stoch_columns,
+            "quad_stoch_candidates": quad_stoch_rows,
+            "quad_stoch_columns": quad_stoch_columns,
             "open_trades": open_rows,
             "closed_trades": closed[:200],
         }

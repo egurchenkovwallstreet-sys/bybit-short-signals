@@ -213,13 +213,7 @@ def stochastic_d_smoothed(
 TRIPLE_STOCH_MTF_INTERVALS = ("15", "30", "60")
 
 
-def triple_stoch_side(
-    d_m15: float | None,
-    d_m30: float | None,
-    d_h1: float | None,
-) -> Side | None:
-    """Все три %D в long- или short-зоне — одна сторона."""
-    vals = (d_m15, d_m30, d_h1)
+def _aligned_stoch_side(*vals: float | None) -> Side | None:
     if any(v is None or not np.isfinite(float(v)) for v in vals):
         return None
     lo = config.em6_bybit_stoch_long_max()
@@ -229,6 +223,25 @@ def triple_stoch_side(
     if all(float(v) + 1e-9 >= hi for v in vals):
         return "short"
     return None
+
+
+def triple_stoch_side(
+    d_m15: float | None,
+    d_m30: float | None,
+    d_h1: float | None,
+) -> Side | None:
+    """Все три %D в long- или short-зоне — одна сторона."""
+    return _aligned_stoch_side(d_m15, d_m30, d_h1)
+
+
+def quad_stoch_side(
+    d_m15: float | None,
+    d_m30: float | None,
+    d_h1: float | None,
+    d_h4: float | None,
+) -> Side | None:
+    """M15, M30, 1h и 4h %D в одной зоне."""
+    return _aligned_stoch_side(d_m15, d_m30, d_h1, d_h4)
 
 
 def stoch_watch_side(stoch_d: float | None) -> Side | None:

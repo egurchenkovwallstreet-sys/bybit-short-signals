@@ -266,6 +266,8 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
         "candidate_columns": [],
         "triple_stoch_candidates": [],
         "triple_stoch_columns": [],
+        "quad_stoch_candidates": [],
+        "quad_stoch_columns": [],
         "open_trades": open_rows,
         "closed_trades": closed[:200],
     }
@@ -341,6 +343,10 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
             engine_cache.get("triple_stoch_candidates") or []
         ),
         "triple_stoch_columns": list(engine_cache.get("triple_stoch_columns") or []),
+        "quad_stoch_candidates": list(
+            engine_cache.get("quad_stoch_candidates") or []
+        ),
+        "quad_stoch_columns": list(engine_cache.get("quad_stoch_columns") or []),
         "open_trades": list(engine_cache.get("open_trades") or []),
         "closed_trades": list(engine_cache.get("closed_trades") or []),
     }
@@ -443,8 +449,10 @@ def snapshot_from_db_fallback() -> dict[str, Any]:
             },
             "candidates": [],
             "candidate_columns": [],
-        "triple_stoch_candidates": [],
-        "triple_stoch_columns": [],
+            "triple_stoch_candidates": [],
+            "triple_stoch_columns": [],
+            "quad_stoch_candidates": [],
+            "quad_stoch_columns": [],
             "open_trades": open_rows,
             "closed_trades": closed,
         }

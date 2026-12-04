@@ -15,6 +15,7 @@ from signal_engine.live.em6_bybit.nw_entry_filters import (
     stoch_meta_last_closed,
     stoch_watch_side,
     stochastic_d_smoothed,
+    quad_stoch_side,
     triple_stoch_side,
 )
 from signal_engine.live.em6_bybit.nadaraya_watson import (
@@ -583,8 +584,12 @@ def scan_stoch_watch_universe(
     symbol_limit: int | None = None,
     symbols: list[str] | None = None,
     on_found: Callable[[StochWatchCandidate], None] | None = None,
-) -> tuple[list[StochWatchCandidate], list[StochWatchCandidate]]:
-    """Топ-N: watch (M15+4H) и блок 3TF (стох M15+M30+1h)."""
+) -> tuple[
+    list[StochWatchCandidate],
+    list[StochWatchCandidate],
+    list[StochWatchCandidate],
+]:
+    """Топ-N: watch (M15+4H), 3TF и 4TF (стох на всех TF в одной зоне)."""
     import time as _time
 
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
@@ -601,6 +606,7 @@ def scan_stoch_watch_universe(
     htf_iv = config.em6_bybit_htf_interval()
     watch: list[StochWatchCandidate] = []
     triple_stoch: list[StochWatchCandidate] = []
+    quad_stoch: list[StochWatchCandidate] = []
     sym_list = symbols if symbols is not None else top_linear_usdt_symbols(http, limit=lim)
     if symbols is not None:
         log.info(
@@ -627,28 +633,49 @@ def scan_stoch_watch_universe(
         d = stochastic_d_smoothed(h_list, l_list, c_list, i)
         d30: float | None = None
         d60: float | None = None
-        triple_side: Side | None = None
+        d240: float | None = None
         if stoch_watch_side(d) is not None:
             d30 = fetch_stoch_d(http, sym, "30", now_ms=now_ms)
             d60 = fetch_stoch_d(http, sym, "60", now_ms=now_ms)
             triple_side = triple_stoch_side(d, d30, d60)
-        if triple_side is not None:
-            triple_stoch.append(
-                StochWatchCandidate(
-                    symbol=sym,
-                    side=triple_side,
-                    close=float(c_list[i]),
-                    entry_filters={
-                        "triple_stoch_mtf": True,
-                        "stoch_d_m15": round(float(d), 2) if d is not None else None,
-                        "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
-                        "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
-                        "stoch_d": round(float(d), 2) if d is not None else None,
-                        "stoch_ok": True,
-                        "watch_mode": "triple_stoch_m15_m30_1h",
-                    },
+            if triple_side is not None:
+                d240 = fetch_stoch_d(http, sym, "240", now_ms=now_ms)
+                quad_side = quad_stoch_side(d, d30, d60, d240)
+                triple_stoch.append(
+                    StochWatchCandidate(
+                        symbol=sym,
+                        side=triple_side,
+                        close=float(c_list[i]),
+                        entry_filters={
+                            "triple_stoch_mtf": True,
+                            "stoch_d_m15": round(float(d), 2) if d is not None else None,
+                            "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+                            "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
+                            "stoch_d_240": round(float(d240), 2) if d240 is not None else None,
+                            "stoch_d": round(float(d), 2) if d is not None else None,
+                            "stoch_ok": True,
+                            "watch_mode": "triple_stoch_m15_m30_1h",
+                        },
+                    )
                 )
-            )
+                if quad_side is not None:
+                    quad_stoch.append(
+                        StochWatchCandidate(
+                            symbol=sym,
+                            side=quad_side,
+                            close=float(c_list[i]),
+                            entry_filters={
+                                "quad_stoch_mtf": True,
+                                "stoch_d_m15": round(float(d), 2) if d is not None else None,
+                                "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+                                "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
+                                "stoch_d_240": round(float(d240), 2) if d240 is not None else None,
+                                "stoch_d": round(float(d), 2) if d is not None else None,
+                                "stoch_ok": True,
+                                "watch_mode": "quad_stoch_m15_m30_1h_4h",
+                            },
+                        )
+                    )
         expected = stoch_watch_side(d)
         if expected is None:
             continue
@@ -694,13 +721,14 @@ def scan_stoch_watch_universe(
                 log.exception("em6 watch on_found %s", sym)
     elapsed = _time.time() - t0
     log.info(
-        "em6 watch scan done: %s watch + %s triple-3TF (universe %s) in %.1fs",
+        "em6 watch scan done: %s watch + %s 3TF + %s 4TF (universe %s) in %.1fs",
         len(watch),
         len(triple_stoch),
+        len(quad_stoch),
         lim,
         elapsed,
     )
-    return watch, triple_stoch
+    return watch, triple_stoch, quad_stoch
 
 
 def scan_stoch_entries_for_watch(
@@ -777,7 +805,7 @@ def scan_stoch_nw_universe(
     symbol_limit: int | None = None,
 ) -> StochNwUniverseScan:
     """Полный проход (watch + entry); для совместимости и тестов."""
-    watch, _triple = scan_stoch_watch_universe(
+    watch, _triple, _quad = scan_stoch_watch_universe(
         http, now_ms=now_ms, symbol_limit=symbol_limit
     )
     entries = scan_stoch_entries_for_watch(http, now_ms=now_ms, watch=watch)

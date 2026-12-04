@@ -718,47 +718,94 @@
     return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
   }
 
-  function tripleStochListItem(c) {
+  function mtfStochListItem(c, { include4h } = {}) {
     const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
     const d15 = c.stoch_d_m15 ?? ej.stoch_d_m15;
     const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30;
     const d60 = c.stoch_d_60 ?? ej.stoch_d_60;
+    const d240 = c.stoch_d_240 ?? ej.stoch_d_240;
     const fmt = (v) => (v == null || v === "" ? "—" : Number(v).toFixed(1));
-    const sub = `D M15 ${fmt(d15)} · M30 ${fmt(d30)} · 1h ${fmt(d60)}`;
-    return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
+    let sub = `D M15 ${fmt(d15)} · M30 ${fmt(d30)} · 1h ${fmt(d60)}`;
+    if (include4h) sub += ` · 4h ${fmt(d240)}`;
+    const sym = String(c.symbol || "").replace(/"/g, "");
+    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
   }
 
-  function renderTripleStochPanels(data) {
-    const grid = document.getElementById("em6b-triple-stoch-grid");
-    const title = document.getElementById("em6b-triple-title");
-    const status = document.getElementById("em6b-triple-status");
+  function tripleStochListItem(c) {
+    return mtfStochListItem(c, { include4h: false });
+  }
+
+  function quadStochListItem(c) {
+    return mtfStochListItem(c, { include4h: true });
+  }
+
+  function renderMtfStochPanels(gridId, titleId, statusId, data, opts) {
+    const grid = document.getElementById(gridId);
+    const title = document.getElementById(titleId);
+    const status = document.getElementById(statusId);
     if (!grid) return;
-    const cols = data.triple_stoch_columns || [];
-    const rows = data.triple_stoch_candidates || [];
+    const cols = data[opts.columnsKey] || [];
+    const rows = data[opts.candidatesKey] || [];
     const s = data.summary || {};
-    if (title) title.textContent = "Претенденты · стох M15 + M30 + 1h";
+    if (title) title.textContent = opts.titleText;
     if (status) status.textContent = tripleStochStatusText(s, rows);
-  const panels =
+    const panels =
       cols.length >= 2
         ? cols.map((col) => ({
             label: col.label,
             candidates: sortCandidatesByStoch(col.candidates || []),
           }))
-        : [
-            { label: "3TF ▲ long", candidates: [] },
-            { label: "3TF ▼ short", candidates: [] },
-          ];
+        : opts.defaultPanels;
+    const itemFn = opts.listItem;
     grid.innerHTML = panels
       .map(
-        (col) => `<div class="em6b-cand-pane" data-triple-panel>
+        (col) => `<div class="em6b-cand-pane" data-mtf-panel>
         <h4>${col.label} <span class="hint">(${col.candidates.length})</span></h4>
         <div class="em6b-cand-col-scroll" tabindex="0">
-          <ul>${(col.candidates || []).map((c) => tripleStochListItem(c)).join("") ||
+          <ul>${(col.candidates || []).map((c) => itemFn(c)).join("") ||
             '<li class="quiet">—</li>'}</ul>
         </div>
       </div>`
       )
       .join("");
+  }
+
+  function renderTripleStochPanels(data) {
+    renderMtfStochPanels(
+      "em6b-triple-stoch-grid",
+      "em6b-triple-title",
+      "em6b-triple-status",
+      data,
+      {
+        titleText: "Претенденты · стох M15 + M30 + 1h",
+        columnsKey: "triple_stoch_columns",
+        candidatesKey: "triple_stoch_candidates",
+        listItem: tripleStochListItem,
+        defaultPanels: [
+          { label: "3TF ▲ long", candidates: [] },
+          { label: "3TF ▼ short", candidates: [] },
+        ],
+      }
+    );
+  }
+
+  function renderQuadStochPanels(data) {
+    renderMtfStochPanels(
+      "em6b-quad-stoch-grid",
+      "em6b-quad-title",
+      "em6b-quad-status",
+      data,
+      {
+        titleText: "Претенденты · стох M15 + M30 + 1h + 4h",
+        columnsKey: "quad_stoch_columns",
+        candidatesKey: "quad_stoch_candidates",
+        listItem: quadStochListItem,
+        defaultPanels: [
+          { label: "4TF ▲ long", candidates: [] },
+          { label: "4TF ▼ short", candidates: [] },
+        ],
+      }
+    );
   }
 
   function ensureCandTableSkeleton(table) {
@@ -825,6 +872,7 @@
 
   function renderCandidates(data) {
     renderTripleStochPanels(data);
+    renderQuadStochPanels(data);
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
     const title = document.getElementById("em6b-cand-title");
@@ -850,7 +898,12 @@
       renderCandidatesFull(data, cands, cols);
     }
     bindChartClicks();
-    prefetchChartForSymbols(cands.map((c) => c.symbol), 14);
+    const pickSyms = [
+      ...cands.map((c) => c.symbol),
+      ...(data.triple_stoch_candidates || []).map((c) => c.symbol),
+      ...(data.quad_stoch_candidates || []).map((c) => c.symbol),
+    ];
+    prefetchChartForSymbols(pickSyms, 18);
   }
   let lastChartCtx = null;
   let selectedChartSymbol = null;
@@ -911,7 +964,11 @@
   function findCandidate(symbol) {
     const main = (lastData?.candidates || []).find((r) => r.symbol === symbol);
     if (main) return main;
-    return (lastData?.triple_stoch_candidates || []).find(
+    const triple = (lastData?.triple_stoch_candidates || []).find(
+      (r) => r.symbol === symbol
+    );
+    if (triple) return triple;
+    return (lastData?.quad_stoch_candidates || []).find(
       (r) => r.symbol === symbol
     );
   }
@@ -1510,9 +1567,13 @@
   function markChartSelectedRow(symbol) {
     document.querySelectorAll(".em6b-chart-selected").forEach((el) => el.classList.remove("em6b-chart-selected"));
     if (!symbol) return;
-    document.querySelectorAll(`tr.em6b-open-row[data-symbol="${symbol}"], tr.em6b-cand-row[data-symbol="${symbol}"]`).forEach((el) => {
-      el.classList.add("em6b-chart-selected");
-    });
+    document
+      .querySelectorAll(
+        `tr.em6b-open-row[data-symbol="${symbol}"], tr.em6b-cand-row[data-symbol="${symbol}"], li.em6b-cand-pick[data-symbol="${symbol}"]`
+      )
+      .forEach((el) => {
+        el.classList.add("em6b-chart-selected");
+      });
   }
 
   async function refreshChartCandlesOnly() {
@@ -2228,7 +2289,28 @@
     );
   }
 
+  function ensureEm6PickChartDelegation() {
+    const root = document.getElementById("view-em6-bybit");
+    if (!root || root.dataset.em6PickChartBound) return;
+    root.dataset.em6PickChartBound = "1";
+    root.addEventListener("click", (ev) => {
+      const li = ev.target.closest("li.em6b-cand-pick");
+      if (!li || !root.contains(li)) return;
+      const sym = li.getAttribute("data-symbol");
+      if (sym) openChartForSymbol(sym);
+    });
+    root.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const li = ev.target.closest("li.em6b-cand-pick");
+      if (!li || !root.contains(li)) return;
+      ev.preventDefault();
+      const sym = li.getAttribute("data-symbol");
+      if (sym) openChartForSymbol(sym);
+    });
+  }
+
   function bindChartClicks() {
+    ensureEm6PickChartDelegation();
     const open = document.getElementById("em6b-open");
     if (open && !open.dataset.chartBound) {
       open.dataset.chartBound = "1";
@@ -2248,24 +2330,6 @@
         openChartForSymbol(tr.getAttribute("data-symbol"));
       });
       bindChartHoverPrefetch(candTable, "tr.em6b-cand-row");
-    }
-    const candGrid = document.getElementById("em6b-candidates-grid");
-    if (candGrid && !candGrid.dataset.chartBound) {
-      candGrid.dataset.chartBound = "1";
-      candGrid.addEventListener("click", (ev) => {
-        const li = ev.target.closest(".em6b-cand-pick");
-        if (!li) return;
-        openChartForSymbol(li.getAttribute("data-symbol"));
-      });
-    }
-    const tripleGrid = document.getElementById("em6b-triple-stoch-grid");
-    if (tripleGrid && !tripleGrid.dataset.chartBound) {
-      tripleGrid.dataset.chartBound = "1";
-      tripleGrid.addEventListener("click", (ev) => {
-        const li = ev.target.closest(".em6b-cand-pick");
-        if (!li) return;
-        openChartForSymbol(li.getAttribute("data-symbol"));
-      });
     }
   }
 
