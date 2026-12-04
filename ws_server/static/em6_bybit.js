@@ -51,8 +51,7 @@
     return !!(
       s.watch_scan_in_progress ||
       s.entry_scan_in_progress ||
-      s.nb2_entry_scan_in_progress ||
-      s.universe_scan_in_progress
+      s.nb2_entry_scan_in_progress
     );
   }
 
