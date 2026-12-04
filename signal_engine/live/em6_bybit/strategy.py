@@ -281,6 +281,87 @@ class Em6BybitStrategy:
             )
         return self._compute_stop_for(side, entry, entry, margin, qty)
 
+    def _heal_orphan_bot_position(self, sym: str, pos: dict[str, Any]) -> bool:
+        """Позиция на бирже от e6b-/e6b2-, но журнал не записался (часто — таймаут SL)."""
+        if self._conn is None:
+            return False
+        ex_ms = int(pos.get("open_time_ms") or int(time.time() * 1000))
+        link = self.broker.find_latest_e6b_entry_link(
+            sym, center_ms=ex_ms + 60_000, window_ms=30 * 60_000
+        )
+        if not self._is_bot_open_order(link):
+            return False
+        trade_line = "nb2" if link.startswith("e6b2-") else "nb1"
+        if trade_line == "nb2":
+            if self.nb2_store.open_by_symbol(self._conn, sym):
+                return False
+        elif self.store.open_by_symbol(self._conn, sym):
+            return False
+        side = str(pos["side"])
+        entry = float(pos["avg_price"] or pos.get("avgPrice") or 0)
+        qty = float(pos["size"] or 0)
+        if entry <= 0 or qty <= 0:
+            return False
+        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
+        margin = float(pos.get("position_im") or 0) or (qty * entry / lev if lev else 0.0)
+        stop = self._stop_for_exchange_pos(pos)
+        fill_ms = self.broker.entry_fill_ms_for_link(sym, link) or ex_ms
+        ej = {
+            "entry_fill_ms": fill_ms,
+            "exchange_opened_ms": ex_ms,
+            "strategy_line": trade_line,
+            "healed_orphan": True,
+        }
+        open_row = {
+            "symbol": sym,
+            "side": side,
+            "opened_at": fill_ms,
+            "entry_price": entry,
+            "qty": qty,
+            "margin": margin,
+            "leverage": lev,
+            "stop_price": stop,
+            "best_price": entry,
+            "worst_price": entry,
+            "max_roe": 0.0,
+            "min_roe": 0.0,
+            "entry_order_id": link,
+            "last_exchange_stop": float(pos.get("stop_loss") or 0),
+            "entry_json": ej,
+        }
+        if trade_line == "nb2":
+            tid = self.nb2_store.insert_open(self._conn, open_row)
+        else:
+            tid = self.store.insert_open(self._conn, open_row)
+        live = LiveOpen(
+            id=tid,
+            symbol=sym,
+            side=side,
+            entry_price=entry,
+            qty=qty,
+            margin=margin,
+            leverage=lev,
+            stop_price=stop,
+            best_price=entry,
+            worst_price=entry,
+            opened_at=fill_ms,
+            last_exchange_stop=float(pos.get("stop_loss") or 0),
+            entry_order_id=link,
+            entry_json=ej,
+            trade_line=trade_line,
+        )
+        self.open_trades[sym] = live
+        self._update_live(live, None, exchange_pos=pos)
+        if config.em6_bybit_use_nw_smoother():
+            self._ensure_nw_hard_stop(live, pos)
+        log.warning(
+            "em6 bybit: healed orphan bot position %s %s link=%s",
+            sym,
+            side,
+            link,
+        )
+        return True
+
     def _adopt_exchange_position(self, sym: str, pos: dict[str, Any]) -> None:
         if self._conn is None:
             return
@@ -384,6 +465,8 @@ class Em6BybitStrategy:
 
         for sym, pos in by_sym.items():
             if sym in self.open_trades:
+                continue
+            if self._heal_orphan_bot_position(sym, pos):
                 continue
             if config.em6_bybit_recover_adopt_exchange():
                 self._adopt_exchange_position(sym, pos)
@@ -2689,15 +2772,21 @@ class Em6BybitStrategy:
             resp, qty, margin, notional = self.broker.open_market_fixed_notional(
                 symbol, side, price, link
             )
-            if resp.get("retCode") not in (0, "0", None):
-                log.warning("em6 bybit open %s: %s", symbol, resp)
-                return
-            last_exchange_stop = 0.0
-            open_rounds = config.em6_bybit_stop_set_open_max_rounds()
-            if config.em6_bybit_use_nw_smoother():
-                stop = hard_stop_price(
-                    side, price, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
-                )
+        except Exception:
+            log.exception("em6 bybit market open %s", symbol)
+            return
+        if resp.get("retCode") not in (0, "0", None):
+            log.warning("em6 bybit open %s: %s", symbol, resp)
+            return
+
+        last_exchange_stop = 0.0
+        entry_json = dict(entry_json or {})
+        open_rounds = config.em6_bybit_stop_set_open_max_rounds()
+        if config.em6_bybit_use_nw_smoother():
+            stop = hard_stop_price(
+                side, price, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
+            )
+            try:
                 self._stop_until_exchange_confirmed(
                     symbol,
                     "open SL",
@@ -2710,10 +2799,15 @@ class Em6BybitStrategy:
                     ),
                 )
                 last_exchange_stop = stop
-                entry_json = dict(entry_json or {})
                 entry_json["nw_exit_hard_sl_set"] = True
-            else:
-                stop = self._compute_stop_for(side, price, price, margin, qty)
+            except Exception:
+                log.exception(
+                    "em6 bybit open SL %s failed — journal recorded, stop retried on tick",
+                    symbol,
+                )
+        else:
+            stop = self._compute_stop_for(side, price, price, margin, qty)
+            try:
                 self._stop_until_exchange_confirmed(
                     symbol,
                     "open trail",
@@ -2726,11 +2820,13 @@ class Em6BybitStrategy:
                     ),
                 )
                 last_exchange_stop = stop
-        except Exception:
-            log.exception("em6 bybit open %s", symbol)
-            return
+            except Exception:
+                log.exception(
+                    "em6 bybit open trail %s failed — journal recorded",
+                    symbol,
+                )
+
         fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
-        entry_json = dict(entry_json or {})
         entry_json["entry_fill_ms"] = fill_ms
         entry_json.setdefault("strategy_line", trade_line)
         if trade_line == "nb2":
@@ -3007,7 +3103,7 @@ class Em6BybitStrategy:
         open_rows: list[dict[str, Any]] = []
         if positions:
             open_rows = self._open_rows_from_exchange(positions)
-        elif self.open_trades:
+        if not open_rows and self.open_trades:
             for live in self.open_trades.values():
                 open_rows.append(
                     {
