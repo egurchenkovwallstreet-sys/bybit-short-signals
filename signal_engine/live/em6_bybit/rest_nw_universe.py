@@ -632,6 +632,17 @@ def scan_stoch_watch_universe(
         l_list = [b.low for b in closed]
         c_list = [b.close for b in closed]
         i = len(c_list) - 1
+        flat_block, flat_meta = em6_entry_flat_blocked(
+            h_list, l_list, i, interval=stoch_iv
+        )
+        if flat_block:
+            log.debug(
+                "em6 flat skip %s: range %.2f%% <= %.2f%%",
+                sym,
+                flat_meta.get("flat_range_pct"),
+                flat_meta.get("flat_max_range_pct"),
+            )
+            continue
         d = stochastic_d_smoothed(h_list, l_list, c_list, i)
         d30: float | None = None
         d60: float | None = None
@@ -687,17 +698,6 @@ def scan_stoch_watch_universe(
         htf_closes, htf_stamps, _, _ = pack_htf
         ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, expected)
         if not ok:
-            continue
-        flat_block, flat_meta = em6_entry_flat_blocked(
-            h_list, l_list, i, interval=stoch_iv
-        )
-        if flat_block:
-            log.debug(
-                "em6 flat skip %s: range %.2f%% <= %.2f%%",
-                sym,
-                flat_meta.get("flat_range_pct"),
-                flat_meta.get("flat_max_range_pct"),
-            )
             continue
         stoch = stoch_meta_last_closed(expected, h_list, l_list, c_list, bar_index=i)
         filt = {
