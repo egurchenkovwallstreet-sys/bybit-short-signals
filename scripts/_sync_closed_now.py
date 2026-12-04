@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 """Принудительный sync closed PnL с Bybit + счётчик пустых строк."""
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.history import (
     invalidate_closed_cache,

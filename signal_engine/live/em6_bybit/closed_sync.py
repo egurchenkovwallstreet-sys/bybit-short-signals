@@ -86,6 +86,39 @@ def _match_journal_to_exchange(
     return best[1]
 
 
+def _match_journal_by_close_time(
+    row: dict[str, Any],
+    raw_rows: list[dict[str, Any]],
+    used: set[str],
+) -> dict[str, Any] | None:
+    sym = str(row.get("symbol") or "")
+    closed = int(row.get("closed_at") or 0)
+    if not sym or closed <= 0:
+        return None
+    opened = _row_opened_ms(row)
+    best: tuple[float, dict[str, Any]] | None = None
+    for raw in raw_rows:
+        if str(raw.get("symbol") or "") != sym:
+            continue
+        key = Em6BybitBroker._closed_pnl_key(raw)
+        if key in used:
+            continue
+        evt = Em6BybitBroker._closed_pnl_event_ms(raw)
+        if evt <= 0:
+            evt = int(raw.get("closed_at") or 0)
+        if evt < opened - 180_000:
+            continue
+        if abs(evt - closed) > 900_000:
+            continue
+        dist = abs(evt - closed)
+        if best is None or dist < best[0]:
+            best = (dist, raw)
+    if best is None:
+        return None
+    used.add(Em6BybitBroker._closed_pnl_key(best[1]))
+    return best[1]
+
+
 def _write_exchange_close(
     store: Em6BybitStore | Nb2Store,
     conn: sqlite3.Connection,
@@ -201,15 +234,27 @@ def sync_pending_closed_pnl(
             closed_at_ms=closed or None,
             used_keys=used,
         )
-        if not pack:
+        if pack:
+            _write_exchange_close(
+                store,
+                conn,
+                row,
+                exit_p=float(pack["exit_price"]),
+                pnl=float(pack["pnl_usd"]),
+                closed_at=int(pack["closed_at_ms"]),
+            )
+            updated += 1
+            continue
+        hit2 = _match_journal_by_close_time(work, raw, used) if raw else None
+        if not hit2:
             continue
         _write_exchange_close(
             store,
             conn,
             row,
-            exit_p=float(pack["exit_price"]),
-            pnl=float(pack["pnl_usd"]),
-            closed_at=int(pack["closed_at_ms"]),
+            exit_p=float(hit2.get("avgExitPrice") or 0),
+            pnl=float(hit2.get("closedPnl") or 0),
+            closed_at=Em6BybitBroker._closed_pnl_event_ms(hit2),
         )
         updated += 1
     if updated:
