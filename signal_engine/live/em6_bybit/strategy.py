@@ -1499,37 +1499,10 @@ class Em6BybitStrategy:
             nw_arrow=True,
         )
 
-    def _begin_watch_scan(self) -> None:
-        top = config.em6_bybit_nw_universe_top()
-        with self._universe_lock:
-            self._watch = {
-                sym: w
-                for sym, w in self._watch.items()
-                if sym in self.open_trades
-            }
-            self._watch_scan_found = 0
-            self._watch_scan_universe = top
-            self._last_universe_watch = {}
-
-    def _on_watch_candidate_found(
-        self, cand: StochWatchCandidate, now_ms: int
-    ) -> None:
-        if cand.symbol in self.open_trades:
-            return
-        prev = self._watch.get(cand.symbol)
-        since = (
-            prev.since_ms
-            if isinstance(prev, NwCandidateWatch)
-            else now_ms
-        )
-        built = NwCandidateWatch.from_stoch(cand, now_ms, since_ms=since)
-        with self._universe_lock:
-            self._watch[cand.symbol] = built
-            self._watch_scan_found += 1
-
     def _apply_stoch_watch_list(
         self, watch: list[StochWatchCandidate], now_ms: int
     ) -> None:
+        """Полный скан топ-N: добавить/обновить прошедших; снять только не прошедших."""
         built: dict[str, NwCandidateWatch] = {}
         for cand in watch:
             if cand.symbol in self.open_trades:
@@ -1540,12 +1513,34 @@ class Em6BybitStrategy:
                 cand, now_ms, since_ms=since
             )
         with self._universe_lock:
-            merged = {
+            before = {
+                sym
+                for sym, w in self._watch.items()
+                if sym not in self.open_trades
+                and isinstance(w, NwCandidateWatch)
+                and w.phase == "stoch_watch"
+            }
+            merged: dict[str, CandidateWatch | NwCandidateWatch] = {
                 sym: w for sym, w in self._watch.items() if sym in self.open_trades
             }
+            for sym, w in self._watch.items():
+                if sym in merged:
+                    continue
+                if isinstance(w, NwCandidateWatch) and w.phase != "stoch_watch":
+                    merged[sym] = w
             merged.update(built)
             self._watch = merged
+            after = set(built.keys())
+            removed = before - after
+            self._watch_scan_found = len(built)
+            self._watch_scan_universe = config.em6_bybit_nw_universe_top()
             self._last_universe_watch = dict(built)
+            if removed:
+                log.info(
+                    "em6 watch list: removed %s (conditions fail), kept/added %s",
+                    len(removed),
+                    len(built),
+                )
 
     def _stoch_watch_for_entry_scan(self) -> list[StochWatchCandidate]:
         out: list[StochWatchCandidate] = []
@@ -1567,41 +1562,6 @@ class Em6BybitStrategy:
                 )
         return out
 
-    def _next_watch_batch(
-        self, http: Any, now_ms: int
-    ) -> tuple[list[str], bool]:
-        lim = config.em6_bybit_nw_universe_top()
-        batch = config.em6_bybit_watch_batch_size()
-        refresh_ms = config.em6_bybit_watch_rank_refresh_ms()
-        if (
-            not self._watch_ranked
-            or now_ms - self._watch_ranked_ms >= refresh_ms
-        ):
-            self._watch_ranked = top_linear_usdt_symbols(http, limit=lim)
-            self._watch_ranked_ms = now_ms
-            self._watch_batch_offset = 0
-        ranked = self._watch_ranked
-        if not ranked:
-            self._watch_batch_from = 0
-            self._watch_batch_to = 0
-            return [], False
-        cycle_start = self._watch_batch_offset == 0
-        start = self._watch_batch_offset
-        end = min(start + batch, len(ranked))
-        chunk = ranked[start:end]
-        self._watch_batch_from = start
-        self._watch_batch_to = end
-        self._watch_scan_universe = len(ranked)
-        self._watch_batch_offset = end if end < len(ranked) else 0
-        log.info(
-            "em6 watch queue batch [%s:%s] / %s (new_cycle=%s)",
-            start,
-            end,
-            len(ranked),
-            cycle_start,
-        )
-        return chunk, cycle_start
-
     def _refresh_universe_nw(
         self,
         states: dict[str, SymbolState],
@@ -1619,7 +1579,6 @@ class Em6BybitStrategy:
                     client,
                     now_ms=now_ms,
                     symbols=symbols,
-                    on_found=lambda c: self._on_watch_candidate_found(c, now_ms),
                 )
             else:
                 watch = None
@@ -1629,14 +1588,7 @@ class Em6BybitStrategy:
             return
         if config.em6_bybit_use_nw_smoother():
             assert watch is not None
-            for cand in watch:
-                self._on_watch_candidate_found(cand, now_ms)
-            with self._universe_lock:
-                self._last_universe_watch = {
-                    sym: w
-                    for sym, w in self._watch.items()
-                    if sym not in self.open_trades
-                }
+            self._apply_stoch_watch_list(watch, now_ms)
             return
         keep = {s.symbol for s in signals} | set(self.open_trades.keys())
         for sym in list(self._watch.keys()):
@@ -1671,16 +1623,13 @@ class Em6BybitStrategy:
     ) -> None:
         try:
             http = self._em6_async_http()
-            symbols: list[str] | None = None
             if config.em6_bybit_use_nw_smoother():
-                symbols, cycle_start = self._next_watch_batch(http, now_ms)
-                if cycle_start:
-                    self._begin_watch_scan()
-                if not symbols:
-                    return
-            self._refresh_universe_nw(
-                states, now_ms, http=http, symbols=symbols
-            )
+                top = config.em6_bybit_nw_universe_top()
+                with self._universe_lock:
+                    self._watch_batch_from = 0
+                    self._watch_batch_to = top
+                    self._watch_scan_universe = top
+            self._refresh_universe_nw(states, now_ms, http=http, symbols=None)
         except Exception:
             log.exception("em6 bybit watch scan (async)")
         finally:
@@ -2217,7 +2166,7 @@ class Em6BybitStrategy:
             and not live_watch
             and bool(watch_snapshot)
         )
-        if config.em6_bybit_use_nw_entry():
+        if config.em6_bybit_use_nw_entry() or config.em6_bybit_use_nw_smoother():
             from signal_engine.live.em6_bybit.nw_entry_filters import sort_candidates_by_stoch
 
             for w in watch_snapshot:
