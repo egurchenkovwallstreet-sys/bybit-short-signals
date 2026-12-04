@@ -1094,24 +1094,24 @@
 
   function nb2StatusText(s, rows) {
     const scan = !!s.nb2_entry_scan_in_progress;
-    if (scan) return "скан входа M3…";
+    const iv = String(s.nb2_entry_arrow_interval || "5");
+    if (scan) return `скан входа M${iv}…`;
     const n = Number(s.nb2_queue_count ?? rows?.length ?? 0);
-    return n > 0 ? `в очереди ${n}` : "очередь пуста";
+    return n > 0 ? `в watch ${n}` : "watch пуст";
   }
 
   function nb2ListItem(c) {
-    const include4h = c.nb2_tier === 4;
-    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
-    const d15 = c.stoch_d_m15 ?? ej.stoch_d_m15;
-    const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30;
-    const d60 = c.stoch_d_60 ?? ej.stoch_d_60;
-    const d240 = c.stoch_d_240 ?? ej.stoch_d_240;
-    const fmt = (v) => (v == null || v === "" ? "—" : Number(v).toFixed(1));
-    let sub = `D M15 ${fmt(d15)} · M30 ${fmt(d30)} · 1h ${fmt(d60)}`;
-    if (include4h) sub += ` · 4h ${fmt(d240)}`;
+    const arrow = c.side === "long" ? "▲" : "▼";
+    const sd = candStochD(c);
+    const st = sd != null ? ` · D ${sd.toFixed(1)}` : "";
+    const htfOk =
+      c.htf_ok === true ||
+      c.entry_json?.htf_ok === true ||
+      c.entry_json?.htf_would_ok === true;
+    const htf = htfOk ? " · 4h ✓" : "";
+    const sub = `${arrow} ${c.side}${st}${htf} · close ${num(c.close)} · ждём M5 NW`;
     const sym = String(c.symbol || "").replace(/"/g, "");
-    const tier = include4h ? "4TF" : "3TF";
-    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${tier} · ${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
+    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
   }
 
   function mtfPanelsSignature(panels, include4h) {
@@ -3345,6 +3345,7 @@
       lastData = data;
       renderSummary(data);
       renderCandidates(data);
+      renderNb2Panels(data);
       renderTables(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();
