@@ -312,9 +312,7 @@ def _open_rows_from_positions(positions: list[dict[str, Any]]) -> list[dict[str,
                 "source": "bybit",
             }
         )
-    from signal_engine.live.em6_bybit.trade_audit import enrich_trade_row
-
-    return [enrich_trade_row(r) for r in rows]
+    return rows
 
 
 def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
@@ -628,9 +626,7 @@ def _merge_open_with_engine(
             else:
                 row[key] = min(val, float(row.get("roe_pct") or 0))
         _apply_stop_rule_label(row)
-        from signal_engine.live.em6_bybit.trade_audit import enrich_trade_row
-
-        merged.append(enrich_trade_row(row))
+        merged.append(row)
     return merged
 
 

@@ -98,11 +98,11 @@ M15+M30+1h %D в зоне ≤30 или ≥70; **4h не участвует**; н
 
 - **Время входа:** `entry_fill_ms` / `opened_at` (исполнение Bybit), опционально `opened_at_exchange`.
 - **Цена входа:** `entry_price` / `exchange_entry_price` (avg с биржи для open).
-- **Причина входа:** текст в `entry_reason` (снимок в `entry_json` при open) + `entry_json` / `entry_snapshot` (NB2).
-- **Показатели биржи (open):** mark, uPnL, ROE, стоп/trailing, ликвидация (`exchange_*` / `trade_audit.enrich_trade_row`).
-- **Закрытие:** `exit_price`, `pnl_usd`, `roe_pct`, `exit_reason` + `exit_reason_label`; источник PnL — колонка «Ист.».
+- **Причина входа:** `entry_json.entry_reason` (снимок при open), фильтры NW/стох в `entry_json` / `entry_snapshot` (NB2) — **только журнал SQLite**, в UI не выводим.
+- **Показатели биржи:** в журнале `entry_price`, `entry_fill_ms`, `last_exchange_stop`; при закрытии — `exit_price`, `pnl_usd`, `exit_json` (синх с demo). Live mark/uPnL — в UI как сейчас, без дублирования в журнал на каждый тик.
+- **Закрытие:** `exit_reason`, `exit_json`, PnL/ROE в строке таблицы сделки.
 
-Код: `trade_audit.py`, обогащение в `history.py`, `nb2_stats.py`, `board.py`, `strategy.py`; таблицы — `em6_bybit.js`.
+Код записи причины входа: `trade_audit.build_entry_reason` → `entry_json` в `strategy._execute_open`. Разбор для отчётов: `trade_audit.py`, SQL `em6_bybit_trades` / `nb2_trades`.
 
 ## 6. Ключевые файлы
 

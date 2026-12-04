@@ -967,18 +967,6 @@
     return el.textContent || "—";
   }
 
-  function fmtEntryReason(r) {
-    const t = String(r.entry_reason || "").trim();
-    if (!t) return "—";
-    const short = t.length > 52 ? `${t.slice(0, 49)}…` : t;
-    return `<span class="em6b-entry-reason" title="${t.replace(/"/g, "&quot;")}">${short}</span>`;
-  }
-
-  function fmtExchangeStop(r) {
-    const sl = Number(r.exchange_stop_loss ?? r.stop_loss ?? 0);
-    return sl > 0 ? fmtEntryPrice(sl) : "—";
-  }
-
   function rowOpen(r) {
     const upnl = r.unrealised_pnl;
     const roe = r.roe_pct;
@@ -986,7 +974,6 @@
     return `<tr class="em6b-open-row ${rowCls}" data-symbol="${r.symbol}" data-row-kind="open">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
-      <td class="em6b-col-reason">${fmtEntryReason(r)}</td>
       <td>${fmtEntryPrice(r.entry_price)}</td>
       <td>${fmtEntryPrice(r.mark_price)}</td>
       <td class="${pnlClass(upnl)}">$${num(upnl)}</td>
@@ -996,7 +983,6 @@
       <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>$${num(r.notional_usd)}</td>
       <td>${num(r.margin)}</td>
-      <td>${fmtExchangeStop(r)}</td>
       <td class="paper-time">${ts(openPositionEventMs(r))}</td>
     </tr>`;
   }
@@ -1015,18 +1001,15 @@
         : pending
           ? "ждём PnL"
           : r.exit_reason || "—";
-    const exitLbl = r.exit_reason_label || r.exit_reason || "—";
     return `<tr class="${rowCls} em6b-closed-row ${cls}" data-symbol="${r.symbol}" data-closed-id="${closedRowKey(r)}" data-row-kind="closed">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
-      <td class="em6b-col-reason">${fmtEntryReason(r)}</td>
       <td>${num(r.entry_price)}</td>
       <td>${num(r.exit_price)}</td>
       <td class="${cls}"><strong>${pending ? "—" : `$${num(pnl)}`}</strong></td>
       <td class="${pnlClass(roe)}">${pending ? "—" : pct(roe)}</td>
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).peak)}</td>
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
-      <td>${exitLbl}</td>
       <td>${src}</td>
       <td class="paper-time">${ts(closedPositionOpenedMs(r))}</td>
       <td class="paper-time">${ts(r.closed_at)}</td>
@@ -3272,19 +3255,19 @@
   }
 
   const OPEN_TABLE_SHELL_EXTRA = `<colgroup>
-        <col class="col-o-sym"><col class="col-o-side"><col class="col-o-reason"><col class="col-o-px"><col class="col-o-px">
+        <col class="col-o-sym"><col class="col-o-side"><col class="col-o-px"><col class="col-o-px">
         <col class="col-o-pnl"><col class="col-o-roe"><col class="col-o-sl"><col class="col-o-exc">
-        <col class="col-o-exc"><col class="col-o-nom"><col class="col-o-mar"><col class="col-o-px"><col class="col-o-time"></colgroup>`;
+        <col class="col-o-exc"><col class="col-o-nom"><col class="col-o-mar"><col class="col-o-time"></colgroup>`;
   const OPEN_TABLE_SHELL = `${OPEN_TABLE_SHELL_EXTRA}<thead><tr>
-        <th>Symbol</th><th>Сторона</th><th>Причина входа</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
-        <th>Этап SL</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>SL биржи</th><th>Открыта</th></tr></thead><tbody></tbody>`;
+        <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Mark</th><th>uPnL</th><th>ROE</th>
+        <th>Этап SL</th><th>Max PnL</th><th>Min PnL</th><th>Номинал</th><th>Маржа</th><th>Открыта</th></tr></thead><tbody></tbody>`;
   const CLOSED_TABLE_SHELL = `<colgroup>
-        <col class="col-c-sym"><col class="col-c-side"><col class="col-c-reason"><col class="col-c-px"><col class="col-c-px">
+        <col class="col-c-sym"><col class="col-c-side"><col class="col-c-px"><col class="col-c-px">
         <col class="col-c-pnl"><col class="col-c-roe"><col class="col-c-exc"><col class="col-c-exc">
-        <col class="col-c-exit"><col class="col-c-src"><col class="col-c-time"><col class="col-c-time"></colgroup>
+        <col class="col-c-src"><col class="col-c-time"><col class="col-c-time"></colgroup>
         <thead><tr>
-        <th>Symbol</th><th>Стор.</th><th>Причина входа</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
-        <th>Макс</th><th>Мин</th><th>Причина выхода</th><th>Ист. PnL</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
+        <th>Symbol</th><th>Стор.</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
+        <th>Макс</th><th>Мин</th><th>Ист.</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
 
   function renderTables(data) {
     const open = document.getElementById("em6b-open");
@@ -3301,7 +3284,7 @@
       const openSorted = [...(data.open_trades || [])].sort(
         (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
       );
-      patchTradeTable(open, OPEN_TABLE_SHELL, openSorted, rowOpen, 14);
+      patchTradeTable(open, OPEN_TABLE_SHELL, openSorted, rowOpen, 12);
       bindChartClicks();
       markChartSelectedRow(selectedChartSymbol);
     }
@@ -3311,7 +3294,7 @@
       const rows = [...(data.nb2_open_trades || [])].sort(
         (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
       );
-      patchTradeTable(nb2Open, OPEN_TABLE_SHELL, rows, rowOpen, 14);
+      patchTradeTable(nb2Open, OPEN_TABLE_SHELL, rows, rowOpen, 12);
     }
     if (nb2Closed) {
       const rows = [...(data.nb2_closed_trades || [])].sort((a, b) => {
@@ -3320,7 +3303,7 @@
         if (tb !== ta) return tb - ta;
         return String(a.symbol || "").localeCompare(String(b.symbol || ""));
       });
-      patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 13, closedRowKey);
+      patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
     }
     if (closed) {
       const closedSorted = [...(data.closed_trades || [])].sort((a, b) => {
@@ -3339,7 +3322,7 @@
         CLOSED_TABLE_SHELL,
         closedSorted,
         rowClosed,
-        13,
+        11,
         closedRowKey
       );
     }

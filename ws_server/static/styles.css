@@ -2240,16 +2240,6 @@ th { cursor: pointer; color: var(--muted); }
 }
 #em6b-open .col-o-sym { width: 5.5rem; }
 #em6b-open .col-o-side { width: 3.25rem; }
-#em6b-open .col-o-reason,
-#em6b-closed .col-c-reason { width: 11rem; min-width: 9rem; }
-.em6b-entry-reason {
-  display: block;
-  font-size: 11px;
-  line-height: 1.25;
-  color: var(--text-muted, #9aa4b2);
-  max-width: 14rem;
-}
-#em6b-closed .col-c-exit { width: 5.5rem; }
 #em6b-open .col-o-px { width: 4.25rem; }
 #em6b-open .col-o-pnl { width: 4rem; }
 #em6b-open .col-o-roe { width: 3.5rem; }

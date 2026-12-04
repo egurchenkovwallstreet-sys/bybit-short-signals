@@ -761,9 +761,7 @@ class Em6BybitStrategy:
                 ),
                 **trail_fields,
             }
-            from signal_engine.live.em6_bybit.trade_audit import enrich_trade_row
-
-            rows.append(enrich_trade_row(row))
+            rows.append(row)
         rows.sort(key=lambda r: int(r.get("opened_at") or 0), reverse=True)
         return rows
 

@@ -10,7 +10,6 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.store import Em6BybitStore
-from signal_engine.live.em6_bybit.trade_audit import enrich_trade_row
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +59,7 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
         out["entry_json"] = ej
     if signal_bar_ts > 0:
         out["signal_bar_ts"] = signal_bar_ts
-    return enrich_trade_row(out)
+    return out
 
 
 def journal_symbol_hints(*, limit: int = 500) -> list[str]:
