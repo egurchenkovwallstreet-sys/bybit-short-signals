@@ -2316,12 +2316,11 @@ class Em6BybitStrategy:
                 w for w in self._watch.values() if w.symbol not in self.open_trades
             ]
             watch_scan = self._universe_scan_running
-            if watch_scan:
+            last_watch = list(self._last_universe_watch.values())
+            if live_watch:
                 watch_snapshot = list(live_watch)
-            elif live_watch:
-                watch_snapshot = list(live_watch)
-            elif scan_in_progress and self._last_universe_watch:
-                watch_snapshot = list(self._last_universe_watch.values())
+            elif last_watch:
+                watch_snapshot = last_watch
             else:
                 watch_snapshot = []
             watch_found = self._watch_scan_found
@@ -2376,10 +2375,11 @@ class Em6BybitStrategy:
                     for w in self._triple_stoch_watch.values()
                     if w.symbol not in self.open_trades
                 ]
-                if self._universe_scan_running and not triple_live:
-                    triple_snap = list(self._last_triple_stoch_watch.values())
-                else:
-                    triple_snap = list(triple_live)
+                triple_snap = (
+                    list(triple_live)
+                    if triple_live
+                    else list(self._last_triple_stoch_watch.values())
+                )
             for w in triple_snap:
                 if hasattr(w, "to_view"):
                     triple_stoch_rows.append(w.to_view())
@@ -2404,10 +2404,11 @@ class Em6BybitStrategy:
                     for w in self._quad_stoch_watch.values()
                     if w.symbol not in self.open_trades
                 ]
-                if self._universe_scan_running and not quad_live:
-                    quad_snap = list(self._last_quad_stoch_watch.values())
-                else:
-                    quad_snap = list(quad_live)
+                quad_snap = (
+                    list(quad_live)
+                    if quad_live
+                    else list(self._last_quad_stoch_watch.values())
+                )
             for w in quad_snap:
                 if hasattr(w, "to_view"):
                     quad_stoch_rows.append(w.to_view())

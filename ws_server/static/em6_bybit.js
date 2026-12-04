@@ -31,6 +31,54 @@
   };
 
   let lastData = null;
+  const boardListsStable = {};
+  const BOARD_STABLE_LIST_KEYS = [
+    "candidates",
+    "candidate_columns",
+    "triple_stoch_candidates",
+    "triple_stoch_columns",
+    "quad_stoch_candidates",
+    "quad_stoch_columns",
+    "open_trades",
+  ];
+
+  function stabilizeBoardSnapshot(incoming) {
+    if (!incoming || typeof incoming !== "object") return incoming;
+    const out = { ...incoming, summary: { ...(incoming.summary || {}) } };
+    const busy = !!(
+      incoming.summary?.watch_scan_in_progress ||
+      incoming.summary?.entry_scan_in_progress
+    );
+    for (const key of BOARD_STABLE_LIST_KEYS) {
+      const next = Array.isArray(incoming[key]) ? incoming[key] : null;
+      if (!next) continue;
+      const prev = boardListsStable[key];
+      if (next.length > 0) {
+        boardListsStable[key] = next;
+        out[key] = next;
+      } else if (Array.isArray(prev) && prev.length > 0 && busy) {
+        out[key] = prev;
+      } else {
+        boardListsStable[key] = next;
+        out[key] = next;
+      }
+    }
+    const nextOpen = Array.isArray(incoming.open_trades) ? incoming.open_trades : [];
+    const prevOpen = boardListsStable.open_trades;
+    const openN = Number(
+      incoming.summary?.open_trades ?? (nextOpen.length || 0)
+    );
+    if (nextOpen.length > 0) {
+      boardListsStable.open_trades = nextOpen;
+      out.open_trades = nextOpen;
+    } else if (Array.isArray(prevOpen) && prevOpen.length > 0 && openN > 0) {
+      out.open_trades = prevOpen;
+    } else {
+      boardListsStable.open_trades = nextOpen;
+      out.open_trades = nextOpen;
+    }
+    return out;
+  }
   let chartApi = null;
   let chartSeries = null;
   let ema60Series = null;
@@ -305,8 +353,19 @@
         }
       }
     }
-    for (const tr of ordered) {
-      tbody.appendChild(tr);
+    let orderChanged = ordered.length !== tbody.children.length;
+    if (!orderChanged) {
+      for (let i = 0; i < ordered.length; i += 1) {
+        if (ordered[i] !== tbody.children[i]) {
+          orderChanged = true;
+          break;
+        }
+      }
+    }
+    if (orderChanged) {
+      for (const tr of ordered) {
+        tbody.appendChild(tr);
+      }
     }
     for (const [id, tr] of byKey) {
       if (!keep.has(id)) tr.remove();
@@ -405,15 +464,28 @@
     return "ожидание скана";
   }
 
-  function candidateStatusText(s, cands, watchScan) {
+  function candidatePanelSymbolCount(cands, cols) {
+    const syms = new Set();
+    for (const c of cands || []) {
+      if (c?.symbol) syms.add(c.symbol);
+    }
+    for (const col of cols || []) {
+      for (const c of col.candidates || []) {
+        if (c?.symbol) syms.add(c.symbol);
+      }
+    }
+    return syms.size;
+  }
+
+  function candidateStatusText(s, cands, cols, watchScan) {
     const prog = s.watch_scan_progress;
     const uni = prog?.universe ?? s.nw_universe_top ?? 500;
+    const panelN = candidatePanelSymbolCount(cands, cols);
     if (watchScan) {
-      const found = prog?.found ?? cands.length;
+      const found = prog?.found ?? panelN;
       return `скан ${found} / top-${uni}`;
     }
-    const n = cands.length;
-  return n > 0 ? `в списке ${n} шт` : "в списке 0 шт";
+    return panelN > 0 ? `в списке ${panelN} шт` : "в списке 0 шт";
   }
 
   function tripleStochStatusText(s, rows) {
@@ -803,20 +875,9 @@
     const title = document.getElementById(titleId);
     const status = document.getElementById(statusId);
     if (!grid) return;
-    let cols = data[opts.columnsKey] || [];
-    let rows = data[opts.candidatesKey] || [];
+    const cols = data[opts.columnsKey] || [];
+    const rows = data[opts.candidatesKey] || [];
     const s = data.summary || {};
-    const stickyRef = opts.stickyKey === "quad" ? stickyQuadMtf : stickyTripleMtf;
-    if (!rows.length && stickyRef?.rows?.length) {
-      cols = stickyRef.cols || cols;
-      rows = stickyRef.rows;
-    } else if (rows.length) {
-      if (opts.stickyKey === "quad") {
-        stickyQuadMtf = { cols, rows, panels: cols };
-      } else {
-        stickyTripleMtf = { cols, rows, panels: cols };
-      }
-    }
     if (title) title.textContent = opts.titleText;
     const statusText = tripleStochStatusText(s, rows);
     if (status && status.textContent !== statusText) status.textContent = statusText;
@@ -847,7 +908,6 @@
         candidatesKey: "triple_stoch_candidates",
         listItem: tripleStochListItem,
         include4h: false,
-        stickyKey: "triple",
         defaultPanels: [
           { label: "3TF ▲ long", candidates: [] },
           { label: "3TF ▼ short", candidates: [] },
@@ -868,7 +928,6 @@
         candidatesKey: "quad_stoch_candidates",
         listItem: quadStochListItem,
         include4h: true,
-        stickyKey: "quad",
         defaultPanels: [
           { label: "4TF ▲ long", candidates: [] },
           { label: "4TF ▼ short", candidates: [] },
@@ -959,13 +1018,12 @@
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
     if (title) title.textContent = "Претенденты (%D M15 + 4h, вход NW M5)";
-    if (candStatus) candStatus.textContent = candidateStatusText(s, cands, watchScan);
-    lastWatchScanActive = watchScan;
-    if (watchScan && cands.length > candSymbolsOnPage.size) {
-      appendCandidatesIncremental(cands);
-    } else {
-      renderCandidatesFull(data, cands, cols);
+    const statusText = candidateStatusText(s, cands, cols, watchScan);
+    if (candStatus && candStatus.textContent !== statusText) {
+      candStatus.textContent = statusText;
     }
+    lastWatchScanActive = watchScan;
+    renderCandidatesFull(data, cands, cols);
     bindChartClicks();
   }
   let lastChartCtx = null;
@@ -1000,8 +1058,6 @@
   let prefetchActive = 0;
   let prefetchWarmTimer = null;
   let chartLiveTailKey = "";
-  let stickyTripleMtf = null;
-  let stickyQuadMtf = null;
   const CHART_GRID_LINE_CAP = 55;
   const GRID_FLOOR_PCT = 6;
   const GRID_STEP_PCT = 0.5;
@@ -2631,9 +2687,13 @@
   let lastChartCandleRefresh = 0;
   const CHART_CANDLE_POLL_MS = 5000;
 
-  function onSnapshot(payload) {
-    const data = payload && payload.data ? payload.data : payload;
-    if (!data) return;
+  let snapshotApplyTimer = null;
+  let snapshotPending = null;
+
+  function applySnapshotPayload(payload) {
+    const raw = payload && payload.data ? payload.data : payload;
+    if (!raw) return;
+    const data = stabilizeBoardSnapshot(raw);
     preserveUiScroll(() => {
       if (isNwMode(data) && !lastData) chartInterval = "15";
       lastData = data;
@@ -2647,6 +2707,17 @@
         scheduleChartRefreshFromSnapshot();
       }
     });
+  }
+
+  function onSnapshot(payload) {
+    snapshotPending = payload;
+    if (snapshotApplyTimer) return;
+    snapshotApplyTimer = setTimeout(() => {
+      snapshotApplyTimer = null;
+      const p = snapshotPending;
+      snapshotPending = null;
+      applySnapshotPayload(p);
+    }, 120);
   }
 
   async function fetchFallback() {
@@ -2670,6 +2741,7 @@
 
   setInterval(() => {
     const view = document.getElementById("view-em6-bybit");
-    if (view && !view.hidden) fetchFallback();
-  }, 1000);
+    if (!view || view.hidden || window.em6WsLive) return;
+    fetchFallback();
+  }, 2500);
 })();

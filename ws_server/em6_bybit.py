@@ -15,8 +15,29 @@ class Em6BybitCache:
         if envelope.get("type") != "em6_bybit":
             return False
         data = envelope.get("data")
-        if isinstance(data, dict):
-            self.payload = data
+        if not isinstance(data, dict):
+            return False
+        prev = self.payload
+        if prev:
+            summ = data.get("summary") or {}
+            busy = bool(
+                summ.get("watch_scan_in_progress")
+                or summ.get("entry_scan_in_progress")
+            )
+            if busy:
+                merged = dict(data)
+                for key in (
+                    "candidates",
+                    "candidate_columns",
+                    "triple_stoch_candidates",
+                    "triple_stoch_columns",
+                    "quad_stoch_candidates",
+                    "quad_stoch_columns",
+                ):
+                    if not (merged.get(key) or []) and (prev.get(key) or []):
+                        merged[key] = prev[key]
+                data = merged
+        self.payload = data
         return True
 
     def view(self) -> dict[str, Any] | None:

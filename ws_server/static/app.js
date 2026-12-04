@@ -71,6 +71,7 @@ function connectSocket() {
   socket.addEventListener("open", () => {
     wsBackoffMs = 800;
     wsOpen = true;
+    window.em6WsLive = true;
     updateLinkState();
     wsPingTimer = setInterval(() => {
       if (socket && socket.readyState === WebSocket.OPEN) {
@@ -81,6 +82,7 @@ function connectSocket() {
 
   socket.addEventListener("close", () => {
     wsOpen = false;
+    window.em6WsLive = false;
     if (wsPingTimer) {
       clearInterval(wsPingTimer);
       wsPingTimer = null;
