@@ -383,11 +383,25 @@ def _merge_open_with_engine(
         ex_opened = int(row.get("opened_at") or 0)
         row["opened_at_exchange"] = ex_opened
         if not eng:
-            row["opened_at"] = ex_opened
+            broker = Em6BybitBroker()
+            fill_ms = broker.entry_fill_ms_for_open_position(
+                sym,
+                str(row.get("side") or ""),
+                float(row.get("entry_price") or 0),
+                float(row.get("qty") or 0),
+            )
+            row["opened_at_exchange"] = ex_opened
+            row["opened_at"] = fill_ms if fill_ms > 0 else ex_opened
+            if fill_ms > 0:
+                row["entry_json"] = {
+                    "entry_fill_ms": fill_ms,
+                    "exchange_opened_ms": ex_opened,
+                }
+            else:
+                row.pop("entry_json", None)
             row["adopted"] = False
             row["entry_order_id"] = ""
             row.pop("signal_bar_ts", None)
-            row.pop("entry_json", None)
             _apply_stop_rule_label(row)
             merged.append(row)
             continue

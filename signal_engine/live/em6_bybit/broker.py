@@ -40,6 +40,7 @@ class Em6BybitBroker:
         self._qty_step: dict[str, float] = {}
         self._tick_size: dict[str, float] = {}
         self._max_mkt_qty: dict[str, float] = {}
+        self._open_entry_fill_cache: dict[str, tuple[int, float]] = {}
 
     def configured(self) -> bool:
         return bool(
@@ -556,6 +557,68 @@ class Em6BybitBroker:
             orderLinkId=link[:36],
         )
         return resp, qty_f, margin, notional
+
+    def entry_fill_ms_for_open_position(
+        self,
+        symbol: str,
+        side: str,
+        avg_price: float,
+        size: float,
+        *,
+        lookback_ms: int = 14 * 86_400_000,
+    ) -> int:
+        """Последнее исполнение, открывшее текущую позицию (не createdTime)."""
+        sym = str(symbol or "")
+        if not sym or avg_price <= 0 or size <= 0:
+            return 0
+        cache_key = f"{sym}:{side}:{avg_price:.8f}:{size:.4f}"
+        now = time.time()
+        cached = self._open_entry_fill_cache.get(cache_key)
+        if cached and now - cached[1] < 45.0:
+            return cached[0]
+        want_side = "Buy" if str(side).lower() == "long" else "Sell"
+        end = int(time.time() * 1000)
+        start = max(0, end - max(3_600_000, int(lookback_ms)))
+        try:
+            resp = self._client().get_executions(
+                category="linear",
+                symbol=sym,
+                startTime=start,
+                endTime=end,
+                limit=100,
+            )
+        except Exception:
+            log.exception("em6 entry fill scan %s", sym)
+            return 0
+        rows = list((resp.get("result") or {}).get("list") or [])
+        rows.sort(key=lambda r: int(r.get("execTime") or 0), reverse=True)
+        tick = self._tick_size.get(sym)
+        if not tick or tick <= 0:
+            tick = max(avg_price * 1e-6, 1e-8)
+        for row in rows:
+            if str(row.get("execType") or "") != "Trade":
+                continue
+            if str(row.get("side") or "") != want_side:
+                continue
+            try:
+                px = float(row.get("execPrice") or 0)
+                qty = float(row.get("execQty") or 0)
+            except (TypeError, ValueError):
+                continue
+            if px <= 0 or qty <= 0:
+                continue
+            if not self._price_on_tick(px, avg_price, tick):
+                rel = abs(px - avg_price) / avg_price
+                if rel > 0.0005:
+                    continue
+            if abs(qty - size) / max(size, 1e-9) > 0.02:
+                continue
+            t = int(row.get("execTime") or 0)
+            if t > 0:
+                self._open_entry_fill_cache[cache_key] = (t, now)
+                return t
+        self._open_entry_fill_cache[cache_key] = (0, now)
+        return 0
 
     def entry_fill_ms_for_link(
         self, symbol: str, link: str, *, lookback_ms: int = 300_000

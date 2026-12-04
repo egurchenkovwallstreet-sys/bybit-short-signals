@@ -526,6 +526,25 @@ class Em6BybitStrategy:
             if live is not None and live.ema60 > 0:
                 self._refresh_live_grid(live, live.ema60, mark)
             grid = live.grid_levels if live else []
+            exchange_ms = int(pos.get("open_time_ms") or 0)
+            resolved_fill = self._resolve_open_fill_ms(pos, live)
+            if live is not None and resolved_fill > 0:
+                self._persist_open_fill_ms(live, resolved_fill, exchange_ms)
+            opened_pair = self._opened_at_for_row(
+                exchange_ms=exchange_ms,
+                bot_ms=int(live.opened_at if live else 0),
+                entry_order_id=live.entry_order_id if live else "",
+                entry_fill_ms=resolved_fill,
+            )
+            if live is not None:
+                row_entry_json = self._ensure_entry_json_meta(live)
+            elif resolved_fill > 0:
+                row_entry_json = {
+                    "entry_fill_ms": resolved_fill,
+                    "exchange_opened_ms": exchange_ms,
+                }
+            else:
+                row_entry_json = {}
             row: dict[str, Any] = {
                 "id": live.id if live else None,
                 "symbol": sym,
@@ -545,34 +564,15 @@ class Em6BybitStrategy:
                 "liq_price": float(pos.get("liq_price") or 0),
                 "max_roe": max_roe,
                 "min_roe": min_roe,
-                **(
-                    lambda _oa: {
-                        "opened_at": _oa[0],
-                        "opened_at_exchange": _oa[1],
-                    }
-                )(
-                    self._opened_at_for_row(
-                        exchange_ms=int(pos.get("open_time_ms") or 0),
-                        bot_ms=int(live.opened_at if live else 0),
-                        entry_order_id=(
-                            live.entry_order_id if live else ""
-                        ),
-                        entry_fill_ms=int(
-                            (live.entry_json or {}).get("entry_fill_ms") or 0
-                        )
-                        if live
-                        else 0,
-                    )
-                ),
+                "opened_at": opened_pair[0],
+                "opened_at_exchange": opened_pair[1],
                 "trail_armed": trail_armed,
                 "stop_hint": stop_hint,
                 "chart_trail_price": round(chart_trail, 8),
                 "source": "bybit",
                 "ema60": live.ema60 if live else 0.0,
                 "grid_levels": grid,
-                "entry_json": (
-                    self._ensure_entry_json_meta(live) if live else {}
-                ),
+                "entry_json": row_entry_json,
                 "entry_order_id": live.entry_order_id if live else "",
                 "nw_out": (live.entry_json or {}).get("nw_out") if live else None,
                 "nw_upper": (live.entry_json or {}).get("nw_upper") if live else None,
@@ -711,6 +711,47 @@ class Em6BybitStrategy:
         live.entry_json = {**base, **patch}
         self.store.update_open(self._conn, live.id, {"entry_json": live.entry_json})
 
+    def _resolve_open_fill_ms(
+        self, pos: dict[str, Any], live: LiveOpen | None
+    ) -> int:
+        ej = dict((live.entry_json or {}) if live else {})
+        fill = int(ej.get("entry_fill_ms") or 0)
+        if fill > 0:
+            return fill
+        if live and str(live.entry_order_id or "").startswith("e6b-"):
+            fill = self.broker.entry_fill_ms_for_link(
+                live.symbol,
+                live.entry_order_id,
+                lookback_ms=7 * 86_400_000,
+            )
+            if fill > 0:
+                return fill
+        sym = str(pos.get("symbol") or (live.symbol if live else ""))
+        return self.broker.entry_fill_ms_for_open_position(
+            sym,
+            str(pos.get("side") or (live.side if live else "")),
+            float(pos.get("avg_price") or (live.entry_price if live else 0)),
+            float(pos.get("size") or (live.qty if live else 0)),
+        )
+
+    def _persist_open_fill_ms(
+        self, live: LiveOpen, fill_ms: int, exchange_ms: int
+    ) -> None:
+        if self._conn is None or fill_ms <= 0:
+            return
+        ej = dict(live.entry_json or {})
+        if int(ej.get("entry_fill_ms") or 0) == fill_ms and int(live.opened_at or 0) == fill_ms:
+            return
+        ej["entry_fill_ms"] = fill_ms
+        ej.setdefault("exchange_opened_ms", int(exchange_ms or 0))
+        live.opened_at = fill_ms
+        live.entry_json = ej
+        self.store.update_open(
+            self._conn,
+            live.id,
+            {"opened_at": fill_ms, "entry_json": ej},
+        )
+
     def _ensure_open_fill_time(self, live: LiveOpen) -> None:
         """Зафиксировать реальное время входа (исполнение / журнал) в entry_fill_ms."""
         if self._conn is None:
@@ -718,10 +759,15 @@ class Em6BybitStrategy:
         ej = dict(live.entry_json or {})
         if int(ej.get("entry_fill_ms") or 0) > 0:
             return
-        link = str(live.entry_order_id or "")
+        pos = self.broker.position_by_symbol(live.symbol)
         fill = 0
-        if link.startswith("e6b-"):
-            fill = self.broker.entry_fill_ms_for_link(live.symbol, link)
+        if pos:
+            fill = self._resolve_open_fill_ms(pos, live)
+        link = str(live.entry_order_id or "")
+        if fill <= 0 and link.startswith("e6b-"):
+            fill = self.broker.entry_fill_ms_for_link(
+                live.symbol, link, lookback_ms=7 * 86_400_000
+            )
         if fill <= 0 and int(live.opened_at or 0) > 0:
             fill = int(live.opened_at)
         if fill <= 0:
