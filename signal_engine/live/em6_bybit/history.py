@@ -751,6 +751,21 @@ def _merge_nb2_closed_into_dashboard(
         ]
     if not nb2_rows:
         return closed
+    out = [dict(r) for r in closed]
+    if stats_since_ms > 0:
+        # PnL с Bybit уже в closed; журнал NB2 — только метка линии и order id.
+        for row in nb2_rows:
+            for cur in out:
+                if not _journal_matches_exchange(cur, row):
+                    continue
+                cur["strategy_line"] = "nb2"
+                cur["source"] = cur.get("source") or "bybit"
+                if row.get("entry_order_id") and not cur.get("entry_order_id"):
+                    cur["entry_order_id"] = row["entry_order_id"]
+                if row.get("entry_json") and not cur.get("entry_json"):
+                    cur["entry_json"] = row["entry_json"]
+                break
+        return sort_closed_trades_rows(out)
     by_key: dict[str, dict[str, Any]] = {_closed_key(r): dict(r) for r in closed}
     for row in nb2_rows:
         key = _closed_key(row)
