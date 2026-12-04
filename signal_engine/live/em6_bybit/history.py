@@ -595,6 +595,7 @@ def sync_closed_journal_from_exchange(broker: Em6BybitBroker, *, force: bool = F
         return 0
     _closed_sync_at = now
     from signal_engine.live.em6_bybit.closed_sync import (
+        reconcile_journal_with_exchange,
         sync_orphan_bot_closed_from_exchange,
         sync_pending_closed_pnl,
     )
@@ -606,6 +607,9 @@ def sync_closed_journal_from_exchange(broker: Em6BybitBroker, *, force: bool = F
         nb2_store = Nb2Store()
         conn = store.open()
         try:
+            updated += reconcile_journal_with_exchange(
+                broker, store, nb2_store, conn
+            )
             updated += sync_pending_closed_pnl(broker, store, conn, limit=500)
             updated += sync_pending_closed_pnl(broker, nb2_store, conn, limit=500)
             updated += sync_orphan_bot_closed_from_exchange(

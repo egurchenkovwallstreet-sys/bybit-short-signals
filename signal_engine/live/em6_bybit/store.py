@@ -353,6 +353,11 @@ class Em6BybitStore:
         ).fetchone()
         return dict(row) if row else None
 
+    def delete_closed_trade(self, conn: sqlite3.Connection, trade_id: int) -> None:
+        conn.execute("DELETE FROM em6_bybit_trade_stats WHERE trade_id=?", (int(trade_id),))
+        conn.execute("DELETE FROM em6_bybit_trades WHERE id=?", (int(trade_id),))
+        conn.commit()
+
     def reopen_from_exchange(
         self,
         conn: sqlite3.Connection,

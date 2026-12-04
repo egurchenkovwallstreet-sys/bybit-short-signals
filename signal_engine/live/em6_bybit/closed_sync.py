@@ -368,6 +368,174 @@ def _journal_has_matching_close(
     return False
 
 
+def _exchange_pos_for_reopen(pos: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "side": str(pos.get("side") or ""),
+        "avg_price": float(pos.get("avg_price") or 0),
+        "size": float(pos.get("size") or 0),
+        "leverage": float(pos.get("leverage") or config.em6_bybit_leverage()),
+    }
+
+
+def _force_match_closed_rows_to_exchange(
+    broker: Em6BybitBroker,
+    store: Em6BybitStore,
+    conn: sqlite3.Connection,
+    rows: list[dict[str, Any]],
+    raw_rows: list[dict[str, Any]],
+) -> int:
+    used: set[str] = set()
+    fixed = 0
+    for row in rows:
+        opened = _row_opened_ms(row)
+        work = {**row, "opened_at": opened}
+        hit = _match_journal_to_exchange(work, raw_rows, used)
+        if not hit:
+            hit = _match_journal_by_close_time(work, raw_rows, used)
+        if not hit:
+            continue
+        pnl = float(hit.get("closedPnl") or 0)
+        cur = row.get("pnl_usd")
+        if cur is not None and abs(float(cur) - pnl) <= 0.5:
+            continue
+        _write_exchange_close(
+            store,
+            conn,
+            row,
+            exit_p=float(hit.get("avgExitPrice") or 0),
+            pnl=pnl,
+            closed_at=Em6BybitBroker._closed_pnl_event_ms(hit),
+            sync_src="reconcile_exchange",
+        )
+        fixed += 1
+    return fixed
+
+
+def _dedupe_closed_without_exchange_match(
+    store: Em6BybitStore,
+    conn: sqlite3.Connection,
+    rows: list[dict[str, Any]],
+    raw_rows: list[dict[str, Any]],
+) -> int:
+    """Один символ — одна закрытая строка, если на бирже одно закрытие."""
+    by_sym: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_sym.setdefault(str(r["symbol"]), []).append(r)
+    removed = 0
+    for sym, group in by_sym.items():
+        if len(group) < 2:
+            continue
+        sym_raw = [x for x in raw_rows if str(x.get("symbol") or "") == sym]
+        if len(sym_raw) != 1:
+            continue
+        used: set[str] = set()
+        best: dict[str, Any] | None = None
+        for row in group:
+            work = {**row, "opened_at": _row_opened_ms(row)}
+            if _match_journal_to_exchange(work, sym_raw, used):
+                best = row
+                break
+        if best is None:
+            group.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
+            best = group[0]
+        for row in group:
+            if int(row["id"]) == int(best["id"]):
+                continue
+            store.delete_closed_trade(conn, int(row["id"]))
+            removed += 1
+    return removed
+
+
+def reconcile_journal_with_exchange(
+    broker: Em6BybitBroker,
+    store: Em6BybitStore,
+    nb2_store: Nb2Store,
+    conn: sqlite3.Connection,
+) -> int:
+    """После сброса: ложные closed → open; PnL закрытых с Bybit; дубликаты; сироты."""
+    if not broker.api_available():
+        return 0
+    from signal_engine.live.em6_bybit.stops import hard_stop_price
+
+    stats_since = resolve_stats_since_ms()
+    ex_open = {p["symbol"]: p for p in broker.linear_positions()}
+    try:
+        raw_rows = broker._fetch_closed_pnl_pages(
+            start_ms=max(0, stats_since) if stats_since > 0 else None,
+            max_rows=500,
+        )
+    except Exception:
+        log.exception("em6 bybit reconcile: closed_pnl")
+        raw_rows = []
+
+    closed = [
+        dict(r)
+        for r in store.list_trades(conn, "closed", 500)
+        if stats_since <= 0 or int(r.get("closed_at") or 0) >= stats_since
+    ]
+
+    n = 0
+    by_sym: dict[str, list[dict[str, Any]]] = {}
+    for r in closed:
+        by_sym.setdefault(str(r["symbol"]), []).append(r)
+
+    for sym, pos in ex_open.items():
+        group = by_sym.get(sym, [])
+        if not group:
+            continue
+        if store.open_by_symbol(conn, sym):
+            for r in group:
+                store.delete_closed_trade(conn, int(r["id"]))
+                n += 1
+            continue
+        group.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
+        keep = group[0]
+        bro_pos = _exchange_pos_for_reopen(pos)
+        entry = float(bro_pos["avg_price"])
+        qty = float(bro_pos["size"])
+        lev = int(float(bro_pos["leverage"]))
+        margin = qty * entry / lev if lev else float(config.em6_bybit_margin_usd())
+        stop = hard_stop_price(
+            bro_pos["side"],
+            entry,
+            margin,
+            qty,
+            stop_roe=config.em6_bybit_hard_stop_roe(),
+        )
+        store.reopen_from_exchange(
+            conn, int(keep["id"]), pos=bro_pos, stop_price=stop
+        )
+        n += 1
+        log.warning(
+            "em6 bybit reconcile: reopened %s (was false close id=%s)",
+            sym,
+            keep["id"],
+        )
+        for r in group[1:]:
+            store.delete_closed_trade(conn, int(r["id"]))
+            n += 1
+
+    closed = [
+        dict(r)
+        for r in store.list_trades(conn, "closed", 500)
+        if stats_since <= 0 or int(r.get("closed_at") or 0) >= stats_since
+    ]
+    n += _dedupe_closed_without_exchange_match(store, conn, closed, raw_rows)
+    closed = [
+        dict(r)
+        for r in store.list_trades(conn, "closed", 500)
+        if stats_since <= 0 or int(r.get("closed_at") or 0) >= stats_since
+    ]
+    n += _force_match_closed_rows_to_exchange(broker, store, conn, closed, raw_rows)
+    n += sync_orphan_bot_closed_from_exchange(
+        broker, store, nb2_store, conn, limit=300
+    )
+    if n:
+        invalidate_closed_cache()
+        log.info("em6 bybit reconcile journal: %s changes", n)
+    return n
+
+
 def sync_orphan_bot_closed_from_exchange(
     broker: Em6BybitBroker,
     store: Em6BybitStore,
