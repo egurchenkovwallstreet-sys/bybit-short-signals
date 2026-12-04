@@ -1176,8 +1176,16 @@
     const exLeg = Number(ej.exchange_opened_ms || 0);
     const opened = Number(base.opened_at || 0);
     const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
-    if (exCol > 0) return exCol;
-    if (exLeg > 0) return exLeg;
+    const exchangeMs = exCol > 0 ? exCol : exLeg;
+    const MAX_EX_OPEN_SKEW_MS = 6 * 3600 * 1000;
+    if (
+      exchangeMs > 0 &&
+      opened > 0 &&
+      Math.abs(exchangeMs - opened) > MAX_EX_OPEN_SKEW_MS
+    ) {
+      return opened;
+    }
+    if (exchangeMs > 0) return exchangeMs;
     if (opened > 0) return opened;
     if (signalTs > 0) return signalTs;
     return 0;
