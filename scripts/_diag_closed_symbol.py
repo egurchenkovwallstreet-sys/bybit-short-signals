@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT))
+
+import argparse
+
+from signal_engine.live.em6_bybit.broker import Em6BybitBroker
+from signal_engine.live.em6_bybit.nb2_store import Nb2Store
+from signal_engine.live.em6_bybit.store import Em6BybitStore
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("symbol", default="FUSDT", nargs="?")
+    args = p.parse_args()
+    sym = args.symbol
+    b = Em6BybitBroker()
+    print("api_available", b.api_available())
+    ex = b.fetch_closed_pnl(sym, 0, limit=5)
+    print("exchange_rows", len(ex))
+    for row in ex[:3]:
+        print("ex", row)
+    for label, store in ("nb1", Em6BybitStore()), ("nb2", Nb2Store()):
+        conn = store.open()
+        try:
+            r = conn.execute(
+                """
+                SELECT id, symbol, entry_price, opened_at, closed_at, pnl_usd, exit_reason, entry_order_id
+                FROM """
+                + ("em6_bybit_trades" if label == "nb1" else "nb2_trades")
+                + """
+                WHERE symbol=? AND status='closed'
+                ORDER BY closed_at DESC LIMIT 3
+                """,
+                (sym,),
+            ).fetchall()
+            print(label, "journal", [dict(x) for x in r])
+        finally:
+            conn.close()
+
+
+if __name__ == "__main__":
+    main()
