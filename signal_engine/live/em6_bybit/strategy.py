@@ -3198,6 +3198,9 @@ class Em6BybitStrategy:
             + float(nb2_stats.get("total_pnl_closed") or 0),
             2,
         )
+        session_pnl = float((perf.get("total") or {}).get("pnl_usd") or 0)
+        if resolve_wallet_baseline_usd() and abs(session_pnl - total_pnl_closed) > 0.005:
+            total_pnl_closed = session_pnl
         closed_from_exchange = bool(
             closed_nb1 and str(closed_nb1[0].get("source") or "") == "bybit"
         )
@@ -3388,6 +3391,8 @@ class Em6BybitStrategy:
                 "closed_trades": n_closed,
                 "win_rate": closed_stats["win_rate"],
                 "total_pnl_closed": total_pnl_closed,
+                "session_pnl_usd": session_pnl if resolve_wallet_baseline_usd() else None,
+                "wallet_baseline_usdt": resolve_wallet_baseline_usd(),
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "nb1_pnl_closed": closed_stats.get("total_pnl_closed"),
                 "nb2_pnl_closed": nb2_stats.get("total_pnl_closed"),

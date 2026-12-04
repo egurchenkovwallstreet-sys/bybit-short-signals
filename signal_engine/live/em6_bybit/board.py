@@ -77,6 +77,8 @@ def _attach_wallet_and_performance(
     equity = float(summary["wallet_equity"] or wallet_bal + unreal)
     baseline = resolve_wallet_baseline_usd()
     epoch = resolve_stats_since_ms()
+    if baseline is not None and baseline > 0:
+        summary["wallet_baseline_usdt"] = round(float(baseline), 2)
     try:
         summary["performance"] = performance_periods(
             closed,
@@ -86,6 +88,9 @@ def _attach_wallet_and_performance(
             wallet_baseline_usd=baseline,
             wallet_equity_usd=equity,
         )
+        session_pnl = float((summary["performance"].get("total") or {}).get("pnl_usd") or 0)
+        summary["total_pnl_closed"] = session_pnl
+        summary["session_pnl_usd"] = session_pnl
     except Exception:
         log.exception("em6 bybit: performance periods")
 

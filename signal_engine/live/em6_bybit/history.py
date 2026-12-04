@@ -464,6 +464,14 @@ def performance_periods(
     pnl_week = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, week0)), 2)
     pnl_month = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, month0)), 2)
     pnl_epoch = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
+    if wallet_baseline_usd is not None and wallet_equity_usd is not None:
+        session_pnl = round(float(wallet_equity_usd) - float(wallet_baseline_usd), 2)
+        gap = round(session_pnl - pnl_epoch, 2)
+        if abs(gap) > 0.005:
+            pnl_day = round(pnl_day + gap, 2)
+            pnl_week = round(pnl_week + gap, 2)
+            pnl_month = round(pnl_month + gap, 2)
+            pnl_epoch = round(pnl_epoch + gap, 2)
     return {
         "day": pack_period(day0, pnl_day),
         "week": pack_period(week0, pnl_week),
