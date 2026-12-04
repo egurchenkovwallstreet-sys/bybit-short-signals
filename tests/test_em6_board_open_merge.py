@@ -7,7 +7,9 @@ import unittest
 from signal_engine.live.em6_bybit.board import (
     _combine_engine_and_journal_opens,
     _merge_open_with_engine,
+    _split_snapshot_trades,
     _strip_stale_open_meta,
+    row_is_nb2_trade,
 )
 
 
@@ -69,6 +71,38 @@ class TestEm6BoardOpenMerge(unittest.TestCase):
             ),
         )
         self.assertEqual(merged[0]["opened_at"], journal_ms)
+
+    def test_row_is_nb2_from_order_id(self) -> None:
+        self.assertTrue(
+            row_is_nb2_trade({"entry_order_id": "e6b2-BTCUSDT-1"})
+        )
+        self.assertFalse(row_is_nb2_trade({"entry_order_id": "e6b-BTCUSDT-1"}))
+
+    def test_split_snapshot_trades_moves_nb2_off_nb1_lists(self) -> None:
+        payload = {
+            "summary": {},
+            "open_trades": [
+                {"symbol": "AAA", "entry_order_id": "e6b-A-1"},
+                {"symbol": "BBB", "entry_order_id": "e6b2-B-1"},
+            ],
+            "closed_trades": [
+                {
+                    "symbol": "CCC",
+                    "entry_order_id": "e6b2-C-1",
+                    "closed_at": 100,
+                }
+            ],
+            "nb2_open_trades": [],
+            "nb2_closed_trades": [],
+        }
+        _split_snapshot_trades(payload)
+        self.assertEqual([r["symbol"] for r in payload["open_trades"]], ["AAA"])
+        self.assertEqual([r["symbol"] for r in payload["nb2_open_trades"]], ["BBB"])
+        self.assertEqual(payload["closed_trades"], [])
+        self.assertEqual(
+            [r["symbol"] for r in payload["nb2_closed_trades"]],
+            ["CCC"],
+        )
 
     def test_strip_stale_signal_keeps_recent(self) -> None:
         ex_ms = 1_796_400_000_000

@@ -100,6 +100,94 @@ def _entry_json_dict(row: dict[str, Any]) -> dict[str, Any]:
     return ej if isinstance(ej, dict) else {}
 
 
+def row_is_nb2_trade(row: dict[str, Any]) -> bool:
+    if str(row.get("strategy_line") or "") == "nb2":
+        return True
+    if str(row.get("source") or "") == "nb2_journal":
+        return True
+    oid = str(row.get("entry_order_id") or "")
+    if oid.startswith("e6b2-"):
+        return True
+    ej = _entry_json_dict(row)
+    return str(ej.get("strategy_line") or "") == "nb2"
+
+
+def _dedupe_open_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    by_sym: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        sym = str(r.get("symbol") or "")
+        if sym:
+            by_sym[sym] = r
+    return list(by_sym.values())
+
+
+def _split_snapshot_trades(data: dict[str, Any]) -> None:
+    """NB1/NB2 таблицы для UI: не смешивать линии после merge с биржей."""
+    from signal_engine.live.em6_bybit.nb2_stats import nb2_closed_rows, nb2_summary_stats
+
+    all_open = _dedupe_open_rows(
+        list(data.get("open_trades") or [])
+        + list(data.get("nb2_open_trades") or [])
+    )
+    nb1_open: list[dict[str, Any]] = []
+    nb2_open: list[dict[str, Any]] = []
+    for r in all_open:
+        (nb2_open if row_is_nb2_trade(r) else nb1_open).append(r)
+    data["open_trades"] = nb1_open
+    data["nb2_open_trades"] = nb2_open
+
+    closed_nb2_db = (
+        nb2_closed_rows(limit=200) if config.em6_nb2_enabled() else []
+    )
+    closed_map: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for r in (
+        list(data.get("closed_trades") or [])
+        + list(data.get("nb2_closed_trades") or [])
+        + closed_nb2_db
+    ):
+        key = (
+            r.get("trade_id"),
+            str(r.get("symbol") or ""),
+            int(r.get("closed_at") or 0),
+        )
+        closed_map[key] = r
+    nb1_closed: list[dict[str, Any]] = []
+    nb2_closed: list[dict[str, Any]] = []
+    for r in closed_map.values():
+        (nb2_closed if row_is_nb2_trade(r) else nb1_closed).append(r)
+    nb1_closed.sort(
+        key=lambda r: (
+            -(int(r.get("closed_at") or 0)),
+            str(r.get("symbol") or ""),
+        )
+    )
+    nb2_closed.sort(
+        key=lambda r: (
+            -(int(r.get("closed_at") or 0)),
+            str(r.get("symbol") or ""),
+        )
+    )
+    data["closed_trades"] = nb1_closed[:200]
+    data["nb2_closed_trades"] = nb2_closed[:200]
+
+    summ = data.setdefault("summary", {})
+    summ["nb1_open_trades"] = len(nb1_open)
+    summ["nb2_open_trades"] = len(nb2_open)
+    summ["open_trades"] = len(all_open)
+    nb1_stats = summary_from_closed(nb1_closed)
+    nb2_stats = nb2_summary_stats(nb2_closed) if config.em6_nb2_enabled() else {}
+    summ["nb1_closed_trades"] = nb1_stats.get("closed_trades")
+    summ["nb2_closed_trades"] = nb2_stats.get("closed_trades")
+    summ["nb1_pnl_closed"] = nb1_stats.get("total_pnl_closed")
+    summ["nb2_pnl_closed"] = nb2_stats.get("total_pnl_closed")
+    summ["nb1_unrealised_pnl"] = round(
+        sum(float(r.get("unrealised_pnl") or 0) for r in nb1_open), 2
+    )
+    summ["nb2_unrealised_pnl"] = round(
+        sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open), 2
+    )
+
+
 def _apply_stop_rule_label(row: dict[str, Any]) -> None:
     ej = _entry_json_dict(row)
     max_roe = float(row.get("max_roe") or 0)
@@ -222,7 +310,7 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
         except Exception:
             pass
     open_rows = _open_rows_from_positions(positions)
-    journal_opens = _open_rows_from_journal_db()
+    journal_opens = _open_rows_from_journal_db() + _open_rows_from_nb2_journal_db()
     open_rows = _merge_open_with_engine(open_rows, journal_opens)
     syms = [p["symbol"] for p in positions]
     closed_all = load_closed_for_dashboard(
@@ -263,7 +351,7 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
             "closed_stats_source": closed_stats_source_from_rows(closed_all),
     }
     _attach_wallet_and_performance(summary, closed, wallet=wallet if broker.configured() else None)
-    return {
+    payload = {
         "summary": summary,
         "candidates": [],
         "candidate_columns": [],
@@ -273,7 +361,11 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
         "quad_stoch_columns": [],
         "open_trades": open_rows,
         "closed_trades": closed[:200],
+        "nb2_open_trades": [],
+        "nb2_closed_trades": [],
     }
+    _split_snapshot_trades(payload)
+    return payload
 
 
 def _parse_open_entry_json(raw: Any) -> dict[str, Any]:
@@ -347,6 +439,44 @@ def _open_rows_from_journal_db() -> list[dict[str, Any]]:
     return rows
 
 
+def _open_rows_from_nb2_journal_db() -> list[dict[str, Any]]:
+    try:
+        from signal_engine.live.em6_bybit.nb2_store import Nb2Store
+
+        store = Nb2Store()
+        conn = store.open()
+        try:
+            raw = store.list_trades(conn, "open", 50)
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("em6 bybit nb2 journal open rows")
+        return []
+    rows: list[dict[str, Any]] = []
+    for row in raw:
+        r = dict(row)
+        ej = _parse_open_entry_json(r.get("entry_json"))
+        opened = int(ej.get("entry_fill_ms") or r.get("opened_at") or 0)
+        if opened > 0:
+            ej["entry_fill_ms"] = int(ej.get("entry_fill_ms") or opened)
+            ej.setdefault("strategy_line", "nb2")
+        oid = str(r.get("entry_order_id") or "")
+        rows.append(
+            {
+                "symbol": str(r.get("symbol") or ""),
+                "side": str(r.get("side") or ""),
+                "opened_at": opened,
+                "entry_order_id": oid,
+                "entry_json": ej,
+                "entry_price": float(r.get("entry_price") or 0),
+                "signal_bar_ts": int(ej.get("signal_bar_ts") or 0),
+                "strategy_line": "nb2",
+                "source": "nb2_journal",
+            }
+        )
+    return rows
+
+
 def _combine_engine_and_journal_opens(
     engine_rows: list[dict[str, Any]], journal_rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -414,6 +544,12 @@ def _merge_open_with_engine(
         bot_opened = int(eng.get("opened_at") or 0)
         row["opened_at_bot"] = bot_opened
         row["entry_order_id"] = oid
+        if oid.startswith("e6b2-"):
+            row["strategy_line"] = "nb2"
+        elif oid.startswith("e6b-"):
+            row["strategy_line"] = "nb1"
+        elif str(eng.get("strategy_line") or ""):
+            row["strategy_line"] = str(eng.get("strategy_line"))
         row["adopted"] = not Em6BybitStrategy._is_bot_managed_open(
             oid, bot_opened_ms=bot_opened, exchange_opened_ms=ex_opened
         )
@@ -491,6 +627,10 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         "quad_stoch_columns": list(engine_cache.get("quad_stoch_columns") or []),
         "open_trades": list(engine_cache.get("open_trades") or []),
         "closed_trades": list(engine_cache.get("closed_trades") or []),
+        "nb2_open_trades": list(engine_cache.get("nb2_open_trades") or []),
+        "nb2_closed_trades": list(engine_cache.get("nb2_closed_trades") or []),
+        "nb2_candidates": list(engine_cache.get("nb2_candidates") or []),
+        "nb2_columns": list(engine_cache.get("nb2_columns") or []),
     }
     if config.em6_bybit_use_nw_entry():
         out["summary"]["entry_mode"] = config.EM6_BYBIT_ENTRY_MODE
@@ -511,9 +651,11 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     try:
         positions = broker.linear_positions()
         ex_open = _open_rows_from_positions(positions)
-        journal_opens = _open_rows_from_journal_db()
+        journal_opens = _open_rows_from_journal_db() + _open_rows_from_nb2_journal_db()
         engine_opens = _combine_engine_and_journal_opens(
-            out["open_trades"], journal_opens
+            list(out.get("open_trades") or [])
+            + list(out.get("nb2_open_trades") or []),
+            journal_opens,
         )
         out["open_trades"] = _merge_open_with_engine(ex_open, engine_opens)
         out["summary"]["open_trades"] = len(out["open_trades"])
@@ -561,6 +703,7 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         closed_for_perf,
         wallet=w,
     )
+    _split_snapshot_trades(out)
     return out
 
 
