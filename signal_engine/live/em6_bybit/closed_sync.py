@@ -181,15 +181,16 @@ def sync_pending_closed_pnl(
         sym_start = min(_row_opened_ms(r) for r in by_sym[sym])
         if stats_since > 0:
             sym_start = max(sym_start, stats_since - 600_000)
+        want_rows = min(400, 80 * max(1, len(by_sym[sym])))
         try:
             page = broker._fetch_closed_pnl_pages(
                 start_ms=max(0, sym_start - 600_000),
-                max_rows=200,
+                max_rows=want_rows,
                 symbol=sym,
             )
             if not page:
                 page = broker._fetch_closed_pnl_pages(
-                    start_ms=None, max_rows=200, symbol=sym
+                    start_ms=None, max_rows=want_rows, symbol=sym
                 )
         except Exception:
             log.exception("em6 bybit: closed_pnl %s", sym)

@@ -6,6 +6,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
 
 import argparse
+import config
 
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
@@ -33,7 +34,7 @@ def main() -> None:
         try:
             r = conn.execute(
                 """
-                SELECT id, symbol, entry_price, opened_at, closed_at, pnl_usd, exit_reason, entry_order_id
+                SELECT id, symbol, side, entry_price, opened_at, closed_at, pnl_usd, exit_reason, entry_order_id
                 FROM """
                 + ("em6_bybit_trades" if label == "nb1" else "nb2_trades")
                 + """
@@ -42,7 +43,24 @@ def main() -> None:
                 """,
                 (sym,),
             ).fetchall()
-            print(label, "journal", [dict(x) for x in r])
+            rows = [dict(x) for x in r]
+            print(label, "journal", rows)
+            for row in rows:
+                if row.get("pnl_usd") is not None:
+                    continue
+                margin = float(config.em6_bybit_margin_usd())
+                ep = float(row.get("entry_price") or 0)
+                qty = margin * float(config.em6_bybit_leverage()) / ep if ep > 0 else 0
+                est = b.close_pnl_from_executions(
+                    sym,
+                    str(row.get("side") or "long"),
+                    entry_price=ep,
+                    qty=qty,
+                    margin=margin,
+                    opened_ms=int(row.get("opened_at") or 0),
+                    closed_ms=int(row.get("closed_at") or 0),
+                )
+                print("exec_est", row.get("id"), est)
         finally:
             conn.close()
 
