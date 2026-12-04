@@ -9,6 +9,7 @@ from signal_engine.live.em6_bybit.history import (
     enrich_journal_with_exchange,
     filter_exchange_closed_rows,
     merge_closed_rows,
+    merge_dashboard_closed,
     normalize_journal_closed,
     sort_closed_trades_rows,
     summary_from_closed,
@@ -160,6 +161,44 @@ class TestEm6ClosedHistory(unittest.TestCase):
         )
         self.assertEqual(row["signal_bar_ts"], 1733324400000)
         self.assertEqual(row["entry_json"]["entry_mode"], "nw_smoother")
+
+    def test_dashboard_merge_includes_exchange_bot_rows(self) -> None:
+        journal = [
+            {
+                "symbol": "AAAUSDT",
+                "closed_at": 2000,
+                "entry_price": 1.0,
+                "pnl_usd": -1.0,
+                "entry_order_id": "e6b-AAA-1",
+                "source": "local",
+            }
+        ]
+        exchange = [
+            {
+                "symbol": "AAAUSDT",
+                "closed_at": 2000,
+                "entry_price": 1.0,
+                "pnl_usd": -1.1,
+                "source": "bybit",
+                "leverage": 10,
+                "margin": 50,
+            },
+            {
+                "symbol": "BBBUSDT",
+                "closed_at": 3000,
+                "entry_price": 2.0,
+                "pnl_usd": 4.0,
+                "source": "bybit",
+                "leverage": 10,
+                "margin": 50,
+            },
+        ]
+        out = merge_dashboard_closed(journal, exchange, broker=None)
+        syms = {r["symbol"] for r in out}
+        self.assertIn("AAAUSDT", syms)
+        self.assertIn("BBBUSDT", syms)
+        aaa = next(r for r in out if r["symbol"] == "AAAUSDT")
+        self.assertEqual(aaa["pnl_usd"], -1.1)
 
     def test_exchange_filter_since_and_margin(self) -> None:
         rows = [

@@ -106,8 +106,11 @@ def _entry_json_dict(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def row_is_nb2_trade(row: dict[str, Any]) -> bool:
-    if str(row.get("strategy_line") or "") == "nb2":
+    line = str(row.get("strategy_line") or "")
+    if line == "nb2":
         return True
+    if line == "nb1":
+        return False
     if str(row.get("source") or "") == "nb2_journal":
         return True
     oid = str(row.get("entry_order_id") or "")
@@ -128,7 +131,8 @@ def _dedupe_open_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _split_snapshot_trades(data: dict[str, Any]) -> None:
     """NB1/NB2 таблицы для UI: не смешивать линии после merge с биржей."""
-    from signal_engine.live.em6_bybit.nb2_stats import nb2_closed_rows, nb2_summary_stats
+    from signal_engine.live.em6_bybit.history import _closed_key
+    from signal_engine.live.em6_bybit.nb2_stats import nb2_summary_stats
 
     all_open = _dedupe_open_rows(
         list(data.get("open_trades") or [])
@@ -141,21 +145,11 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     data["open_trades"] = nb1_open
     data["nb2_open_trades"] = nb2_open
 
-    closed_nb2_db = (
-        nb2_closed_rows(limit=200) if config.em6_nb2_enabled() else []
-    )
-    closed_map: dict[tuple[Any, ...], dict[str, Any]] = {}
-    for r in (
-        list(data.get("closed_trades") or [])
-        + list(data.get("nb2_closed_trades") or [])
-        + closed_nb2_db
+    closed_map: dict[str, dict[str, Any]] = {}
+    for r in list(data.get("closed_trades") or []) + list(
+        data.get("nb2_closed_trades") or []
     ):
-        key = (
-            r.get("trade_id"),
-            str(r.get("symbol") or ""),
-            int(r.get("closed_at") or 0),
-        )
-        closed_map[key] = r
+        closed_map[_closed_key(r)] = r
     nb1_closed: list[dict[str, Any]] = []
     nb2_closed: list[dict[str, Any]] = []
     for r in closed_map.values():

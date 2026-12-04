@@ -346,8 +346,90 @@ def enrich_journal_with_exchange(
 def merge_journal_and_exchange(
     journal: list[dict[str, Any]], exchange: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """Только журнал NW; PnL/время с Bybit — без чужих closed с Demo."""
+    """Legacy: журнал + обогащение с биржи (без сирот с биржи)."""
     return enrich_journal_with_exchange(journal, exchange)
+
+
+def infer_strategy_line(
+    row: dict[str, Any], broker: Em6BybitBroker | None = None
+) -> str:
+    if str(row.get("strategy_line") or "") == "nb2":
+        return "nb2"
+    if str(row.get("source") or "") == "nb2_journal":
+        return "nb2"
+    oid = str(row.get("entry_order_id") or "")
+    if oid.startswith("e6b2-"):
+        return "nb2"
+    if oid.startswith("e6b-"):
+        return "nb1"
+    ej = row.get("entry_json")
+    if isinstance(ej, str) and ej.strip():
+        try:
+            ej = json.loads(ej) or {}
+        except json.JSONDecodeError:
+            ej = {}
+    if isinstance(ej, dict) and str(ej.get("strategy_line") or "") == "nb2":
+        return "nb2"
+    if broker and broker.api_available():
+        sym = str(row.get("symbol") or "")
+        closed_ms = int(row.get("closed_at") or 0)
+        opened_ms = int(row.get("opened_at") or 0)
+        center = closed_ms if closed_ms > 0 else opened_ms
+        if sym and center > 0:
+            link = broker.find_latest_e6b_entry_link(
+                sym, center_ms=center, window_ms=7 * 86_400_000
+            )
+            if link.startswith("e6b2-"):
+                return "nb2"
+            if link.startswith("e6b-"):
+                return "nb1"
+    return "nb1"
+
+
+def merge_dashboard_closed(
+    journal: list[dict[str, Any]],
+    exchange: list[dict[str, Any]],
+    *,
+    broker: Em6BybitBroker | None = None,
+) -> list[dict[str, Any]]:
+    """Закрытые для UI/статистики: PnL с Bybit + мета журнала; все сделки бота с Demo."""
+    enriched = enrich_journal_with_exchange(journal, exchange)
+    seen: set[str] = set()
+    for r in enriched:
+        if r.get("pnl_usd") is not None:
+            seen.add(_closed_key(r))
+
+    out: list[dict[str, Any]] = list(enriched)
+    for ex in exchange:
+        key = _closed_key(ex)
+        if key in seen:
+            continue
+        row = dict(ex)
+        row["source"] = "bybit"
+        matched: dict[str, Any] | None = None
+        for j in journal:
+            if _journal_matches_exchange(j, ex):
+                matched = j
+                break
+        if matched:
+            if matched.get("exit_reason"):
+                row["exit_reason"] = matched["exit_reason"]
+            for k in ("max_roe", "min_roe", "entry_order_id", "entry_json", "trade_id"):
+                if matched.get(k) not in (None, "", 0):
+                    row[k] = matched[k]
+            if matched.get("opened_at"):
+                row["opened_at"] = matched["opened_at"]
+        line = infer_strategy_line(row, broker)
+        row["strategy_line"] = line
+        if line == "nb2":
+            row.setdefault("source", "bybit")
+        out.append(row)
+        seen.add(key)
+
+    for row in out:
+        row["strategy_line"] = infer_strategy_line(row, broker)
+
+    return sort_closed_trades_rows(out)
 
 
 def _synced_closed_rows(closed: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -464,7 +546,14 @@ def performance_periods(
     pnl_week = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, week0)), 2)
     pnl_month = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, month0)), 2)
     pnl_epoch = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
-    if wallet_baseline_usd is not None and wallet_equity_usd is not None:
+    exchange_synced = rows and all(
+        str(r.get("source") or "") == "bybit" for r in rows
+    )
+    if (
+        wallet_baseline_usd is not None
+        and wallet_equity_usd is not None
+        and not exchange_synced
+    ):
         session_pnl = round(float(wallet_equity_usd) - float(wallet_baseline_usd), 2)
         gap = round(session_pnl - pnl_epoch, 2)
         if abs(gap) > 0.005:
@@ -544,7 +633,7 @@ def load_closed_for_dashboard(
     lim = min(max(1, limit), 500)
     stats_since = resolve_stats_since_ms()
     sync_closed_journal_from_exchange(broker)
-    journal = journal_closed_rows(limit=lim)
+    journal = journal_closed_rows(limit=min(lim * 3, 1500))
 
     cache_sec = float(config.EM6_BYBIT_CLOSED_CACHE_SEC)
     now = time.time()
@@ -566,27 +655,13 @@ def load_closed_for_dashboard(
         if stats_since > start_ms:
             start_ms = stats_since
         try:
-            sym_list = None
-            if symbol_hints:
-                sym_list = sorted({str(s) for s in symbol_hints if s})[:40]
             raw_ex = broker.list_recent_closed_pnl(
                 start_ms=start_ms,
-                limit=lim,
-                symbols=sym_list,
+                limit=max(lim, 500),
+                symbols=None,
             )
-            if not raw_ex and sym_list:
-                raw_ex = broker.list_recent_closed_pnl(
-                    start_ms=start_ms,
-                    limit=lim,
-                    symbols=None,
-                )
-            sym_hints = {
-                str(r.get("symbol") or "")
-                for r in journal
-                if r.get("symbol")
-            }
             exchange = filter_exchange_closed_rows(
-                raw_ex, stats_since, symbol_hints=sym_hints
+                raw_ex, stats_since, symbol_hints=None
             )
             for row in exchange:
                 if row.get("margin") is None and float(row.get("entry_price") or 0) > 0:
@@ -598,8 +673,8 @@ def load_closed_for_dashboard(
         except Exception:
             log.exception("em6 bybit: exchange closed pnl")
 
-    closed = merge_journal_and_exchange(journal, exchange)
-    closed = sort_closed_trades_rows(closed)[:lim]
+    closed = merge_dashboard_closed(journal, exchange, broker=broker)
+    closed = closed[:lim]
     _closed_cache["at"] = now
     _closed_cache["rows"] = closed
     return closed

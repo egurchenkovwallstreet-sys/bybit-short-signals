@@ -38,7 +38,7 @@ from signal_engine.live.em6_bybit.nb2_entry import (
     nb2_entry_snapshot,
     scan_nb2_arrow_entries,
 )
-from signal_engine.live.em6_bybit.nb2_stats import nb2_closed_rows, nb2_summary_stats
+from signal_engine.live.em6_bybit.nb2_stats import nb2_summary_stats
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
 from signal_engine.live.em6_bybit.rest_nw_universe import (
     StochWatchCandidate,
@@ -3120,9 +3120,41 @@ class Em6BybitStrategy:
         closed = load_closed_for_dashboard(
             self.broker, symbol_hints=hints, limit=500
         )
-        open_rows: list[dict[str, Any]] = []
-        if positions:
-            open_rows = self._open_rows_from_exchange(positions)
+        from signal_engine.live.em6_bybit import board as em6_board
+
+        engine_open_meta: list[dict[str, Any]] = []
+        for sym, live in self.open_trades.items():
+            ej = live.entry_json if isinstance(live.entry_json, dict) else {}
+            if isinstance(live.entry_json, str) and live.entry_json.strip():
+                try:
+                    ej = json.loads(live.entry_json)
+                except json.JSONDecodeError:
+                    ej = {}
+            engine_open_meta.append(
+                {
+                    "symbol": sym,
+                    "side": live.side,
+                    "opened_at": live.opened_at,
+                    "entry_order_id": live.entry_order_id,
+                    "entry_json": ej,
+                    "max_roe": self._max_roe(live),
+                    "min_roe": self._min_roe(live),
+                    "strategy_line": getattr(live, "trade_line", "nb1"),
+                }
+            )
+        journal_opens = (
+            em6_board._open_rows_from_journal_db()
+            + em6_board._open_rows_from_nb2_journal_db()
+        )
+        merged_meta = em6_board._combine_engine_and_journal_opens(
+            engine_open_meta, journal_opens
+        )
+        ex_open = (
+            em6_board._open_rows_from_positions(positions) if positions else []
+        )
+        open_rows: list[dict[str, Any]] = em6_board._merge_open_with_engine(
+            ex_open, merged_meta
+        )
         if not open_rows and self.open_trades:
             for live in self.open_trades.values():
                 open_rows.append(
@@ -3178,7 +3210,7 @@ class Em6BybitStrategy:
         unreal_nb2 = sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open_rows)
 
         closed_nb1 = [r for r in closed if not _row_is_nb2(r)]
-        closed_nb2 = nb2_closed_rows(limit=200) if config.em6_nb2_enabled() else []
+        closed_nb2 = [r for r in closed if _row_is_nb2(r)] if config.em6_nb2_enabled() else []
         closed_stats = summary_from_closed(closed_nb1)
         nb2_stats = nb2_summary_stats(closed_nb2) if config.em6_nb2_enabled() else {}
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
@@ -3218,12 +3250,17 @@ class Em6BybitStrategy:
             + float(nb2_stats.get("total_pnl_closed") or 0),
             2,
         )
-        session_pnl = float((perf.get("total") or {}).get("pnl_usd") or 0)
-        if resolve_wallet_baseline_usd() and abs(session_pnl - total_pnl_closed) > 0.005:
-            total_pnl_closed = session_pnl
-        closed_from_exchange = bool(
-            closed_nb1 and str(closed_nb1[0].get("source") or "") == "bybit"
+        closed_from_exchange = any(
+            str(r.get("source") or "") == "bybit" for r in closed_nb1 + closed_nb2
         )
+        session_pnl = float((perf.get("total") or {}).get("pnl_usd") or 0)
+        wallet_gap = session_pnl - total_pnl_closed - unrealized_total
+        if (
+            resolve_wallet_baseline_usd()
+            and abs(wallet_gap) > 0.02
+            and not closed_from_exchange
+        ):
+            total_pnl_closed = session_pnl
         cand_rows = []
         by_column: dict[str, list[dict]] = {}
         with self._universe_lock:
