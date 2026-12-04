@@ -2047,9 +2047,28 @@
       });
   }
 
+  function chartLiveCtx() {
+    if (!selectedChartSymbol || !lastChartCtx) return null;
+    const sym = selectedChartSymbol;
+    const trade = findOpenTrade(sym);
+    if (trade) {
+      return enrichChartCtx({ ...lastChartCtx, ...trade, kind: "open" });
+    }
+    if (lastChartCtx.kind === "closed" && lastChartCtx.symbol === sym) {
+      return enrichChartCtx({ ...lastChartCtx, kind: "closed" });
+    }
+    const cand = findCandidate(sym);
+    if (cand) {
+      return enrichChartCtx({ ...cand, ...lastChartCtx, kind: "candidate" });
+    }
+    return enrichChartCtx({ ...lastChartCtx, symbol: sym });
+  }
+
   async function refreshChartCandlesOnly() {
     if (!selectedChartSymbol || !chartSeries) return;
+    const loadSeq = chartLoadSeq;
     const bars = await fetchCandles(selectedChartSymbol, chartInterval, true);
+    if (loadSeq !== chartLoadSeq) return;
     if (isNwMode(lastData)) {
       for (const iv of NW_TF_PREFETCH) {
         if (iv !== chartInterval) {
@@ -2057,46 +2076,55 @@
         }
       }
     }
-    if (!bars.length) return;
-    applyCandleBarUpdates(bars);
-    const trade = findOpenTrade(selectedChartSymbol);
-    if (trade && lastChartCtx) {
-      const mark =
-        Number(trade.mark_price) > 0
-          ? Number(trade.mark_price)
-          : Number(bars[bars.length - 1].close);
-      const entry = Number(trade.entry_price || 0);
-      const trailPx = chartTrailPrice(trade);
-      applyChartPriceFormat([
-        entry,
-        mark,
-        trailPx,
-        ...candlePriceSamples(bars),
-      ]);
-      clearPriceLinesOnly();
-      paintTradePriceLines({ ...lastChartCtx, ...trade, kind: "open" }, mark);
-      updateChartTradeHud(
-        { ...lastChartCtx, ...trade, kind: "open" },
-        document.getElementById("em6b-chart-title"),
-        document.getElementById("em6b-chart-hud")
+    const live = bars.length ? bars : lastCandleBars;
+    if (!live.length) return;
+    if (bars.length) {
+      applyCandleBarUpdates(bars);
+      lastCandleBars = bars;
+    }
+    applyStochasticOverlay(live);
+    const base = chartLiveCtx();
+    if (!base) return;
+    lastChartCtx = base;
+    const mark =
+      Number(base.mark_price || 0) > 0
+        ? Number(base.mark_price)
+        : Number(live[live.length - 1].close);
+    const entry = Number(base.entry_price || 0);
+    const trailPx = chartTrailPrice(base);
+    applyChartPriceFormat([
+      entry,
+      mark,
+      trailPx,
+      ...candlePriceSamples(live),
+    ]);
+    clearPriceLinesOnly();
+    paintTradePriceLines(base, mark);
+    refreshEntryNwArrowMarker(base, chartInterval);
+    updateChartTradeHud(
+      base,
+      document.getElementById("em6b-chart-title"),
+      document.getElementById("em6b-chart-hud")
+    );
+    syncEntryVerticalLine();
+    const nw = isNwMode(lastData);
+    const smootherUi =
+      nw &&
+      String(lastData?.summary?.entry_mode || "").toLowerCase().includes("smoother");
+    if (nw && isNwChartInterval(chartInterval) && smootherUi) {
+      void applyNwSmootherOverlay(
+        live,
+        selectedChartSymbol,
+        chartInterval,
+        loadSeq,
+        false
       );
     }
   }
 
   function scheduleChartRefreshFromSnapshot() {
     if (!selectedChartSymbol || !lastChartCtx) return;
-    const now = Date.now();
     void refreshChartCandlesOnly();
-    if (now - lastChartVisualRefresh < CHART_LIVE_MS) return;
-    lastChartVisualRefresh = now;
-    clearTimeout(chartRefreshTimer);
-    chartRefreshTimer = setTimeout(() => {
-      const trade = findOpenTrade(selectedChartSymbol);
-      const ctx = trade
-        ? { ...trade, kind: "open" }
-        : { ...(findCandidate(selectedChartSymbol) || lastChartCtx), kind: "candidate" };
-      showEm6Chart(ctx, false);
-    }, 300);
   }
 
   function smaIndicatorPoints(points, period) {
@@ -2601,22 +2629,15 @@
 
     const prefetchKey = `${base.symbol}:${chartInterval}`;
     const cachedBars = !forceRefresh && candleCache.get(prefetchKey);
+    const keepBars =
+      viewKey === chartViewKey && lastCandleBars.length > 0 ? lastCandleBars : null;
 
     if (resetView) {
-      lastChartVisualRefresh = 0;
       nwOverlayFetchedAt = 0;
       nwOverlayCacheKey = "";
       title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
-        cachedBars?.length ? " · …" : " · загрузка…"
+        cachedBars?.length || keepBars?.length ? " · …" : " · загрузка…"
       }`;
-      clearOverlays();
-      if (cachedBars?.length && chartSeries) {
-        chartSeries.setData(cachedBars);
-        lastCandleBars = cachedBars;
-      } else if (chartSeries) {
-        chartSeries.setData([]);
-        lastCandleBars = [];
-      }
     } else {
       clearPriceLinesOnly();
     }
@@ -2624,6 +2645,29 @@
     const refresh = !!forceRefresh;
     const { bars, bars5 } = await fetchCandlesPair(base.symbol, chartInterval, refresh);
     if (loadSeq !== chartLoadSeq) return;
+
+    const barsForChart =
+      bars.length > 0
+        ? bars
+        : cachedBars?.length
+          ? cachedBars
+          : keepBars?.length
+            ? keepBars
+            : [];
+
+    if (resetView && !barsForChart.length) {
+      title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel} — нет свечей (обновите позже)`;
+      return;
+    }
+
+    if (resetView) {
+      lastChartVisualRefresh = Date.now();
+      clearOverlays();
+      if (chartSeries) {
+        chartSeries.setData(barsForChart);
+        lastCandleBars = barsForChart;
+      }
+    }
 
     const smootherUi =
       nw && String(lastData?.summary?.entry_mode || "").toLowerCase().includes("smoother");
@@ -2639,21 +2683,22 @@
           : " · NW bands"
         : " · EMA60 (5m) + сетка"
     }${upnlHint}`;
-    if (!bars.length) {
-      title.textContent += " — нет свечей (обновите позже)";
-      if (resetView) chartSeries.setData([]);
-      return;
-    }
     if (resetView) {
-      chartSeries.setData(bars);
-      lastCandleBars = bars;
-    } else {
+      if (bars.length) {
+        chartSeries.setData(bars);
+        lastCandleBars = bars;
+      }
+    } else if (bars.length) {
       applyCandleBarUpdates(bars);
+      lastCandleBars = bars;
     }
-    applyStochasticOverlay(bars);
+    const plotBars = bars.length ? bars : barsForChart;
+    applyStochasticOverlay(plotBars);
 
     const mark =
-      Number(base.mark_price || 0) > 0 ? Number(base.mark_price) : Number(bars[bars.length - 1].close);
+      Number(base.mark_price || 0) > 0
+        ? Number(base.mark_price)
+        : Number(plotBars[plotBars.length - 1].close);
 
     let nwOverlayPending = false;
     if (showNwBands) {
@@ -2667,7 +2712,7 @@
         if (bands.lower > 0) addPriceLine(bands.lower, "#51cf66", "Lower");
       }
     } else {
-    const emaLine = ema60LineOnChart(bars, bars5, chartInterval);
+    const emaLine = ema60LineOnChart(plotBars, bars5, chartInterval);
     if (ema60Series && emaLine.length) {
       ema60Series.setData(emaLine);
     }
@@ -2700,7 +2745,7 @@
       entry,
       mark,
       trailPx,
-      ...candlePriceSamples(bars),
+      ...candlePriceSamples(plotBars),
     ]);
     paintTradePriceLines(base, mark);
     refreshEntryNwArrowMarker(base, chartInterval);
@@ -2727,7 +2772,7 @@
     if (resetView) {
       syncChartViewport(
         el,
-        bars,
+        plotBars,
         loadSeq,
         true,
         viewKey,
@@ -2745,7 +2790,7 @@
 
     if (nwOverlayPending) {
       void applyNwSmootherOverlay(
-        bars,
+        plotBars,
         base.symbol,
         chartInterval,
         loadSeq,
