@@ -888,6 +888,26 @@ class Em6BybitStrategy:
         while True:
             nxt = em6_bybit_next_trail_milestone(max_roe, live.trail_ladder_step)
             if nxt is None:
+                if (
+                    config.em6_bybit_use_nw_smoother()
+                    and ex_trail <= 0
+                    and max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
+                    and live.trail_ladder_step >= 1
+                ):
+                    log.warning(
+                        "em6 bybit %s: no trailing on exchange (step=%s max_roe=%.1f) — re-arm",
+                        live.symbol,
+                        live.trail_ladder_step,
+                        max_roe,
+                    )
+                    live.trail_ladder_step = 0
+                    live.locked_trail_gap_roe = 0.0
+                    self.store.update_open(
+                        self._conn,
+                        live.id,
+                        {"trail_ladder_step": 0, "locked_stop_roe": 0.0},
+                    )
+                    continue
                 return
             step, target_gap = nxt
             try:

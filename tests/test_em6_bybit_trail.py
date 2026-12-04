@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import config
 from signal_engine.live.em6_bybit.stops import (
@@ -53,6 +54,12 @@ class TestEm6BybitTrail(unittest.TestCase):
         self.assertEqual(infer_trail_ladder_step(10.0, 12.0), 1)
         self.assertEqual(infer_trail_ladder_step(10.0, 55.0), 3)
         self.assertEqual(infer_trail_ladder_step(15.0, 30.0), 2)
+
+    def test_infer_nw_smoother_not_legacy_step3(self) -> None:
+        with mock.patch.object(config, "em6_bybit_use_nw_smoother", return_value=True):
+            self.assertEqual(infer_trail_ladder_step(15.0, 70.0), 1)
+            self.assertEqual(infer_trail_ladder_step(10.0, 70.0), 1)
+            self.assertEqual(infer_trail_ladder_step(0.0, 70.0), 0)
 
     def test_trail_distance_roundtrip(self) -> None:
         mark = 0.021359

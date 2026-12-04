@@ -119,6 +119,14 @@ def normalize_locked_trail_gap(raw: float | None) -> float:
 def infer_trail_ladder_step(locked_gap: float, max_roe: float) -> int:
     """Восстановление ступени после рестарта (10% зазор на шагах 1 и 3)."""
     gap = normalize_locked_trail_gap(locked_gap)
+    if config.em6_bybit_use_nw_smoother():
+        if gap <= 0:
+            return 0
+        if abs(gap - config.em6_bybit_stoch_trail_dist_roe()) < 0.05:
+            return 1
+        if abs(gap - config.em6_bybit_trail_be_dist_roe()) < 0.05:
+            return 1
+        return 0
     initial = em6_bybit_initial_trail_roe_pct()
     if abs(gap - initial) < 0.05:
         return 0
