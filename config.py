@@ -346,6 +346,10 @@ EM6_BYBIT_ADAPT_RAISE_IF_COINS = _env_int("EM6_BYBIT_ADAPT_RAISE_IF_COINS", 5)
 EM6_BYBIT_WATCH_SAMPLE_MS = _env_int("EM6_BYBIT_WATCH_SAMPLE_MS", 10_000)
 EM6_BYBIT_WATCH_STABLE_MS = _env_int("EM6_BYBIT_WATCH_STABLE_MS", 20_000)
 EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS = _env_int("EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS", 15_000)
+# SL/трейл: повтор set_trading_stop + опрос позиции, пока биржа не подтвердит (round = 1 API + poll).
+EM6_BYBIT_STOP_SET_MAX_ROUNDS = _env_int("EM6_BYBIT_STOP_SET_MAX_ROUNDS", 60)
+EM6_BYBIT_STOP_SET_OPEN_MAX_ROUNDS = _env_int("EM6_BYBIT_STOP_SET_OPEN_MAX_ROUNDS", 400)
+EM6_BYBIT_STOP_SET_ROUND_SLEEP_MS = _env_int("EM6_BYBIT_STOP_SET_ROUND_SLEEP_MS", 250)
 # Жёсткий размер: $50 собственных × 10 = $500 номинал на сделку (только EMA6 Bybit).
 EM6_BYBIT_MARGIN_USD = _env_float("EM6_BYBIT_MARGIN_USD", 50.0)
 EM6_BYBIT_LEVERAGE = _env_int("EM6_BYBIT_LEVERAGE", 10)
@@ -464,6 +468,18 @@ def em6_bybit_trail_tight_dist_roe() -> float:
 
 def em6_bybit_trail_arm_roe() -> float:
     return float(EM6_BYBIT_TRAIL_ARM_ROE)
+
+
+def em6_bybit_stop_set_max_rounds() -> int:
+    return max(1, int(EM6_BYBIT_STOP_SET_MAX_ROUNDS))
+
+
+def em6_bybit_stop_set_open_max_rounds() -> int:
+    return max(1, int(EM6_BYBIT_STOP_SET_OPEN_MAX_ROUNDS))
+
+
+def em6_bybit_stop_set_round_sleep_s() -> float:
+    return max(50, int(EM6_BYBIT_STOP_SET_ROUND_SLEEP_MS)) / 1000.0
 
 
 # 0 — не гонять бумажный «Тест стратегии» (разгрузка VPS); вкладка скрыта в UI.
