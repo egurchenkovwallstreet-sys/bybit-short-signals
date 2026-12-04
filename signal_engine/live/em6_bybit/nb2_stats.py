@@ -16,6 +16,7 @@ from signal_engine.live.em6_bybit.history import (
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
+from signal_engine.live.em6_bybit.trade_audit import enrich_trade_row
 
 
 def _nb2_opened_ms(row: dict[str, Any]) -> int:
@@ -48,25 +49,28 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
         roe = row.get("roe_pct")
         margin = float(row.get("margin") or 0) or float(config.em6_bybit_margin_usd())
         out.append(
-            {
-                "trade_id": int(row["id"]),
-                "symbol": str(row.get("symbol") or ""),
-                "side": str(row.get("side") or ""),
-                "entry_price": float(row.get("entry_price") or 0),
-                "exit_price": float(row.get("exit_price") or 0),
-                "pnl_usd": round(float(pnl), 4) if pnl is not None else None,
-                "roe_pct": round(float(roe), 2) if roe is not None else None,
-                "margin": round(margin, 4) if margin > 0 else None,
-                "max_roe": row.get("max_roe"),
-                "min_roe": row.get("min_roe"),
-                "opened_at": _nb2_opened_ms(row),
-                "closed_at": int(row.get("closed_at") or 0),
-                "exit_reason": str(row.get("exit_reason") or "journal"),
-                "entry_order_id": str(row.get("entry_order_id") or ""),
-                "entry_json": row.get("entry_json"),
-                "source": "nb2_journal",
-                "strategy_line": "nb2",
-            }
+            enrich_trade_row(
+                {
+                    "trade_id": int(row["id"]),
+                    "symbol": str(row.get("symbol") or ""),
+                    "side": str(row.get("side") or ""),
+                    "entry_price": float(row.get("entry_price") or 0),
+                    "exit_price": float(row.get("exit_price") or 0),
+                    "pnl_usd": round(float(pnl), 4) if pnl is not None else None,
+                    "roe_pct": round(float(roe), 2) if roe is not None else None,
+                    "margin": round(margin, 4) if margin > 0 else None,
+                    "max_roe": row.get("max_roe"),
+                    "min_roe": row.get("min_roe"),
+                    "opened_at": _nb2_opened_ms(row),
+                    "closed_at": int(row.get("closed_at") or 0),
+                    "exit_reason": str(row.get("exit_reason") or "journal"),
+                    "entry_order_id": str(row.get("entry_order_id") or ""),
+                    "entry_json": row.get("entry_json"),
+                    "entry_snapshot": row.get("entry_snapshot"),
+                    "source": "nb2_journal",
+                    "strategy_line": "nb2",
+                }
+            )
         )
     broker = Em6BybitBroker()
     if broker.api_available() and out and any(r.get("pnl_usd") is None for r in out):

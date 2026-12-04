@@ -87,6 +87,23 @@ M15+M30+1h %D в зоне ≤30 или ≥70; **4h не участвует**; н
 - Повторный сброс на VPS: `PYTHONPATH=/opt/signals .venv/bin/python scripts/em6_reset_all_trades.py`.
 - API: **`GET /api/em6-bybit/stats`**, скрипт `scripts/export_em6_bybit_stats.py`.
 
+### 5.1. Два журнала сделок (NB1 и NB2)
+
+| Список | Хранилище | orderLinkId | Вход | Статистика в UI |
+|--------|-----------|-------------|------|-----------------|
+| **NB1** | `em6_bybit_trades` (без `e6b2-*`) | `e6b-{symbol}-…` | Watch M15 %D + 4H NW → стрелка NW на **M3** | `open_trades` / `closed_trades`, `nb1_performance`, `nb1_*` в summary |
+| **NB2** | `nb2_trades` | `e6b2-{symbol}-…` | 3TF/4TF стох → NW **M3** | `nb2_open_trades` / `nb2_closed_trades`, `nb2_performance`, `nb2_*` |
+
+В каждой строке (открытой и закрытой) ведём и отдаём в snapshot:
+
+- **Время входа:** `entry_fill_ms` / `opened_at` (исполнение Bybit), опционально `opened_at_exchange`.
+- **Цена входа:** `entry_price` / `exchange_entry_price` (avg с биржи для open).
+- **Причина входа:** текст в `entry_reason` (снимок в `entry_json` при open) + `entry_json` / `entry_snapshot` (NB2).
+- **Показатели биржи (open):** mark, uPnL, ROE, стоп/trailing, ликвидация (`exchange_*` / `trade_audit.enrich_trade_row`).
+- **Закрытие:** `exit_price`, `pnl_usd`, `roe_pct`, `exit_reason` + `exit_reason_label`; источник PnL — колонка «Ист.».
+
+Код: `trade_audit.py`, обогащение в `history.py`, `nb2_stats.py`, `board.py`, `strategy.py`; таблицы — `em6_bybit.js`.
+
 ## 6. Ключевые файлы
 
 | Назначение | Путь |
@@ -99,7 +116,8 @@ M15+M30+1h %D в зоне ≤30 или ≥70; **4h не участвует**; н
 | Биржа | `signal_engine/live/em6_bybit/broker.py` |
 | Стопы | `signal_engine/live/em6_bybit/stops.py`, `stoch_trail.py` |
 | UI-модель | `signal_engine/live/em6_bybit/board.py`, `history.py`, `entry_time.py` |
-| Хранилище | `signal_engine/live/em6_bybit/store.py` |
+| Хранилище | `signal_engine/live/em6_bybit/store.py`, `nb2_store.py` |
+| Аудит сделки | `signal_engine/live/em6_bybit/trade_audit.py` |
 | Redis snapshot | `signal_engine/service.py` |
 | API + UI | `ws_server/app.py`, `ws_server/em6_bybit.py`, `ws_server/static/em6_bybit.js` |
 | Конфиг | `config.py` блок **`EM6_BYBIT_*`**, **`BYBIT_DEMO_*`** |

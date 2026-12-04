@@ -761,7 +761,9 @@ class Em6BybitStrategy:
                 ),
                 **trail_fields,
             }
-            rows.append(row)
+            from signal_engine.live.em6_bybit.trade_audit import enrich_trade_row
+
+            rows.append(enrich_trade_row(row))
         rows.sort(key=lambda r: int(r.get("opened_at") or 0), reverse=True)
         return rows
 
@@ -2714,6 +2716,15 @@ class Em6BybitStrategy:
         entry_json.setdefault("strategy_line", trade_line)
         if trade_line == "nb2":
             entry_json["entry_mode"] = "nb2_mtf_m3"
+        from signal_engine.live.em6_bybit.trade_audit import build_entry_reason
+
+        entry_json["entry_reason"] = build_entry_reason(
+            entry_json=entry_json,
+            entry_snapshot=nb2_snapshot if trade_line == "nb2" else None,
+            strategy_line=trade_line,
+            side=side,
+            entry_order_id=link,
+        )
         open_row = {
             "symbol": symbol,
             "side": side,
