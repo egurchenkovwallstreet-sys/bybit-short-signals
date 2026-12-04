@@ -41,6 +41,10 @@ CREATE INDEX IF NOT EXISTS nb2_trades_closed ON nb2_trades(closed_at);
 """
 
 
+def ensure_nb2_tables(conn: sqlite3.Connection) -> None:
+    conn.executescript(_NB2_SCHEMA)
+
+
 class Nb2Store:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or config.PAPER_SQLITE_PATH

@@ -201,7 +201,7 @@ class Em6BybitStrategy:
             if nb2_keys:
                 self.nb2_store.update_open(self._conn, live.id, nb2_keys)
         else:
-            self._update_open_journal(live, fields)
+            self.store.update_open(self._conn, live.id, fields)
 
     def close(self) -> None:
         if self._conn is not None:

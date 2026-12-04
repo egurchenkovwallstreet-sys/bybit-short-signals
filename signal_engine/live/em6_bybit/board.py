@@ -222,6 +222,8 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
         except Exception:
             pass
     open_rows = _open_rows_from_positions(positions)
+    journal_opens = _open_rows_from_journal_db()
+    open_rows = _merge_open_with_engine(open_rows, journal_opens)
     syms = [p["symbol"] for p in positions]
     closed_all = load_closed_for_dashboard(
         broker, symbol_hints=syms, limit=min(max(closed_limit, 500), 500)

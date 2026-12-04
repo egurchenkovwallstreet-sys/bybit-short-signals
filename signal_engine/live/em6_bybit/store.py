@@ -113,6 +113,9 @@ class Em6BybitStore:
         if "entry_json" not in cols:
             conn.execute("ALTER TABLE em6_bybit_trades ADD COLUMN entry_json TEXT")
             conn.commit()
+        from signal_engine.live.em6_bybit.nb2_store import ensure_nb2_tables
+
+        ensure_nb2_tables(conn)
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS em6_bybit_entry_research (
