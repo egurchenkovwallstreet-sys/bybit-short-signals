@@ -311,6 +311,65 @@ def _strip_stale_open_meta(row: dict[str, Any], ex_opened_ms: int) -> None:
         row["entry_json"] = {}
 
 
+def _open_rows_from_journal_db() -> list[dict[str, Any]]:
+    """Открытые в SQLite — время входа бота для каждой сделки."""
+    try:
+        store = Em6BybitStore()
+        conn = store.open()
+        try:
+            raw = store.list_trades(conn, "open", 50)
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("em6 bybit journal open rows")
+        return []
+    rows: list[dict[str, Any]] = []
+    for row in raw:
+        r = dict(row)
+        ej = _parse_open_entry_json(r.get("entry_json"))
+        opened = int(ej.get("entry_fill_ms") or r.get("opened_at") or 0)
+        if opened > 0:
+            ej["entry_fill_ms"] = int(ej.get("entry_fill_ms") or opened)
+        rows.append(
+            {
+                "symbol": str(r.get("symbol") or ""),
+                "side": str(r.get("side") or ""),
+                "opened_at": opened,
+                "entry_order_id": str(r.get("entry_order_id") or ""),
+                "entry_json": ej,
+                "entry_price": float(r.get("entry_price") or 0),
+                "signal_bar_ts": int(ej.get("signal_bar_ts") or 0),
+            }
+        )
+    return rows
+
+
+def _combine_engine_and_journal_opens(
+    engine_rows: list[dict[str, Any]], journal_rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    by_sym: dict[str, dict[str, Any]] = {
+        str(r["symbol"]): dict(r) for r in engine_rows if r.get("symbol")
+    }
+    for j in journal_rows:
+        sym = str(j.get("symbol") or "")
+        if not sym:
+            continue
+        prev = by_sym.get(sym)
+        if prev is None:
+            by_sym[sym] = dict(j)
+            continue
+        merged = {**prev, **j}
+        j_at = int(j.get("opened_at") or 0)
+        ej = _parse_open_entry_json(merged.get("entry_json"))
+        ej.update(_parse_open_entry_json(j.get("entry_json")))
+        if j_at > 0:
+            ej["entry_fill_ms"] = int(ej.get("entry_fill_ms") or j_at)
+            merged["opened_at"] = j_at
+        merged["entry_json"] = ej
+        by_sym[sym] = merged
+    return list(by_sym.values())
+
+
 def _merge_open_with_engine(
     exchange_rows: list[dict[str, Any]], engine_rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -404,7 +463,11 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     try:
         positions = broker.linear_positions()
         ex_open = _open_rows_from_positions(positions)
-        out["open_trades"] = _merge_open_with_engine(ex_open, out["open_trades"])
+        journal_opens = _open_rows_from_journal_db()
+        engine_opens = _combine_engine_and_journal_opens(
+            out["open_trades"], journal_opens
+        )
+        out["open_trades"] = _merge_open_with_engine(ex_open, engine_opens)
         out["summary"]["open_trades"] = len(out["open_trades"])
         unreal_sum = round(
             sum(float(r.get("unrealised_pnl") or 0) for r in out["open_trades"]), 2
