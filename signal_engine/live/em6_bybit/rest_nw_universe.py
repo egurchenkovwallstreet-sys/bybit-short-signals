@@ -34,6 +34,7 @@ from signal_engine.state import Bar
 log = logging.getLogger(__name__)
 
 _BAR_MS = {
+    "3": 180_000,
     "5": 300_000,
     "15": 900_000,
     "30": 1_800_000,
@@ -485,7 +486,7 @@ def nw_last_closed_arrow_signal(
     arrow_lows: list[float],
     stoch_prefill: dict[str, Any] | None = None,
 ) -> NwArrowSignal | None:
-    """NW-стрелка на M5 (lookback N); стох %D и флэт — последний закрытый M15."""
+    """NW-стрелка на entry_arrow TF (lookback N); стох %D и флэт — последний закрытый M15."""
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
     min_need = config.em6_bybit_nw_smoother_min_bars()
@@ -568,8 +569,9 @@ def nw_last_closed_arrow_signal(
             **stoch,
             **flat_meta,
             "stoch_tf": stoch_tf,
+            "arrow_tf": arrow_interval,
             "signal_tf": arrow_interval,
-            "entry_logic": "stoch_m15_d_nw_m5",
+            "entry_logic": f"stoch_m15_d_nw_{arrow_interval}",
             "nw_out": cur_nw,
             "entry_arrow_lookback_bars": lookback,
             "entry_arrow_bars_ago": bars_ago,
@@ -746,7 +748,11 @@ def scan_stoch_entries_for_watch(
     stoch_iv = config.em6_bybit_entry_interval()
     arrow_iv = config.em6_bybit_entry_arrow_interval()
     need = config.em6_bybit_nw_kline_limit()
-    log.info("em6 entry scan start: %s symbols (M5 NW)", len(watch))
+    log.info(
+        "em6 entry scan start: %s symbols (%sm NW)",
+        len(watch),
+        arrow_iv,
+    )
     entries: list[NwArrowSignal] = []
     for cand in watch:
         pack15 = fetch_klines_ohlc(http, cand.symbol, interval=stoch_iv, limit=need)

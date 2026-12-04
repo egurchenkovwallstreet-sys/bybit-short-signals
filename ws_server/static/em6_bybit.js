@@ -84,7 +84,7 @@
   let ema60Series = null;
   let lineSeries = [];
   let nwSmootherSeries = null;
-  let chartInterval = "15";
+  let chartInterval = "3";
   let stochKSeries = null;
   let stochDSeries = null;
   let stochPriceLines = [];
@@ -645,7 +645,7 @@
         s.watch_count ?? 0
       }</div><span class="hint em6b-patch-watch-hint">${watchScanHintText(s)}</span></div>
       <div class="paper-card em6b-metric-card"><span class="label">Номинал</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
-      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · M5</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>
     `;
     el.innerHTML = `
       <div class="em6b-balance-band">
@@ -759,9 +759,9 @@
       c.side === "long" ? "▲" : c.side === "short" ? "▼" : c.cross || "—";
     const phase =
       c.phase === "stoch_watch"
-        ? "стох %D M15 · ждём NW M5"
+        ? `стох %D M15 · ждём NW ${entryArrowTfLabel()}`
         : c.phase === "nw_pending" || c.pending
-          ? "формируется M5"
+          ? `формируется ${entryArrowTfLabel()}`
           : c.phase || "—";
     const htfOk =
       c.htf_ok === true || c.entry_json?.htf_ok === true || c.entry_json?.htf_would_ok === true;
@@ -1024,7 +1024,8 @@
         ...col,
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
-    if (title) title.textContent = "Претенденты (%D M15 + 4h, вход NW M5)";
+    const arrLbl = chartTfLabel(s.entry_arrow_interval || "3");
+    if (title) title.textContent = `Претенденты (%D M15 + 4h, вход NW ${arrLbl})`;
     const statusText = candidateStatusText(s, cands, cols, watchScan);
     if (candStatus && candStatus.textContent !== statusText) {
       candStatus.textContent = statusText;
@@ -1050,14 +1051,14 @@
   let entryVLineLabelEl = null;
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
-  const NW_CHART_INTERVALS = new Set(["5", "15", "30", "60", "240"]);
+  const NW_CHART_INTERVALS = new Set(["3", "15", "30", "60", "240"]);
   const MAX_NW_ARROWS = 60;
   const CHART_VISIBLE_BARS = 180;
   const CHART_HEIGHT = 720;
   const candleCache = new Map();
   const candleCacheAt = new Map();
   const ema60Cache = new Map();
-  const NW_TF_PREFETCH = ["5", "15", "30", "60", "240"];
+  const NW_TF_PREFETCH = ["3", "15", "30", "60", "240"];
   const CANDLE_CACHE_STALE_MS = 45_000;
   const PREFETCH_CONCURRENCY = 4;
   const prefetchQueue = [];
@@ -1097,6 +1098,15 @@
     return (lastData?.open_trades || []).find((r) => r.symbol === symbol);
   }
 
+  function entryArrowInterval() {
+    const iv = String(lastData?.summary?.entry_arrow_interval || "3").trim();
+    return NW_CHART_INTERVALS.has(iv) ? iv : "3";
+  }
+
+  function entryArrowTfLabel() {
+    return chartTfLabel(entryArrowInterval());
+  }
+
   function findCandidate(symbol) {
     const main = (lastData?.candidates || []).find((r) => r.symbol === symbol);
     if (main) return main;
@@ -1119,6 +1129,7 @@
     if (x === "240") return "4h";
     if (x === "15") return "15m";
     if (x === "30") return "30m";
+    if (x === "3") return "3m";
     if (x === "5") return "5m";
     if (x === "1") return "1m";
     return x;
@@ -1227,13 +1238,14 @@
   }
 
   async function fetchCandlesPair(symbol, interval, forceRefresh) {
-    if (interval === "5") {
-      const bars = await fetchCandles(symbol, "5", forceRefresh);
+    const arrowIv = entryArrowInterval();
+    if (interval === arrowIv) {
+      const bars = await fetchCandles(symbol, arrowIv, forceRefresh);
       return { bars, bars5: bars };
     }
     const [bars, bars5] = await Promise.all([
       fetchCandles(symbol, interval, forceRefresh),
-      fetchCandles(symbol, "5", forceRefresh),
+      fetchCandles(symbol, arrowIv, forceRefresh),
     ]);
     return { bars, bars5 };
   }
@@ -1598,14 +1610,15 @@
     return x0 + spacing * frac;
   }
 
-  /** Линия EMA60 (5m) на таймлайне графика (1m или 5m). */
+  /** Линия EMA60 (entry TF) на таймлайне графика. */
   function ema60LineOnChart(chartBars, bars5, chartInterval) {
     const BC = window.boardChart;
     if (!chartBars?.length || !bars5?.length || !BC?.ema333EngineLineData) return [];
-    const src5 = chartInterval === "5" ? chartBars : bars5;
-    const { center } = BC.ema333EngineLineData(src5, { interval: "5" });
+    const arrowIv = entryArrowInterval();
+    const src5 = chartInterval === arrowIv ? chartBars : bars5;
+    const { center } = BC.ema333EngineLineData(src5, { interval: arrowIv });
     if (!center.length) return [];
-    if (chartInterval === "5") return center;
+    if (chartInterval === arrowIv) return center;
     let j = 0;
     const out = [];
     for (const bar of chartBars) {
@@ -1623,12 +1636,13 @@
     if (fromCtx > 0 && !forceRefresh) return fromCtx;
     const key = symbol;
     if (!forceRefresh && ema60Cache.has(key)) return ema60Cache.get(key);
-    const bars5 = await fetchCandles(symbol, "5", forceRefresh);
+    const arrowIv = entryArrowInterval();
+    const bars5 = await fetchCandles(symbol, arrowIv, forceRefresh);
     const BC = window.boardChart;
     if (!bars5.length || !BC?.ema333EngineLineData) {
       return fromCtx;
     }
-    const { center } = BC.ema333EngineLineData(bars5, { interval: "5" });
+    const { center } = BC.ema333EngineLineData(bars5, { interval: arrowIv });
     const ema = center.length ? Number(center[center.length - 1].value) : 0;
     if (ema > 0) ema60Cache.set(key, ema);
     return ema > 0 ? ema : fromCtx;
@@ -2764,7 +2778,9 @@
     if (!raw) return;
     const data = stabilizeBoardSnapshot(raw);
     preserveUiScroll(() => {
-      if (isNwMode(data) && !lastData) chartInterval = "15";
+      if (isNwMode(data) && !lastData) {
+        chartInterval = String(data.summary?.entry_arrow_interval || "3");
+      }
       lastData = data;
       renderSummary(data);
       renderCandidates(data);

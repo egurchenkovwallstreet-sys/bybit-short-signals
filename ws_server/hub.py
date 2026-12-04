@@ -120,7 +120,7 @@ class Hub:
                 client.force_detail = True
         elif kind == "interval":
             interval = str(message.get("interval") or "1")
-            if interval in {"1", "5", "15", "60", "240", "D"}:
+            if interval in {"1", "3", "5", "15", "60", "240", "D"}:
                 client.interval = interval
                 client.force_detail = True
         elif kind == "select_pump_scan":
@@ -130,7 +130,7 @@ class Hub:
                 client.force_pump_scan_detail = True
         elif kind == "pump_scan_interval":
             interval = str(message.get("interval") or "15")
-            if interval in {"1", "5", "15", "30", "60", "240", "D"}:
+            if interval in {"1", "3", "5", "15", "30", "60", "240", "D"}:
                 client.pump_scan_interval = interval
                 client.force_pump_scan_detail = True
         elif kind == "select_x2_retrace":
@@ -140,7 +140,7 @@ class Hub:
                 client.force_x2_retrace_detail = True
         elif kind == "x2_retrace_interval":
             interval = str(message.get("interval") or "60")
-            if interval in {"1", "5", "15", "30", "60", "240", "D"}:
+            if interval in {"1", "3", "5", "15", "30", "60", "240", "D"}:
                 client.x2_retrace_interval = interval
                 client.force_x2_retrace_detail = True
         elif kind == "select_pump_strategy":
@@ -150,7 +150,7 @@ class Hub:
                 client.force_pump_strategy_detail = True
         elif kind == "pump_strategy_interval":
             interval = str(message.get("interval") or "15")
-            if interval in {"1", "5", "15", "30", "60", "240", "D"}:
+            if interval in {"1", "3", "5", "15", "30", "60", "240", "D"}:
                 client.pump_strategy_interval = interval
                 client.force_pump_strategy_detail = True
         elif kind == "select_vacuum_lh":

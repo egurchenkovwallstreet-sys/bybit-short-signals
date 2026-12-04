@@ -9,6 +9,7 @@ from signal_engine.state import Bar
 
 _INTERVAL_MS = {
     "1": 60_000,
+    "3": 180_000,
     "5": 300_000,
     "15": 900_000,
     "30": 1_800_000,

@@ -16,7 +16,7 @@ alwaysApply: true
 ## Кратко prod-логика (`nw_smoother`)
 
 1. Watch каждые 5 мин: топ-500, M15 %D (long ≤30 / short ≥70) + 4H + не флэт.
-2. После закрытия M5: стрелка NW в сторону watch → рынок; сигнал ≤15 мин.
+2. После закрытия entry_arrow (дефолт M3): стрелка NW в сторону watch → рынок; сигнал ≤15 мин.
 3. Входы только бота (`EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=0`).
 4. Стопы на бирже с подтверждением; BE+; трейл ROE; stoch-trail на M15.
 5. UI и API через Redis `em6_bybit:snapshot`.

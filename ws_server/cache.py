@@ -15,6 +15,7 @@ from signal_engine.outcomes import short_pnl_pct
 
 _KLINE_INTERVAL_MS: dict[str, int] = {
     "1": 60_000,
+    "3": 180_000,
     "5": 300_000,
     "15": 900_000,
     "30": 1_800_000,

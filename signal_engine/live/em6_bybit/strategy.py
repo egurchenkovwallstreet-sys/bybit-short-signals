@@ -2583,7 +2583,9 @@ class Em6BybitStrategy:
                     {"label": "4TF ▼ short", "candidates": short4},
                 ]
         if config.em6_bybit_use_nw_smoother():
-            label = "NW Smoothers · Bybit Demo · %D M15 · вход M5"
+            arrow_iv = config.em6_bybit_entry_arrow_interval()
+            arrow_lbl = f"{arrow_iv}m" if arrow_iv.isdigit() else arrow_iv
+            label = f"NW Smoothers · Bybit Demo · %D M15 · вход {arrow_lbl}"
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
         else:
@@ -2643,6 +2645,9 @@ class Em6BybitStrategy:
                     config.em6_bybit_use_nw_entry()
                     or config.em6_bybit_use_nw_smoother()
                 )
+                else None,
+                "entry_arrow_interval": config.em6_bybit_entry_arrow_interval()
+                if config.em6_bybit_use_nw_smoother()
                 else None,
                 "stretch_floor_pct": config.EM6_BYBIT_STRETCH_FLOOR_PCT,
                 "data_source": "bybit"

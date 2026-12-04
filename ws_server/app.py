@@ -309,7 +309,7 @@ async def liquidations_by_bar(symbol: str, interval: str = "60", bars: int = 10)
     """Суммы ликвидаций long/short по последним N свечам (быстро для графика)."""
     if not _SYMBOL.fullmatch(symbol or ""):
         raise HTTPException(status_code=400, detail="Некорректный тикер")
-    if interval not in {"1", "5", "15", "30", "60", "240", "D"}:
+    if interval not in {"1", "3", "5", "15", "30", "60", "240", "D"}:
         raise HTTPException(status_code=400, detail="Некорректный интервал")
     hub: Hub = app.state.hub
     return hub.cache.liquidations_by_bar(symbol, interval, bars)
@@ -320,7 +320,7 @@ async def liquidation_zones(symbol: str, interval: str = "60") -> dict[str, Any]
     """Оценочные зоны ликвидации (модель OI + история), не официальные данные Bybit."""
     if not _SYMBOL.fullmatch(symbol or ""):
         raise HTTPException(status_code=400, detail="Некорректный тикер")
-    if interval not in {"1", "5", "15", "30", "60", "240", "D"}:
+    if interval not in {"1", "3", "5", "15", "30", "60", "240", "D"}:
         raise HTTPException(status_code=400, detail="Некорректный интервал")
     hub: Hub = app.state.hub
     payload = hub.cache.liquidation_zones(symbol, interval)
@@ -418,7 +418,7 @@ async def klines(
 ) -> dict[str, Any]:
     if not _SYMBOL.fullmatch(symbol or ""):
         raise HTTPException(status_code=400, detail="Некорректный тикер")
-    if interval not in {"1", "5", "15", "30", "60", "240", "D"}:
+    if interval not in {"1", "3", "5", "15", "30", "60", "240", "D"}:
         raise HTTPException(status_code=400, detail="Некорректный интервал")
     bar_cap = max(0, min(int(bars or 0), 1000))
     window_days = 0 if bar_cap else (days if days > 0 else config.PUMP_SCAN_CHART_FETCH_DAYS)
