@@ -565,7 +565,7 @@ class Em6BybitBroker:
         avg_price: float,
         size: float,
         *,
-        lookback_ms: int = 14 * 86_400_000,
+        lookback_ms: int = 6 * 86_400_000 + 12 * 3_600_000,
     ) -> int:
         """Последнее исполнение, открывшее текущую позицию (не createdTime)."""
         sym = str(symbol or "")
@@ -578,7 +578,8 @@ class Em6BybitBroker:
             return cached[0]
         want_side = "Buy" if str(side).lower() == "long" else "Sell"
         end = int(time.time() * 1000)
-        start = max(0, end - max(3_600_000, int(lookback_ms)))
+        window = min(int(lookback_ms), 6 * 86_400_000 + 12 * 3_600_000)
+        start = max(0, end - max(3_600_000, window))
         try:
             resp = self._client().get_executions(
                 category="linear",
