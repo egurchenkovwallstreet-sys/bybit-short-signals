@@ -32,6 +32,16 @@ class TestEm6BybitStopRule(unittest.TestCase):
         )
         self.assertEqual(t, "Безубыток +1%")
 
+    def test_peak_before_be_not_labeled_be_plus(self) -> None:
+        t = em6_bybit_stop_rule_text(
+            gap_roe=0.0,
+            max_roe=19.0,
+            trailing_active=False,
+            be_armed=False,
+        )
+        self.assertIn("До трейла", t)
+        self.assertNotIn("Безубыток", t)
+
     def test_trail_active(self) -> None:
         t = em6_bybit_stop_rule_text(
             gap_roe=15.0,

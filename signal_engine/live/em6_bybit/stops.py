@@ -370,7 +370,7 @@ def em6_bybit_stop_rule_text(
     if not config.em6_bybit_use_nw_smoother():
         if trailing_active and gap_roe > 0:
             return f"Трейл {gap_roe:.0f}%"
-        if be_armed or max_roe + 1e-6 >= config.em6_bybit_be_plus_arm_roe():
+        if be_armed:
             return f"Безубыток +{config.em6_bybit_be_plus_net_roe():.0f}%"
         return f"Вход −{hard:.0f}%"
 
@@ -387,8 +387,10 @@ def em6_bybit_stop_rule_text(
         return f"Трейл {gap:.0f}%"
     if max_roe + 1e-6 >= trail_arm:
         return f"Нет трейла на бирже (нужен {trail_gap:.0f}%)"
-    if be_armed or max_roe + 1e-6 >= be_arm:
+    if be_armed:
         return f"Безубыток +{be_net:.0f}%"
+    if max_roe + 1e-6 >= be_arm:
+        return f"До трейла {trail_arm:.0f}% (пик {max_roe:.0f}%)"
     return f"Вход −{hard:.0f}%"
 
 

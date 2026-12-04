@@ -55,6 +55,37 @@
     );
   }
 
+  function rowLooksNb2(r) {
+    if (!r) return false;
+    if (String(r.strategy_line || "") === "nb2") return true;
+    if (String(r.entry_order_id || "").startsWith("e6b2-")) return true;
+    const ej =
+      r.entry_json && typeof r.entry_json === "object" ? r.entry_json : {};
+    if (String(ej.strategy_line || "") === "nb2") return true;
+    return false;
+  }
+
+  function filterMisplacedNb2OpenRows(data) {
+    if (!data || !Array.isArray(data.open_trades)) return;
+    const nb1 = [];
+    const nb2Extra = [];
+    for (const r of data.open_trades) {
+      if (rowLooksNb2(r)) nb2Extra.push(r);
+      else nb1.push(r);
+    }
+    if (!nb2Extra.length) return;
+    data.open_trades = nb1;
+    const merged = [...(data.nb2_open_trades || [])];
+    const seen = new Set(merged.map((x) => String(x.symbol || "")));
+    for (const r of nb2Extra) {
+      const sym = String(r.symbol || "");
+      if (!sym || seen.has(sym)) continue;
+      merged.push(r);
+      seen.add(sym);
+    }
+    data.nb2_open_trades = merged;
+  }
+
   function shouldHoldStableList(key, next, prev, summary) {
     if (!Array.isArray(next) || next.length > 0) return false;
     if (!Array.isArray(prev) || prev.length === 0) return false;
@@ -98,7 +129,10 @@
     const nextOpen = Array.isArray(incoming.open_trades) ? incoming.open_trades : [];
     const prevOpen = boardListsStable.open_trades;
     const openN = Number(
-      incoming.summary?.open_trades ?? (nextOpen.length || 0)
+      incoming.summary?.nb1_open_trades ??
+        incoming.open_trades?.length ??
+        incoming.summary?.open_trades ??
+        0
     );
     if (nextOpen.length > 0) {
       boardListsStable.open_trades = nextOpen;
@@ -109,6 +143,23 @@
       boardListsStable.open_trades = nextOpen;
       out.open_trades = nextOpen;
     }
+    const nextNb2Open = Array.isArray(incoming.nb2_open_trades)
+      ? incoming.nb2_open_trades
+      : [];
+    const prevNb2Open = boardListsStable.nb2_open_trades;
+    const nb2OpenN = Number(
+      incoming.summary?.nb2_open_trades ?? nextNb2Open.length ?? 0
+    );
+    if (nextNb2Open.length > 0) {
+      boardListsStable.nb2_open_trades = nextNb2Open;
+      out.nb2_open_trades = nextNb2Open;
+    } else if (Array.isArray(prevNb2Open) && prevNb2Open.length > 0 && nb2OpenN > 0) {
+      out.nb2_open_trades = prevNb2Open;
+    } else {
+      boardListsStable.nb2_open_trades = nextNb2Open;
+      out.nb2_open_trades = nextNb2Open;
+    }
+    filterMisplacedNb2OpenRows(out);
     return out;
   }
   let chartApi = null;
@@ -1261,7 +1312,11 @@
   }
 
   function findOpenTrade(symbol) {
-    return (lastData?.open_trades || []).find((r) => r.symbol === symbol);
+    const sym = String(symbol || "");
+    return (
+      (lastData?.open_trades || []).find((r) => r.symbol === sym) ||
+      (lastData?.nb2_open_trades || []).find((r) => r.symbol === sym)
+    );
   }
 
   function findClosedTrade(symbol, closedId) {

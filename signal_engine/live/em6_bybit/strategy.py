@@ -568,6 +568,31 @@ class Em6BybitStrategy:
             pos, max_roe=max_roe, locked_trail_gap_roe=locked_trail_gap_roe
         )
 
+    def _strategy_line_for_position(
+        self,
+        sym: str,
+        live: LiveOpen | None,
+        entry_order_id: str,
+        entry_json: dict[str, Any] | None,
+    ) -> str:
+        if live is not None:
+            return str(live.trade_line or "nb1")
+        ej = entry_json or {}
+        if str(ej.get("strategy_line") or "") == "nb2":
+            return "nb2"
+        oid = str(entry_order_id or ej.get("entry_order_id") or "")
+        if oid.startswith("e6b2-"):
+            return "nb2"
+        if oid.startswith("e6b-"):
+            return "nb1"
+        if config.em6_nb2_enabled() and self._conn is not None:
+            try:
+                if self.nb2_store.open_by_symbol(self._conn, sym):
+                    return "nb2"
+            except Exception:
+                pass
+        return "nb1"
+
     def _open_rows_from_exchange(self, positions: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         for pos in positions:
@@ -597,6 +622,7 @@ class Em6BybitStrategy:
                     leverage=int(lev),
                     current_roe=roe,
                 )
+                peak = max(peak, self._max_roe(live))
             else:
                 mark_px = mark if mark > 0 else entry
                 if pos["side"] == "long":
@@ -730,7 +756,9 @@ class Em6BybitStrategy:
                         exchange_opened_ms=int(pos.get("open_time_ms") or 0),
                     )
                 ),
-                "strategy_line": live.trade_line if live else "nb1",
+                "strategy_line": self._strategy_line_for_position(
+                    sym, live, live.entry_order_id if live else "", row_entry_json
+                ),
                 **trail_fields,
             }
             rows.append(row)
@@ -2966,7 +2994,18 @@ class Em6BybitStrategy:
                 return True
             if str(r.get("source") or "") == "nb2_journal":
                 return True
-            return str(r.get("entry_order_id") or "").startswith("e6b2-")
+            oid = str(r.get("entry_order_id") or "")
+            if oid.startswith("e6b2-"):
+                return True
+            ej = r.get("entry_json") or {}
+            if isinstance(ej, str):
+                try:
+                    ej = json.loads(ej) if ej.strip() else {}
+                except json.JSONDecodeError:
+                    ej = {}
+            if str(ej.get("strategy_line") or "") == "nb2":
+                return True
+            return False
 
         nb1_open_rows = [r for r in open_rows if not _row_is_nb2(r)]
         nb2_open_rows = [r for r in open_rows if _row_is_nb2(r)]
