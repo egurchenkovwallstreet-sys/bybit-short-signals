@@ -600,10 +600,126 @@
     return n > 0 ? `в блоке ${n} шт` : "в блоке 0 шт";
   }
 
+  function strategyStatsBodyId(line) {
+    return line === "nb2" ? "em6b-nb2-stats-body" : "em6b-nb1-stats-body";
+  }
+
+  function strategyStatsMeta(s, line) {
+    const nb1 = line === "nb1";
+    const openN = nb1 ? Number(s.nb1_open_trades ?? 0) : Number(s.nb2_open_trades ?? 0);
+    const closedN = nb1
+      ? Number(s.nb1_closed_trades ?? 0)
+      : Number(s.nb2_closed_trades ?? 0);
+    const upnl = nb1 ? Number(s.nb1_unrealised_pnl ?? 0) : Number(s.nb2_unrealised_pnl ?? 0);
+    const pnlClosed = nb1
+      ? Number(s.nb1_pnl_closed ?? 0)
+      : Number(s.nb2_pnl_closed ?? 0);
+    const perf = nb1 ? s.nb1_performance || {} : s.nb2_performance || {};
+    const totalPerf = perf.total || {};
+    const wr = totalPerf.win_rate;
+    const pf = pfText(totalPerf);
+    const maxOpen = s.max_open_trades ?? 50;
+    const watchOrQueue = nb1
+      ? `<div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Watch</span><div class="value em6b-patch-watch-${line}">${s.watch_count ?? 0}</div><span class="hint em6b-patch-watch-hint-${line}">${watchScanHintText(s)}</span></div>`
+      : `<div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Очередь</span><div class="value em6b-patch-queue-nb2">${s.nb2_queue_count ?? 0}</div><span class="hint">3TF ${s.triple_stoch_count ?? 0} · 4TF ${s.quad_stoch_count ?? 0}</span></div>`;
+    const metricsCards = `
+      ${watchOrQueue}
+      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Открыто</span><div class="value em6b-patch-open-${line}">${openN}</div><span class="hint">лимит общий ${maxOpen}</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Закрыто</span><div class="value em6b-patch-closed-${line}">${closedN}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">uPnL</span><div class="value em6b-patch-upnl-${line} ${pnlClass(upnl)}">$${num(upnl)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed-${line} ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Win rate</span><div class="value em6b-patch-wr-${line}">${pct(wr)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Profit factor</span><div class="value em6b-patch-pf-${line}">${pf}</div></div>`;
+    return { perf, metricsCards, openN, closedN, upnl, pnlClosed };
+  }
+
+  function buildStrategyStatsHtml(s, line) {
+    const meta = strategyStatsMeta(s, line);
+    const perf = meta.perf;
+    const tag = line === "nb2" ? "nb2" : "nb1";
+    return `
+      <div class="em6b-strategy-metrics paper-cards">${meta.metricsCards}</div>
+      <div class="paper-card em6b-perf-wide em6b-perf-wide--${tag}"><span class="label">Доходность ${line.toUpperCase()}</span>
+        <div class="em6b-perf-grid">
+          <div class="em6b-patch-perf-day-${tag}">${periodCell("day", "День", perf)}</div>
+          <div class="em6b-patch-perf-week-${tag}">${periodCell("week", "Неделя", perf)}</div>
+          <div class="em6b-patch-perf-month-${tag}">${periodCell("month", "Месяц", perf)}</div>
+          <div class="em6b-patch-perf-total-${tag}">${periodCell("total", "Всего", perf)}</div>
+        </div>
+      </div>
+      ${renderExtendedStats(perf)}`;
+  }
+
+  function patchStrategyStats(data, line) {
+    const el = document.getElementById(strategyStatsBodyId(line));
+    if (!el || el.dataset.built !== "1") return false;
+    const s = data.summary || {};
+    const meta = strategyStatsMeta(s, line);
+    const tag = line === "nb2" ? "nb2" : "nb1";
+    const perf = meta.perf;
+    const setVal = (sel, text, cls) => {
+      const n = el.querySelector(sel);
+      if (!n) return;
+      if (n.textContent !== text) n.textContent = text;
+      if (cls != null && n.classList) {
+        const base = n.classList.contains("value") ? "value" : n.className.split(" ")[0];
+        n.className = cls ? `${base} ${cls}` : base;
+      }
+    };
+    setVal(`.em6b-patch-open-${tag}`, String(meta.openN), null);
+    setVal(`.em6b-patch-closed-${tag}`, String(meta.closedN), null);
+    setVal(`.em6b-patch-upnl-${tag}`, `$${num(meta.upnl)}`, pnlClass(meta.upnl));
+    setVal(
+      `.em6b-patch-pnl-closed-${tag}`,
+      `$${num(meta.pnlClosed)}`,
+      pnlClass(meta.pnlClosed)
+    );
+    const wrEl = el.querySelector(`.em6b-patch-wr-${tag}`);
+    if (wrEl) wrEl.textContent = pct((perf.total || {}).win_rate);
+    const pfEl = el.querySelector(`.em6b-patch-pf-${tag}`);
+    if (pfEl) pfEl.textContent = pfText(perf.total || {});
+    if (line === "nb1") {
+      setVal(`.em6b-patch-watch-${tag}`, String(s.watch_count ?? 0), null);
+      const hint = el.querySelector(`.em6b-patch-watch-hint-${tag}`);
+      if (hint) hint.textContent = watchScanHintText(s);
+    } else {
+      setVal(`.em6b-patch-queue-nb2`, String(s.nb2_queue_count ?? 0), null);
+    }
+    const periods = [
+      ["day", `.em6b-patch-perf-day-${tag}`],
+      ["week", `.em6b-patch-perf-week-${tag}`],
+      ["month", `.em6b-patch-perf-month-${tag}`],
+      ["total", `.em6b-patch-perf-total-${tag}`],
+    ];
+    for (const [key, sel] of periods) {
+      const box = el.querySelector(sel);
+      const p = perf[key] || {};
+      if (!box) continue;
+      const pnlEl = box.querySelector(".em6b-perf-pnl");
+      const pctEl = box.querySelector(".em6b-perf-pct");
+      const usd = Number(p.pnl_usd ?? 0);
+      if (pnlEl) {
+        pnlEl.textContent = `${usd >= 0 ? "+" : ""}$${num(usd)}`;
+        pnlEl.className = `em6b-perf-pnl ${pnlClass(usd)}`;
+      }
+      if (pctEl) {
+        pctEl.textContent = pct(p.return_pct);
+        pctEl.className = `em6b-perf-pct ${pnlClass(p.return_pct)}`;
+      }
+    }
+    patchExtendedStatsTable(el, perf);
+    return true;
+  }
+
   function summaryLayoutReady() {
     const sum = document.getElementById("em6b-summary");
     const stats = document.getElementById("em6b-stats-body");
+    const nb1 = document.getElementById("em6b-nb1-stats-body");
+    const nb2 = document.getElementById("em6b-nb2-stats-body");
     if (!sum || !stats || sum.dataset.built !== "1" || stats.dataset.built !== "1") {
+      return false;
+    }
+    if (!nb1 || nb1.dataset.built !== "1" || !nb2 || nb2.dataset.built !== "1") {
       return false;
     }
     return (
@@ -643,7 +759,18 @@
     setVal(".em6b-patch-open", `${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}`, null);
     setVal(".em6b-patch-closed", `${s.closed_trades ?? 0}`, null);
     setVal(".em6b-patch-wr", pct(s.win_rate), null);
-    setVal(".em6b-patch-watch", `${s.watch_count ?? 0}`, null);
+    const openHint = el.querySelector(".em6b-patch-open-split");
+    if (openHint) {
+      const t = `NB1 ${s.nb1_open_trades ?? 0} · NB2 ${s.nb2_open_trades ?? 0}`;
+      if (openHint.textContent !== t) openHint.textContent = t;
+    }
+    const closedHint = el.querySelector(".em6b-patch-closed-split");
+    if (closedHint) {
+      const t = `NB1 ${s.nb1_closed_trades ?? 0} · NB2 ${s.nb2_closed_trades ?? 0}`;
+      if (closedHint.textContent !== t) closedHint.textContent = t;
+    }
+    const nb2Stack = document.querySelector(".em6b-strategy-nb2");
+    if (nb2Stack) nb2Stack.hidden = s.nb2_enabled === false;
     const perf = s.performance || {};
     const periods = [
       ["day", ".em6b-patch-perf-day"],
@@ -667,12 +794,9 @@
         pctEl.className = `em6b-perf-pct ${pnlClass(p.return_pct)}`;
       }
     }
-    const hint = el.querySelector(".em6b-patch-watch-hint");
-    if (hint) {
-      const t = watchScanHintText(s);
-      if (hint.textContent !== t) hint.textContent = t;
-    }
     patchExtendedStatsTable(statsEl, perf);
+    patchStrategyStats(data, "nb1");
+    patchStrategyStats(data, "nb2");
     return true;
   }
 
@@ -702,7 +826,9 @@
     const el = document.getElementById("em6b-summary");
     const statsEl = document.getElementById("em6b-stats-body");
     if (!el || !statsEl) return;
-    if (patchSummaryValues(data)) return;
+    if (patchSummaryValues(data)) {
+      return;
+    }
     const pnlClosed = Number(s.total_pnl_closed || 0);
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const statsSrc =
@@ -732,20 +858,20 @@
     const marginAvail = Number(s.wallet_available ?? 0);
     const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
     const perf = s.performance || {};
+    const openTotal = Number(s.open_trades ?? 0);
+    const nb1Open = Number(s.nb1_open_trades ?? 0);
+    const nb2Open = Number(s.nb2_open_trades ?? 0);
     const metricsCards = `
       <div class="paper-card em6b-metric-card"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Profit factor</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${openTotal} / ${s.max_open_trades ?? 50}</div><span class="hint em6b-patch-open-split">NB1 ${nb1Open} · NB2 ${nb2Open}</span></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div><span class="hint em6b-patch-closed-split">NB1 ${s.nb1_closed_trades ?? 0} · NB2 ${s.nb2_closed_trades ?? 0}</span></div>
       <div class="paper-card em6b-metric-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых (всего)</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">PnL NB1 / NB2</span><div class="value em6b-patch-pnl-lines"><span class="${pnlClass(s.nb1_pnl_closed)}">$${num(s.nb1_pnl_closed ?? 0)}</span> · <span class="${pnlClass(s.nb2_pnl_closed)}">$${num(s.nb2_pnl_closed ?? 0)}</span></div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Претенденты</span><div class="value em6b-patch-watch">${
-        s.watch_count ?? 0
-      }</div><span class="hint em6b-patch-watch-hint">${watchScanHintText(s)}</span></div>
       <div class="paper-card em6b-metric-card"><span class="label">Номинал</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
-      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · ${chartTfLabel(s.entry_arrow_interval || "5")}</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">вход ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>
     `;
     el.innerHTML = `
       <div class="em6b-balance-band">
@@ -765,6 +891,18 @@
       </div>
       ${renderExtendedStats(perf)}
     `;
+    const nb1Stats = document.getElementById("em6b-nb1-stats-body");
+    const nb2Stats = document.getElementById("em6b-nb2-stats-body");
+    if (nb1Stats) {
+      nb1Stats.innerHTML = buildStrategyStatsHtml(s, "nb1");
+      nb1Stats.dataset.built = "1";
+    }
+    if (nb2Stats) {
+      nb2Stats.innerHTML = buildStrategyStatsHtml(s, "nb2");
+      nb2Stats.dataset.built = "1";
+    }
+    const nb2Stack = document.querySelector(".em6b-strategy-nb2");
+    if (nb2Stack) nb2Stack.hidden = s.nb2_enabled === false;
     el.dataset.built = "1";
     statsEl.dataset.built = "1";
   }
@@ -1105,7 +1243,7 @@
   }
 
   function renderNb2Panels(data) {
-    const panel = document.querySelector(".em6b-nb2-panel");
+    const panel = document.querySelector(".em6b-strategy-nb2");
     const enabled = data.summary?.nb2_enabled !== false;
     if (panel) panel.hidden = !enabled;
     if (!enabled) return;
@@ -1209,13 +1347,15 @@
     }
   }
 
-  function renderCandidates(data) {
+  function renderNb2Block(data) {
     renderTripleStochPanels(data);
     renderQuadStochPanels(data);
     renderNb2Panels(data);
+  }
+
+  function renderCandidates(data) {
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
-    const title = document.getElementById("em6b-cand-title");
     const candStatus = document.getElementById("em6b-cand-status");
     const s = data.summary || {};
     const watchScan = !!s.watch_scan_in_progress;
@@ -1229,11 +1369,6 @@
         ...col,
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
-    const arrLbl = chartTfLabel(s.entry_arrow_interval || "3");
-    const titleText = `NB1 · претенденты (%D M15 + 4h, вход NW ${arrLbl})`;
-    if (title && title.textContent !== titleText) {
-      title.textContent = titleText;
-    }
     const statusText = candidateStatusText(s, cands, cols, watchScan);
     if (candStatus && candStatus.textContent !== statusText) {
       candStatus.textContent = statusText;
@@ -3227,6 +3362,7 @@
       lastData = data;
       renderSummary(data);
       renderCandidates(data);
+      renderNb2Block(data);
       renderTables(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();

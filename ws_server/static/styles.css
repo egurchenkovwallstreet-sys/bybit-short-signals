@@ -2037,9 +2037,89 @@ th { cursor: pointer; color: var(--muted); }
 .em6b-pane-empty {
   min-height: 1.25em;
 }
-#view-em6-bybit .em6b-nb2-panel > h3 {
+#view-em6-bybit .em6b-strategy-nb2 > .em6b-block-subhead,
+#view-em6-bybit .em6b-strategy-stack .em6b-block-subhead {
   min-height: 1.35em;
   margin-bottom: 0;
+}
+#view-em6-bybit .em6b-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#view-em6-bybit .em6b-page-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 700;
+}
+#view-em6-bybit .em6b-strategy-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+#view-em6-bybit .em6b-strategy-head h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+}
+#view-em6-bybit .em6b-strategy-tagline {
+  margin: 0 0 8px;
+  min-height: 1.25em;
+}
+#view-em6-bybit .em6b-block-subhead {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+#view-em6-bybit .em6b-strategy-stats-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+}
+#view-em6-bybit .em6b-strategy-metrics {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+@media (max-width: 1100px) {
+  #view-em6-bybit .em6b-strategy-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  #view-em6-bybit .em6b-strategy-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+#view-em6-bybit .em6b-pretenders-zone {
+  min-height: 22rem;
+  contain: layout style;
+}
+#view-em6-bybit .em6b-pretenders-nb2 {
+  min-height: 26rem;
+}
+#view-em6-bybit .em6b-nb2-pretenders-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  width: 100%;
+}
+@media (max-width: 1320px) {
+  #view-em6-bybit .em6b-nb2-pretenders-grid {
+    grid-template-columns: 1fr;
+  }
+}
+#view-em6-bybit .em6b-pretender-sub {
+  min-width: 0;
+}
+#view-em6-bybit .em6b-pretender-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#view-em6-bybit .em6b-trades-open-zone,
+#view-em6-bybit .em6b-trades-closed-zone {
+  min-height: 8rem;
 }
 #view-em6-bybit .em6b-subhead {
   min-height: 1.25em;
@@ -2180,7 +2260,8 @@ th { cursor: pointer; color: var(--muted); }
   min-height: 22rem;
   contain: layout style;
 }
-#view-em6-bybit .em6b-nb2-panel .em6b-trades-scroll {
+#view-em6-bybit .em6b-strategy-nb2 .em6b-trades-scroll,
+#view-em6-bybit .em6b-strategy-nb1 .em6b-trades-scroll {
   min-height: 3.25rem;
 }
 tr.em6b-table-ph td {
@@ -2225,7 +2306,7 @@ tr.em6b-table-ph td {
 }
 #view-em6-bybit .em6b-metrics-band {
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 8px;
   width: 100%;
 }
