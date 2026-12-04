@@ -1653,16 +1653,13 @@
     return true;
   }
 
-  /** Время последнего входа: entry_fill_ms / opened_at (не createdTime старой позиции). */
+  /** Время последнего входа (таблица + график): max(opened_at, entry_fill_ms). */
   function openPositionEventMs(base) {
     if (!base) return 0;
-    const opened = Number(base.opened_at || 0);
     const ej = parseEntryJson(base);
     const fill = Number(ej.entry_fill_ms || 0);
-    if (fill > 0 && opened > 0) return Math.max(fill, opened);
-    if (fill > 0) return fill;
-    if (opened > 0) return opened;
-    return 0;
+    const opened = Number(base.opened_at || 0);
+    return Math.max(fill, opened, 0);
   }
 
   function closedPositionOpenedMs(r) {

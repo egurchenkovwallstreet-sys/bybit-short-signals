@@ -640,6 +640,82 @@ class Em6BybitBroker:
         self._open_entry_fill_cache[cache_key] = (0, now)
         return 0
 
+    def latest_side_entry_fill_ms(
+        self,
+        symbol: str,
+        side: str,
+        *,
+        lookback_ms: int = 5 * 86_400_000,
+    ) -> int:
+        """Последняя сделка в сторону открытой позиции (вход / долив)."""
+        sym = str(symbol or "")
+        if not sym:
+            return 0
+        want_side = "Buy" if str(side).lower() == "long" else "Sell"
+        end = int(time.time() * 1000)
+        start = max(0, end - max(3_600_000, int(lookback_ms)))
+        try:
+            resp = self._client().get_executions(
+                category="linear",
+                symbol=sym,
+                startTime=start,
+                endTime=end,
+                limit=100,
+            )
+        except Exception:
+            return 0
+        rows = list((resp.get("result") or {}).get("list") or [])
+        rows.sort(key=lambda r: int(r.get("execTime") or 0), reverse=True)
+        for row in rows:
+            if str(row.get("execType") or "") != "Trade":
+                continue
+            if str(row.get("side") or "") != want_side:
+                continue
+            t = int(row.get("execTime") or 0)
+            if t > 0:
+                return t
+        return 0
+
+    def latest_bot_entry_fill_ms(
+        self,
+        symbol: str,
+        side: str,
+        *,
+        lookback_ms: int = 5 * 86_400_000,
+    ) -> int:
+        """Последнее исполнение e6b-/e6b2- в сторону позиции."""
+        sym = str(symbol or "")
+        if not sym:
+            return 0
+        want_side = "Buy" if str(side).lower() == "long" else "Sell"
+        prefixes = (f"e6b-{sym}-", f"e6b2-{sym}-")
+        end = int(time.time() * 1000)
+        start = max(0, end - max(3_600_000, int(lookback_ms)))
+        try:
+            resp = self._client().get_executions(
+                category="linear",
+                symbol=sym,
+                startTime=start,
+                endTime=end,
+                limit=100,
+            )
+        except Exception:
+            return 0
+        rows = list((resp.get("result") or {}).get("list") or [])
+        rows.sort(key=lambda r: int(r.get("execTime") or 0), reverse=True)
+        for row in rows:
+            if str(row.get("execType") or "") != "Trade":
+                continue
+            if str(row.get("side") or "") != want_side:
+                continue
+            lid = str(row.get("orderLinkId") or "")
+            if not any(lid.startswith(p) for p in prefixes):
+                continue
+            t = int(row.get("execTime") or 0)
+            if t > 0:
+                return t
+        return 0
+
     def entry_fill_ms_for_link(
         self, symbol: str, link: str, *, lookback_ms: int = 300_000
     ) -> int:
@@ -671,18 +747,16 @@ class Em6BybitBroker:
         return best
 
     def find_latest_e6b_entry_link(
-        self, symbol: str, *, center_ms: int, window_ms: int = 86_400_000
+        self, symbol: str, *, center_ms: int, window_ms: int = 5 * 86_400_000
     ) -> str:
-        """Последний e6b-{symbol}-* в исполнениях около center_ms."""
-        prefix = f"e6b-{symbol}-"
+        """Последний e6b-/e6b2-{symbol}-* в исполнениях (окно до center_ms)."""
+        prefixes = (f"e6b-{symbol}-", f"e6b2-{symbol}-")
         cen = int(center_ms or 0)
         if cen <= 0:
-            import time
-
             cen = int(time.time() * 1000)
         win = max(3_600_000, int(window_ms))
         start = max(0, cen - win)
-        end = cen + win
+        end = cen
         best_link = ""
         best_t = 0
         try:

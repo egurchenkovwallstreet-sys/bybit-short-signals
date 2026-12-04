@@ -130,6 +130,7 @@ class Em6BybitStrategy:
     _entry_scan_bar_ms: int = -1
     _last_nb2_m3_bar_ms: int = -1
     _nb2_entry_scan_running: bool = False
+    _last_entry_fill_sync_ms: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb2: dict[str, int] = field(default_factory=dict)
     _open_exec_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _last_universe_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
@@ -405,6 +406,12 @@ class Em6BybitStrategy:
             return
 
         self._reconcile_exchange_positions(list(positions.values()))
+
+        for sym, live in list(self.open_trades.items()):
+            pos = positions.get(sym)
+            if pos and float(pos.get("size") or 0) > 0:
+                self._last_entry_fill_sync_ms.pop(sym, None)
+                self._ensure_open_fill_time(live)
 
         for sym, live in list(self.open_trades.items()):
             if sym not in positions or float(positions[sym].get("size") or 0) <= 0:
@@ -844,10 +851,53 @@ class Em6BybitStrategy:
         live.entry_json = {**base, **patch}
         self._update_open_journal(live, {"entry_json": live.entry_json})
 
+    def _sync_live_entry_link_from_exchange(self, live: LiveOpen) -> None:
+        if self._conn is None or not self.broker.configured():
+            return
+        now_ms = int(time.time() * 1000)
+        last_sync = self._last_entry_fill_sync_ms.get(live.symbol, 0)
+        if now_ms - last_sync < 30_000:
+            return
+        self._last_entry_fill_sync_ms[live.symbol] = now_ms
+        recent = self.broker.find_latest_e6b_entry_link(
+            live.symbol, center_ms=now_ms, window_ms=5 * 86_400_000
+        )
+        if not recent:
+            return
+        oid = str(live.entry_order_id or "")
+        recent_fill = self.broker.entry_fill_ms_for_link(
+            live.symbol, recent, lookback_ms=7 * 86_400_000
+        )
+        if recent_fill <= 0:
+            return
+        journal_fill = int(
+            (live.entry_json or {}).get("entry_fill_ms") or live.opened_at or 0
+        )
+        if oid == recent and journal_fill >= recent_fill:
+            return
+        if recent_fill >= journal_fill or not oid.startswith(("e6b-", "e6b2-")):
+            live.entry_order_id = recent
+            ej = dict(live.entry_json or {})
+            ej["entry_fill_ms"] = recent_fill
+            ej["entry_link_synced_ms"] = now_ms
+            live.opened_at = recent_fill
+            live.entry_json = ej
+            self._update_open_journal(
+                live,
+                {
+                    "entry_order_id": recent,
+                    "opened_at": recent_fill,
+                    "entry_json": ej,
+                },
+            )
+
     def _resolve_open_fill_ms(
         self, pos: dict[str, Any], live: LiveOpen | None
     ) -> int:
         from signal_engine.live.em6_bybit.entry_time import pick_open_entry_fill_ms
+
+        if live is not None:
+            self._sync_live_entry_link_from_exchange(live)
 
         ej = dict((live.entry_json or {}) if live else {})
         journal_fill = int(ej.get("entry_fill_ms") or (live.opened_at if live else 0) or 0)
@@ -862,8 +912,13 @@ class Em6BybitStrategy:
             link_fill = self.broker.entry_fill_ms_for_link(
                 sym, link, lookback_ms=7 * 86_400_000
             )
-        exchange_fill = self.broker.entry_fill_ms_for_open_position(
-            sym, side, avg, size
+        lookback = 5 * 86_400_000
+        exchange_fill = max(
+            self.broker.entry_fill_ms_for_open_position(
+                sym, side, avg, size, lookback_ms=lookback
+            ),
+            self.broker.latest_bot_entry_fill_ms(sym, side, lookback_ms=lookback),
+            self.broker.latest_side_entry_fill_ms(sym, side, lookback_ms=lookback),
         )
         bot_managed = bool(
             live
@@ -912,9 +967,6 @@ class Em6BybitStrategy:
             return
         fill = self._resolve_open_fill_ms(pos, live)
         if fill <= 0:
-            return
-        prev = int((live.entry_json or {}).get("entry_fill_ms") or live.opened_at or 0)
-        if prev > 0 and fill < prev:
             return
         self._persist_open_fill_ms(
             live, fill, int(pos.get("open_time_ms") or 0)

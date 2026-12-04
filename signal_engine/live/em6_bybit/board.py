@@ -428,12 +428,21 @@ def _merge_open_with_engine(
             link_fill = broker.entry_fill_ms_for_link(
                 sym, oid, lookback_ms=7 * 86_400_000
             )
-        ex_fill = broker.entry_fill_ms_for_open_position(
-            sym,
-            str(row.get("side") or ""),
-            float(row.get("entry_price") or 0),
-            float(row.get("qty") or 0),
+        side_s = str(row.get("side") or "")
+        ep = float(row.get("entry_price") or 0)
+        qty = float(row.get("qty") or 0)
+        lb = 5 * 86_400_000
+        ex_fill = max(
+            broker.entry_fill_ms_for_open_position(sym, side_s, ep, qty, lookback_ms=lb),
+            broker.latest_bot_entry_fill_ms(sym, side_s, lookback_ms=lb),
+            broker.latest_side_entry_fill_ms(sym, side_s, lookback_ms=lb),
         )
+        recent = broker.find_latest_e6b_entry_link(
+            sym, center_ms=int(time.time() * 1000), window_ms=lb
+        )
+        if recent:
+            rf = broker.entry_fill_ms_for_link(sym, recent, lookback_ms=7 * 86_400_000)
+            link_fill = max(link_fill, rf)
         from signal_engine.live.em6_bybit.entry_time import pick_open_entry_fill_ms
 
         fill_ms = pick_open_entry_fill_ms(
