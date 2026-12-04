@@ -1055,6 +1055,8 @@
   const NW_OVERLAY_MS = 120_000;
   const NW_CHART_INTERVALS = new Set(["3", "5", "15", "30", "60", "240"]);
   const MAX_NW_ARROWS = 60;
+  /** Normal=2 в Lightweight Charts; +50% → Large=3 */
+  const NW_INDICATOR_ARROW_SIZE = 3;
   const CHART_VISIBLE_BARS = 180;
   const CHART_HEIGHT = 720;
   const candleCache = new Map();
@@ -1583,7 +1585,7 @@
       position: isLong ? "belowBar" : "aboveBar",
       color: ENTRY_NW_ARROW_COLOR,
       shape: isLong ? "arrowUp" : "arrowDown",
-      size: 2,
+      size: NW_INDICATOR_ARROW_SIZE,
       text: "NW вход",
       entryNw: true,
     };
@@ -2479,6 +2481,7 @@
         position: a.side === "long" ? "belowBar" : "aboveBar",
         color: a.side === "long" ? "#22c55e" : "#ef4444",
         shape: a.side === "long" ? "arrowUp" : "arrowDown",
+        size: NW_INDICATOR_ARROW_SIZE,
       });
     }
     nwArrowMarkers = [...byTime.values()];
