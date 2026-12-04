@@ -1648,6 +1648,67 @@ class Em6BybitStrategy:
                 self._last_universe_done_ms = int(time.time() * 1000)
                 self._last_universe_ms = self._last_universe_done_ms
 
+    def _schedule_entry_research_capture(
+        self,
+        trade_id: int,
+        *,
+        symbol: str,
+        side: str,
+        opened_at_ms: int,
+        entry_json: dict[str, Any],
+    ) -> None:
+        def _worker() -> None:
+            from signal_engine.live.em6_bybit.entry_research import (
+                STOCH_INTERVALS,
+                build_entry_research,
+            )
+
+            try:
+                http = self._em6_async_http()
+                row = build_entry_research(
+                    http,
+                    symbol=symbol,
+                    side=side,
+                    opened_at_ms=opened_at_ms,
+                    entry_json=entry_json,
+                )
+                conn = self.store.open()
+                try:
+                    self.store.insert_entry_research(conn, trade_id, row)
+                    ej_patch = dict(entry_json)
+                    stoch_zones = {
+                        iv: (row.get("stoch_by_tf") or {}).get(iv, {}).get("zone")
+                        for iv in STOCH_INTERVALS
+                    }
+                    ej_patch["entry_research"] = {
+                        "captured_at": row["captured_at"],
+                        "ms_after_arrow_close": row.get("ms_after_arrow_close"),
+                        "entry_arrow_bar_ts": row.get("entry_arrow_bar_ts"),
+                        "stoch_zones": stoch_zones,
+                        "arrow_counts": {
+                            iv: len((row.get("arrows_by_tf") or {}).get(iv) or [])
+                            for iv in STOCH_INTERVALS
+                        },
+                    }
+                    self.store.update_open(conn, trade_id, {"entry_json": ej_patch})
+                finally:
+                    conn.close()
+                log.info(
+                    "em6 entry research saved trade=%s %s lag_ms=%s zones=%s",
+                    trade_id,
+                    symbol,
+                    row.get("ms_after_arrow_close"),
+                    stoch_zones,
+                )
+            except Exception:
+                log.exception("em6 entry research trade=%s %s", trade_id, symbol)
+
+        threading.Thread(
+            target=_worker,
+            daemon=True,
+            name=f"em6-entry-research-{symbol}",
+        ).start()
+
     def _entry_scan_worker(
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
@@ -1933,6 +1994,13 @@ class Em6BybitStrategy:
         elif config.em6_bybit_use_nw_entry() and isinstance(w, NwCandidateWatch):
             self._acted_signal_bar[symbol] = w.signal_bar_ts
         self._watch.pop(symbol, None)
+        self._schedule_entry_research_capture(
+            tid,
+            symbol=symbol,
+            side=side,
+            opened_at_ms=now_ms,
+            entry_json=dict(entry_json or {}),
+        )
         if config.em6_bybit_use_nw_entry():
             log.info(
                 "em6 bybit OPEN %s %s NW·%s bar=%s notional=$%.2f trail−%.0f%% ROE",

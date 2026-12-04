@@ -62,6 +62,23 @@ CREATE TABLE IF NOT EXISTS em6_bybit_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS em6_bybit_entry_research (
+    trade_id INTEGER PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    side TEXT NOT NULL,
+    opened_at INTEGER NOT NULL,
+    captured_at INTEGER NOT NULL,
+    entry_arrow_bar_ts INTEGER,
+    entry_arrow_close_ms INTEGER,
+    ms_after_arrow_close INTEGER,
+    stoch_json TEXT NOT NULL,
+    arrows_json TEXT NOT NULL,
+    entry_json TEXT,
+    FOREIGN KEY (trade_id) REFERENCES em6_bybit_trades(id)
+);
+CREATE INDEX IF NOT EXISTS em6_bybit_entry_research_opened
+    ON em6_bybit_entry_research(opened_at);
 """
 
 
@@ -98,6 +115,21 @@ class Em6BybitStore:
             conn.commit()
         conn.executescript(
             """
+            CREATE TABLE IF NOT EXISTS em6_bybit_entry_research (
+                trade_id INTEGER PRIMARY KEY,
+                symbol TEXT NOT NULL,
+                side TEXT NOT NULL,
+                opened_at INTEGER NOT NULL,
+                captured_at INTEGER NOT NULL,
+                entry_arrow_bar_ts INTEGER,
+                entry_arrow_close_ms INTEGER,
+                ms_after_arrow_close INTEGER,
+                stoch_json TEXT NOT NULL,
+                arrows_json TEXT NOT NULL,
+                entry_json TEXT
+            );
+            CREATE INDEX IF NOT EXISTS em6_bybit_entry_research_opened
+                ON em6_bybit_entry_research(opened_at);
             CREATE TABLE IF NOT EXISTS em6_bybit_trade_stats (
                 trade_id INTEGER PRIMARY KEY,
                 symbol TEXT NOT NULL,
@@ -565,6 +597,64 @@ class Em6BybitStore:
         ).rowcount
         conn.commit()
         return n_trades, n_stats
+
+    def insert_entry_research(
+        self, conn: sqlite3.Connection, trade_id: int, row: dict[str, Any]
+    ) -> None:
+        conn.execute(
+            """
+            INSERT INTO em6_bybit_entry_research(
+                trade_id, symbol, side, opened_at, captured_at,
+                entry_arrow_bar_ts, entry_arrow_close_ms, ms_after_arrow_close,
+                stoch_json, arrows_json, entry_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(trade_id) DO UPDATE SET
+                captured_at=excluded.captured_at,
+                entry_arrow_bar_ts=excluded.entry_arrow_bar_ts,
+                entry_arrow_close_ms=excluded.entry_arrow_close_ms,
+                ms_after_arrow_close=excluded.ms_after_arrow_close,
+                stoch_json=excluded.stoch_json,
+                arrows_json=excluded.arrows_json,
+                entry_json=excluded.entry_json
+            """,
+            (
+                trade_id,
+                row["symbol"],
+                row["side"],
+                row["opened_at"],
+                row["captured_at"],
+                row.get("entry_arrow_bar_ts"),
+                row.get("entry_arrow_close_ms"),
+                row.get("ms_after_arrow_close"),
+                json.dumps(row.get("stoch_by_tf") or {}, ensure_ascii=False),
+                json.dumps(row.get("arrows_by_tf") or {}, ensure_ascii=False),
+                json.dumps(row.get("entry_json") or {}, ensure_ascii=False),
+            ),
+        )
+        conn.commit()
+
+    def list_entry_research(
+        self, conn: sqlite3.Connection, *, limit: int = 5000
+    ) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            """
+            SELECT * FROM em6_bybit_entry_research
+            ORDER BY opened_at DESC LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            for key in ("stoch_json", "arrows_json", "entry_json"):
+                raw = d.get(key)
+                if isinstance(raw, str) and raw:
+                    try:
+                        d[key] = json.loads(raw)
+                    except json.JSONDecodeError:
+                        pass
+            out.append(d)
+        return out
 
     def list_stats(
         self, conn: sqlite3.Connection, *, limit: int = 5000

@@ -71,6 +71,7 @@ class NwArrowSignal:
         out = {
             "entry_mode": "nw_smoother",
             "nw_tf": tf,
+            "signal_tf": tf,
             "signal_bar_ts": self.bar_ts,
             "arrow": self.arrow,
             "close": self.close,

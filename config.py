@@ -122,6 +122,10 @@ EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
 )
 EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS = _env_int("EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS", 3)
 EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 2_000)
+# Снимок входа: хранить не больше N стрелок на TF в JSON (на символ).
+EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS = _env_int(
+    "EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS", 800
+)
 # NW вход: отсекаем флэт (диапазон high–low и ход NW за последние N закрытых 1h).
 EM6_BYBIT_NW_FLAT_BARS = _env_int("EM6_BYBIT_NW_FLAT_BARS", 24)
 EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 2.8)
