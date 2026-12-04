@@ -3113,9 +3113,12 @@ class Em6BybitStrategy:
             except Exception:
                 pass
             try:
-                positions = self.broker.linear_positions()
+                from signal_engine.live.em6_bybit.board import _linear_positions_with_retry
+
+                positions = _linear_positions_with_retry(self.broker)
             except Exception:
                 log.exception("em6 bybit view positions")
+                positions = []
         hints = list(self.open_trades.keys())
         closed = load_closed_for_dashboard(
             self.broker, symbol_hints=hints, limit=500
@@ -3444,7 +3447,8 @@ class Em6BybitStrategy:
                 "notional_usd": round(
                     config.em6_bybit_margin_usd() * config.em6_bybit_leverage(), 2
                 ),
-                "open_trades": len(open_rows),
+                "open_trades": len(nb1_open_rows) + len(nb2_open_rows),
+                "exchange_open_positions": len(positions) if positions else 0,
                 "closed_trades": n_closed,
                 "win_rate": closed_stats["win_rate"],
                 "total_pnl_closed": total_pnl_closed,

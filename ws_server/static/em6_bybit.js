@@ -154,12 +154,11 @@
     }
     const nextOpen = Array.isArray(incoming.open_trades) ? incoming.open_trades : [];
     const prevOpen = boardListsStable.open_trades;
-    const openN = Number(
-      incoming.summary?.nb1_open_trades ??
-        incoming.open_trades?.length ??
-        incoming.summary?.open_trades ??
-        0
-    );
+    const openN =
+      Number(incoming.summary?.open_trades) ||
+      Number(incoming.summary?.nb1_open_trades ?? 0) +
+        Number(incoming.summary?.nb2_open_trades ?? 0) ||
+      (incoming.open_trades?.length ?? 0) + (incoming.nb2_open_trades?.length ?? 0);
     if (nextOpen.length > 0) {
       boardListsStable.open_trades = nextOpen;
       out.open_trades = nextOpen;

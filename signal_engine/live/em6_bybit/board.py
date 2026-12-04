@@ -120,6 +120,20 @@ def row_is_nb2_trade(row: dict[str, Any]) -> bool:
     return str(ej.get("strategy_line") or "") == "nb2"
 
 
+def _linear_positions_with_retry(broker: Em6BybitBroker, *, attempts: int = 3) -> list[dict[str, Any]]:
+    last: list[dict[str, Any]] = []
+    for i in range(max(1, attempts)):
+        try:
+            last = broker.linear_positions()
+            if last:
+                return last
+        except Exception:
+            log.exception("em6 bybit linear_positions attempt %s", i + 1)
+        if i + 1 < attempts:
+            time.sleep(0.2)
+    return last
+
+
 def _dedupe_open_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_sym: dict[str, dict[str, Any]] = {}
     for r in rows:
@@ -325,10 +339,7 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
             wallet = broker.wallet_usdt()
         except Exception:
             pass
-        try:
-            positions = broker.linear_positions()
-        except Exception:
-            pass
+        positions = _linear_positions_with_retry(broker)
     open_rows = _open_rows_from_positions(positions)
     journal_opens = _open_rows_from_journal_db() + _open_rows_from_nb2_journal_db()
     open_rows = _merge_open_with_engine(open_rows, journal_opens)
@@ -670,7 +681,7 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     except Exception:
         pass
     try:
-        positions = broker.linear_positions()
+        positions = _linear_positions_with_retry(broker)
         ex_open = _open_rows_from_positions(positions)
         journal_opens = _open_rows_from_journal_db() + _open_rows_from_nb2_journal_db()
         engine_opens = _combine_engine_and_journal_opens(
@@ -678,18 +689,39 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
             + list(out.get("nb2_open_trades") or []),
             journal_opens,
         )
-        out["open_trades"] = _merge_open_with_engine(ex_open, engine_opens)
+        merged_all = _merge_open_with_engine(ex_open, engine_opens)
+        out["open_trades"] = merged_all
+        out["nb2_open_trades"] = []
         out["summary"]["exchange_open_positions"] = len(ex_open)
-        out["summary"]["open_trades"] = len(out["open_trades"])
         unreal_sum = round(
-            sum(float(r.get("unrealised_pnl") or 0) for r in out["open_trades"]), 2
+            sum(float(r.get("unrealised_pnl") or 0) for r in merged_all), 2
         )
+        if not merged_all and abs(unreal_sum) < 0.01 and engine_opens:
+            try:
+                w = broker.wallet_usdt()
+                api_u = float(w.get("unrealised_pnl") or w.get("total_unrealised_pnl") or 0)
+            except Exception:
+                api_u = 0.0
+            if abs(api_u) > 0.05:
+                positions = _linear_positions_with_retry(broker, attempts=5)
+                ex_open = _open_rows_from_positions(positions)
+                merged_all = _merge_open_with_engine(ex_open, engine_opens)
+                out["open_trades"] = merged_all
+                out["summary"]["exchange_open_positions"] = len(ex_open)
+                unreal_sum = round(
+                    sum(float(r.get("unrealised_pnl") or 0) for r in merged_all), 2
+                )
+                log.warning(
+                    "em6 bybit: positions empty but wallet uPnL %.2f — retry got %s rows",
+                    api_u,
+                    len(merged_all),
+                )
         out["summary"]["total_unrealised_pnl"] = unreal_sum
         out["summary"]["wallet_equity"] = wallet_equity_usdt(
             wallet_bal, unreal_sum, wallet
         )
     except Exception:
-        pass
+        log.exception("em6 bybit merge open positions")
     try:
         hints = [str(r["symbol"]) for r in out["open_trades"]]
         closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=500)
