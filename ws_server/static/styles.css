@@ -2176,6 +2176,25 @@ th { cursor: pointer; color: var(--muted); }
   min-height: 1.35em;
   margin-bottom: 0;
 }
+#view-em6-bybit .em6b-candidates-panel {
+  min-height: 22rem;
+  contain: layout style;
+}
+#view-em6-bybit .em6b-nb2-panel .em6b-trades-scroll {
+  min-height: 3.25rem;
+}
+tr.em6b-table-ph td {
+  min-height: 2.25rem;
+  vertical-align: middle;
+}
+#em6b-candidates-grid .em6b-cand-pane h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  flex: 0 0 auto;
+  line-height: 1.3;
+}
 #view-em6-bybit .em6b-summary-layout {
   display: flex;
   flex-direction: column;

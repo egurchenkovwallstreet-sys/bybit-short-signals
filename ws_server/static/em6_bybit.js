@@ -62,6 +62,20 @@
     const s = summary || {};
     if (boardListsScanBusy(s)) return true;
     if (s.watch_list_stale) return true;
+    const candKeys = new Set([
+      "candidates",
+      "candidate_columns",
+      "triple_stoch_candidates",
+      "triple_stoch_columns",
+      "quad_stoch_candidates",
+      "quad_stoch_columns",
+      "nb2_candidates",
+      "nb2_columns",
+    ]);
+    if (candKeys.has(key) && Number(s.watch_count ?? prev.length) > 0) {
+      return true;
+    }
+    return false;
   }
 
   function stabilizeBoardSnapshot(incoming) {
@@ -240,18 +254,7 @@
     const grid = document.getElementById("em6b-candidates-grid");
     if (!grid) return;
     const list = panels && panels.length === 4 ? panels : buildFourCandPanels([], []);
-    grid.innerHTML = list
-      .map(
-        (col) => `<div class="em6b-cand-pane" data-cand-panel>
-        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
-        <div class="em6b-cand-col-scroll" tabindex="0">
-          <ul>${(col.candidates || [])
-            .map((c) => candGridListItem(c))
-            .join("") || "<li class='quiet em6b-pane-empty'>—</li>"}</ul>
-        </div>
-      </div>`
-      )
-      .join("");
+    grid.innerHTML = list.map((col) => candPanelHtml(col)).join("");
   }
 
   function candListSignature(candidates) {
@@ -263,18 +266,43 @@
       .join("|");
   }
 
+  function candPanelsSignature(panels) {
+    return (panels || [])
+      .map((col) => `${col.label}#${candListSignature(col.candidates)}`)
+      .join("||");
+  }
+
+  function candPanelHtml(col) {
+    return `<div class="em6b-cand-pane" data-cand-panel>
+        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
+        <div class="em6b-cand-col-scroll" tabindex="0">
+          <ul>${(col.candidates || [])
+            .map((c) => candGridListItem(c))
+            .join("") || "<li class='quiet em6b-pane-empty'>—</li>"}</ul>
+        </div>
+      </div>`;
+  }
+
   function patchCandGridPanels(panels) {
     const grid = document.getElementById("em6b-candidates-grid");
     if (!grid) return;
     const list = panels && panels.length === 4 ? panels : buildFourCandPanels([], []);
-    if (!grid.querySelector("[data-cand-panel]")) {
-      renderCandGridPanels(list);
-      return;
+    let panelEls = grid.querySelectorAll("[data-cand-panel]");
+    if (!panelEls.length) {
+      grid.innerHTML = list.map((col) => candPanelHtml(col)).join("");
+      panelEls = grid.querySelectorAll("[data-cand-panel]");
     }
-    const panelEls = grid.querySelectorAll("[data-cand-panel]");
+    while (panelEls.length < list.length) {
+      grid.insertAdjacentHTML("beforeend", candPanelHtml(list[panelEls.length]));
+      panelEls = grid.querySelectorAll("[data-cand-panel]");
+    }
     list.forEach((col, idx) => {
       const panel = panelEls[idx];
       if (!panel) return;
+      const labelEl = panel.querySelector("h4 .em6b-pane-label");
+      if (labelEl && labelEl.textContent !== col.label) {
+        labelEl.textContent = col.label;
+      }
       const countEl = panel.querySelector("h4 .hint");
       if (countEl) countEl.textContent = `(${col.candidates.length})`;
       const scroll = panel.querySelector(".em6b-cand-col-scroll");
@@ -292,8 +320,6 @@
   }
 
   function preserveUiScroll(run) {
-    const winY = window.scrollY;
-    const winX = window.scrollX;
     const nodes = document.querySelectorAll(
       "#view-em6-bybit .em6b-cand-col-scroll, #view-em6-bybit .table-wrap.paper-scroll"
     );
@@ -307,7 +333,6 @@
       el.scrollTop = top;
       el.scrollLeft = left;
     }
-    window.scrollTo(winX, winY);
   }
 
   function ensureTableHead(table, headHtml) {
@@ -378,10 +403,12 @@
         }
       }
     }
-    let orderChanged = ordered.length !== tbody.children.length;
+    const phRow = tbody.querySelector("tr.em6b-table-ph");
+    const dataKids = [...tbody.children].filter((tr) => tr !== phRow);
+    let orderChanged = ordered.length !== dataKids.length;
     if (!orderChanged) {
       for (let i = 0; i < ordered.length; i += 1) {
-        if (ordered[i] !== tbody.children[i]) {
+        if (ordered[i] !== dataKids[i]) {
           orderChanged = true;
           break;
         }
@@ -395,12 +422,15 @@
     for (const [id, tr] of byKey) {
       if (!keep.has(id)) tr.remove();
     }
-    if (!rows.length && !tbody.querySelector("tr")) {
-      tbody.innerHTML = `<tr class="quiet"><td colspan="${emptyColspan}">—</td></tr>`;
-    } else {
-      const empty = tbody.querySelector("tr.quiet td[colspan]");
-      if (empty) empty.parentElement.remove();
+    let ph = tbody.querySelector("tr.em6b-table-ph");
+    if (!ph) {
+      tbody.insertAdjacentHTML(
+        "beforeend",
+        `<tr class="quiet em6b-table-ph" hidden><td colspan="${emptyColspan}">—</td></tr>`
+      );
+      ph = tbody.querySelector("tr.em6b-table-ph");
     }
+    if (ph) ph.hidden = rows.length > 0;
   }
 
   function ensureCandGridFourPanels() {
@@ -999,9 +1029,8 @@
     const itemFn = opts.listItem;
     const include4h = !!opts.include4h;
     const sig = mtfPanelsSignature(panels, include4h);
-    if (grid.dataset.mtfSig !== sig) {
-      grid.dataset.mtfSig = sig;
-    }
+    if (grid.dataset.mtfSig === sig) return;
+    grid.dataset.mtfSig = sig;
     patchMtfStochGrid(grid, panels, itemFn, include4h);
   }
 
@@ -1081,19 +1110,15 @@
 
   function renderCandidatesFull(data, cands, cols) {
     const grid = document.getElementById("em6b-candidates-grid");
-    const table = document.getElementById("em6b-candidates");
     candSymbolsOnPage.clear();
     for (const c of cands) candSymbolsOnPage.add(c.symbol);
     if (grid) {
-      patchCandGridPanels(buildFourCandPanels(cols, cands));
-    }
-    if (table) {
-      const rows = cands.map((c) => rowCand(c)).join("");
-      table.innerHTML = `<thead><tr>
-        <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>Стох %D</th>
-        <th>Close M15</th><th>Фаза</th><th>Бар NW</th></tr></thead><tbody>${
-          rows || "<tr><td colspan='7'>Нет претендентов (%D M15 + 4h)</td></tr>"
-        }</tbody>`;
+      const panels = buildFourCandPanels(cols, cands);
+      const sig = candPanelsSignature(panels);
+      if (grid.dataset.candSig !== sig) {
+        grid.dataset.candSig = sig;
+        patchCandGridPanels(panels);
+      }
     }
   }
 

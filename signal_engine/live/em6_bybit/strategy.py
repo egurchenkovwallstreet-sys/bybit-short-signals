@@ -2924,17 +2924,24 @@ class Em6BybitStrategy:
                 or self._entry_scan_running
                 or self._nb2_entry_scan_running
             )
-            live_watch = [
-                w for w in self._watch.values() if w.symbol not in self.open_trades
-            ]
             watch_scan = self._universe_scan_running
             last_watch = list(self._last_universe_watch.values())
-            if live_watch:
-                watch_snapshot = list(live_watch)
+            live_stoch = [
+                w
+                for w in self._watch.values()
+                if w.symbol not in self.open_trades
+                and isinstance(w, NwCandidateWatch)
+                and w.phase == "stoch_watch"
+            ]
+            if live_stoch:
+                watch_snapshot = list(live_stoch)
+            elif scan_in_progress and last_watch:
+                watch_snapshot = last_watch
             elif last_watch:
                 watch_snapshot = last_watch
             else:
                 watch_snapshot = []
+            live_watch = live_stoch
             watch_found = self._watch_scan_found
             watch_universe = self._watch_scan_universe
         watch_stale = (
