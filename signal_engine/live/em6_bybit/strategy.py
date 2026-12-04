@@ -3218,8 +3218,12 @@ class Em6BybitStrategy:
         nb2_stats = nb2_summary_stats(closed_nb2) if config.em6_nb2_enabled() else {}
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
         equity = wallet_bal + unrealized_total
+        closed_all_lines = closed_nb1 + closed_nb2
+        closed_from_exchange = any(
+            str(r.get("source") or "") == "bybit" for r in closed_all_lines
+        )
         perf = performance_periods(
-            closed_nb1,
+            closed_all_lines,
             wallet_usdt=wallet_bal,
             unrealized=unrealized_total,
             now_ms=now_ms,

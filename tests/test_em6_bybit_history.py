@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import unittest
 
+from unittest.mock import patch
+
 from signal_engine.live.em6_bybit.history import (
+    _exchange_row_matches_strategy,
     enrich_exchange_with_journal,
     enrich_journal_with_exchange,
     filter_exchange_closed_rows,
@@ -222,6 +225,19 @@ class TestEm6ClosedHistory(unittest.TestCase):
         self.assertEqual(perf["total"]["realized_pnl_usd"], 10.0)
         self.assertEqual(perf["total"]["pnl_usd"], 60.0)
         self.assertEqual(perf["total"]["session_pnl_usd"], 60.0)
+
+    def test_exchange_match_since_reset_ignores_margin_size(self) -> None:
+        row = {
+            "closed_at": 2_000_000,
+            "leverage": 10.0,
+            "entry_price": 1.0,
+            "qty": 10_000.0,
+        }
+        with patch(
+            "signal_engine.live.em6_bybit.history.resolve_stats_since_ms",
+            return_value=1_000_000,
+        ):
+            self.assertTrue(_exchange_row_matches_strategy(row))
 
     def test_exchange_filter_since_and_margin(self) -> None:
         rows = [

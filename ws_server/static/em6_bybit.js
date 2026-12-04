@@ -892,6 +892,7 @@
       <div class="paper-card em6b-metric-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div><span class="hint em6b-patch-closed-split">NB1 ${s.nb1_closed_trades ?? 0} · NB2 ${s.nb2_closed_trades ?? 0}</span></div>
       <div class="paper-card em6b-metric-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых (всего)</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
+      <div class="paper-card em6b-metric-card"><span class="label">Сессия Δ (equity − baseline)</span><div class="value em6b-patch-session-pnl ${pnlClass(s.session_pnl_usd)}">$${num(s.session_pnl_usd ?? 0)}</div><span class="hint">вкл. uPnL открытых</span></div>
       <div class="paper-card em6b-metric-card"><span class="label">PnL NB1 / NB2</span><div class="value em6b-patch-pnl-lines"><span class="${pnlClass(s.nb1_pnl_closed)}">$${num(s.nb1_pnl_closed ?? 0)}</span> · <span class="${pnlClass(s.nb2_pnl_closed)}">$${num(s.nb2_pnl_closed ?? 0)}</span></div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Номинал</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">вход ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>

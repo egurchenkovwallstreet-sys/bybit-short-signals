@@ -174,6 +174,11 @@ def _exchange_row_matches_strategy(row: dict[str, Any]) -> bool:
     target_lev = float(config.em6_bybit_leverage())
     if lev > 0 and abs(lev - target_lev) > 1.5:
         return False
+    stats_since = resolve_stats_since_ms()
+    closed_at = int(row.get("closed_at") or 0)
+    if stats_since > 0 and closed_at >= stats_since:
+        # После сброса статистики: на demo только бот с нашим плечом; size/qty в closed PnL часто ≠ 50$.
+        return True
     margin = float(row.get("margin") or 0)
     if margin <= 0:
         entry = float(row.get("entry_price") or 0)
@@ -668,7 +673,53 @@ def load_closed_for_dashboard(
             log.exception("em6 bybit: exchange closed pnl")
 
     closed = merge_dashboard_closed(journal, exchange, broker=broker)
+    closed = _merge_nb2_closed_into_dashboard(closed, stats_since)
     closed = closed[:lim]
     _closed_cache["at"] = now
     _closed_cache["rows"] = closed
     return closed
+
+
+def _merge_nb2_closed_into_dashboard(
+    closed: list[dict[str, Any]], stats_since_ms: int
+) -> list[dict[str, Any]]:
+    """Закрытые NB2 из отдельного журнала — в общую статистику UI."""
+    if not config.em6_nb2_enabled():
+        return closed
+    from signal_engine.live.em6_bybit.nb2_stats import nb2_closed_rows
+
+    try:
+        nb2_rows = nb2_closed_rows(limit=500)
+    except Exception:
+        log.exception("em6 bybit: nb2 closed for dashboard")
+        return closed
+    if stats_since_ms > 0:
+        nb2_rows = [
+            r for r in nb2_rows if int(r.get("closed_at") or 0) >= stats_since_ms
+        ]
+    if not nb2_rows:
+        return closed
+    by_key: dict[str, dict[str, Any]] = {_closed_key(r): dict(r) for r in closed}
+    for row in nb2_rows:
+        key = _closed_key(row)
+        if key in by_key:
+            cur = by_key[key]
+            if cur.get("pnl_usd") is None and row.get("pnl_usd") is not None:
+                cur["pnl_usd"] = row["pnl_usd"]
+            cur.setdefault("strategy_line", "nb2")
+            if row.get("entry_order_id") and not cur.get("entry_order_id"):
+                cur["entry_order_id"] = row["entry_order_id"]
+            continue
+        dup = False
+        for cur in by_key.values():
+            if _journal_matches_exchange(cur, row) or _journal_matches_exchange(row, cur):
+                if cur.get("pnl_usd") is None and row.get("pnl_usd") is not None:
+                    cur["pnl_usd"] = row["pnl_usd"]
+                cur.setdefault("strategy_line", "nb2")
+                dup = True
+                break
+        if not dup:
+            r = dict(row)
+            r["strategy_line"] = "nb2"
+            by_key[key] = r
+    return sort_closed_trades_rows(list(by_key.values()))

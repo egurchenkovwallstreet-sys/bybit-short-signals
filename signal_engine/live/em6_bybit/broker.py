@@ -428,6 +428,7 @@ class Em6BybitBroker:
             "closed_at": ct,
             "exit_reason": "exchange",
             "leverage": lev,
+            "margin": round(margin, 4) if margin > 0 else None,
             "source": "bybit",
         }
 
