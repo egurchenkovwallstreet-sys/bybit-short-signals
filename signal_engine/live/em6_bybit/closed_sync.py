@@ -47,14 +47,18 @@ def _match_journal_to_exchange(
         if key in used:
             continue
         evt = Em6BybitBroker._closed_pnl_event_ms(raw)
+        if evt <= 0:
+            evt = int(raw.get("closed_at") or 0)
         if evt < opened - 180_000:
             continue
-        avg_ent = float(raw.get("avgEntryPrice") or 0)
+        avg_ent = float(raw.get("avgEntryPrice") or raw.get("entry_price") or 0)
         if avg_ent <= 0:
             continue
         if abs(avg_ent - entry) / avg_ent > ENTRY_TOL:
             continue
         ex_side = Em6BybitBroker._closed_pnl_exit_side(raw)
+        if not ex_side:
+            ex_side = str(raw.get("side") or "").lower()
         if side and ex_side and ex_side != side:
             continue
         target = closed if closed else opened
@@ -74,7 +78,7 @@ def sync_pending_closed_pnl(
     *,
     limit: int = 500,
 ) -> int:
-    if not broker.configured():
+    if not broker.api_available():
         return 0
     rows = store.list_trades(conn, "closed", limit)
     pending = [r for r in rows if _needs_exchange_sync(r)]
@@ -166,7 +170,7 @@ def sync_orphan_bot_closed_from_exchange(
     limit: int = 200,
 ) -> int:
     """Добавить в журнал закрытия с e6b-/e6b2-, если открытие не записалось (thread SQLite)."""
-    if not broker.configured():
+    if not broker.api_available():
         return 0
     stats_since = resolve_stats_since_ms()
     since = max(0, stats_since - 600_000) if stats_since > 0 else 0

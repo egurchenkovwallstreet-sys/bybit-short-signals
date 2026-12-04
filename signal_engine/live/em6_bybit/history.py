@@ -14,6 +14,8 @@ from signal_engine.live.em6_bybit.store import Em6BybitStore
 log = logging.getLogger(__name__)
 
 _closed_cache: dict[str, Any] = {"at": 0.0, "rows": []}
+_closed_sync_at: float = 0.0
+_CLOSED_SYNC_SEC = 25.0
 
 
 def invalidate_closed_cache() -> None:
@@ -264,7 +266,11 @@ def _journal_matches_exchange(j: dict[str, Any], ex: dict[str, Any]) -> bool:
         return False
     jc = int(j.get("closed_at") or 0)
     ec = int(ex.get("closed_at") or 0)
-    if jc and ec and abs(jc - ec) > 900_000:
+    if jc and ec and abs(jc - ec) > 3_600_000:
+        return False
+    side_j = str(j.get("side") or "").lower()
+    side_e = str(ex.get("side") or "").lower()
+    if side_j and side_e and side_j != side_e:
         return False
     return True
 
@@ -307,6 +313,27 @@ def enrich_journal_with_exchange(
             if j.get(key) is not None and (row.get(key) in (None, "", 0)):
                 row[key] = j[key]
         out.append(row)
+    if exchange:
+        used_ex2: set[int] = set()
+        for row in out:
+            if row.get("pnl_usd") is not None:
+                continue
+            for i, ex in enumerate(exchange):
+                if i in used_ex2:
+                    continue
+                if not _journal_matches_exchange(row, ex):
+                    continue
+                used_ex2.add(i)
+                row["closed_at"] = int(ex.get("closed_at") or row.get("closed_at") or 0)
+                row["exit_price"] = float(
+                    ex.get("exit_price") or row.get("exit_price") or 0
+                )
+                if ex.get("pnl_usd") is not None:
+                    row["pnl_usd"] = round(float(ex["pnl_usd"]), 4)
+                if ex.get("roe_pct") is not None:
+                    row["roe_pct"] = ex["roe_pct"]
+                row["source"] = "bybit"
+                break
     return sort_closed_trades_rows(out)
 
 
@@ -455,6 +482,41 @@ def summary_from_closed(closed: list[dict[str, Any]]) -> dict[str, float | int]:
     return out
 
 
+def sync_closed_journal_from_exchange(broker: Em6BybitBroker, *, force: bool = False) -> int:
+    """Журнал NB1+NB2: PnL/время закрытия с Bybit (без новых входов)."""
+    global _closed_sync_at
+    if not broker.api_available():
+        return 0
+    now = time.time()
+    if not force and now - _closed_sync_at < _CLOSED_SYNC_SEC:
+        return 0
+    _closed_sync_at = now
+    from signal_engine.live.em6_bybit.closed_sync import (
+        sync_orphan_bot_closed_from_exchange,
+        sync_pending_closed_pnl,
+    )
+    from signal_engine.live.em6_bybit.nb2_store import Nb2Store
+
+    updated = 0
+    try:
+        store = Em6BybitStore()
+        nb2_store = Nb2Store()
+        conn = store.open()
+        try:
+            updated += sync_pending_closed_pnl(broker, store, conn, limit=500)
+            updated += sync_pending_closed_pnl(broker, nb2_store, conn, limit=500)
+            updated += sync_orphan_bot_closed_from_exchange(
+                broker, store, nb2_store, conn, limit=300
+            )
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("em6 bybit: sync closed from exchange")
+    if updated:
+        invalidate_closed_cache()
+    return updated
+
+
 def load_closed_for_dashboard(
     broker: Em6BybitBroker,
     *,
@@ -464,9 +526,10 @@ def load_closed_for_dashboard(
     for_stats: bool = False,
 ) -> list[dict[str, Any]]:
     """Закрытые NW: Bybit closed PnL ≥ stats_since + ~50$×10, плюс журнал e6b-."""
-    del symbol_hints, for_stats
+    del for_stats
     lim = min(max(1, limit), 500)
     stats_since = resolve_stats_since_ms()
+    sync_closed_journal_from_exchange(broker)
     journal = journal_closed_rows(limit=lim)
 
     cache_sec = float(config.EM6_BYBIT_CLOSED_CACHE_SEC)
@@ -478,7 +541,7 @@ def load_closed_for_dashboard(
         return list(_closed_cache["rows"])[:lim]
 
     exchange: list[dict[str, Any]] = []
-    if broker.configured():
+    if broker.api_available():
         if start_days is not None:
             window_ms = start_days * 86400 * 1000
         else:
@@ -489,11 +552,20 @@ def load_closed_for_dashboard(
         if stats_since > start_ms:
             start_ms = stats_since
         try:
+            sym_list = None
+            if symbol_hints:
+                sym_list = sorted({str(s) for s in symbol_hints if s})[:40]
             raw_ex = broker.list_recent_closed_pnl(
                 start_ms=start_ms,
                 limit=lim,
-                symbols=None,
+                symbols=sym_list,
             )
+            if not raw_ex and sym_list:
+                raw_ex = broker.list_recent_closed_pnl(
+                    start_ms=start_ms,
+                    limit=lim,
+                    symbols=None,
+                )
             exchange = filter_exchange_closed_rows(raw_ex, stats_since)
             for row in exchange:
                 if row.get("margin") is None and float(row.get("entry_price") or 0) > 0:
@@ -505,7 +577,7 @@ def load_closed_for_dashboard(
         except Exception:
             log.exception("em6 bybit: exchange closed pnl")
 
-    closed = merge_journal_and_exchange(journal, exchange) if journal else []
+    closed = merge_journal_and_exchange(journal, exchange)
     closed = sort_closed_trades_rows(closed)[:lim]
     _closed_cache["at"] = now
     _closed_cache["rows"] = closed

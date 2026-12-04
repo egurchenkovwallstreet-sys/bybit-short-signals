@@ -42,12 +42,12 @@ class Em6BybitBroker:
         self._max_mkt_qty: dict[str, float] = {}
         self._open_entry_fill_cache: dict[str, tuple[int, float]] = {}
 
+    def api_available(self) -> bool:
+        """Demo API ключи есть (чтение кошелька, closed PnL, позиции)."""
+        return bool(config.BYBIT_DEMO_API_KEY and config.BYBIT_DEMO_API_SECRET)
+
     def configured(self) -> bool:
-        return bool(
-            config.em6_bybit_enabled()
-            and config.BYBIT_DEMO_API_KEY
-            and config.BYBIT_DEMO_API_SECRET
-        )
+        return bool(config.em6_bybit_enabled() and self.api_available())
 
     def _client(self) -> Any:
         if self._http is not None:
@@ -948,7 +948,11 @@ class Em6BybitBroker:
 
     @staticmethod
     def _closed_pnl_key(row: dict[str, Any]) -> str:
-        return f"{row.get('createdTime')}|{row.get('orderId')}|{row.get('closedPnl')}"
+        if row.get("createdTime") is not None or row.get("orderId") is not None:
+            return (
+                f"{row.get('createdTime')}|{row.get('orderId')}|{row.get('closedPnl')}"
+            )
+        return f"{row.get('symbol')}|{row.get('closed_at')}|{row.get('pnl_usd')}"
 
     @staticmethod
     def _closed_pnl_event_ms(row: dict[str, Any]) -> int:

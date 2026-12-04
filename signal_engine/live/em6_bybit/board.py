@@ -186,6 +186,27 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     summ["nb2_unrealised_pnl"] = round(
         sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open), 2
     )
+    wallet_bal = float(summ.get("wallet_usdt") or 0)
+    summ["nb1_performance"] = performance_periods(
+        nb1_closed,
+        wallet_usdt=wallet_bal,
+        unrealized=float(summ.get("nb1_unrealised_pnl") or 0),
+        stats_epoch_ms=resolve_stats_since_ms(),
+    )
+    if config.em6_nb2_enabled():
+        summ["nb2_performance"] = performance_periods(
+            nb2_closed,
+            wallet_usdt=wallet_bal,
+            unrealized=float(summ.get("nb2_unrealised_pnl") or 0),
+            stats_epoch_ms=resolve_stats_since_ms(),
+        )
+    combined = nb1_closed + nb2_closed
+    summ.update(summary_from_closed(combined))
+    summ["closed_trades"] = len(combined)
+    summ["total_pnl_closed"] = round(
+        float(summ.get("nb1_pnl_closed") or 0) + float(summ.get("nb2_pnl_closed") or 0),
+        2,
+    )
 
 
 def _apply_stop_rule_label(row: dict[str, Any]) -> None:
@@ -300,7 +321,7 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
     wallet = {"equity": 0.0, "available": 0.0}
     positions: list[dict[str, Any]] = []
     closed: list[dict[str, Any]] = []
-    if broker.configured():
+    if broker.api_available():
         try:
             wallet = broker.wallet_usdt()
         except Exception:
@@ -637,7 +658,8 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         out["summary"].setdefault("label", _summary_label())
     broker = Em6BybitBroker()
     wallet_bal = float(out["summary"].get("wallet_usdt") or 0)
-    if not broker.configured():
+    if not broker.api_available():
+        _split_snapshot_trades(out)
         return out
     try:
         wallet = broker.wallet_usdt()
@@ -672,38 +694,21 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         hints = [str(r["symbol"]) for r in out["open_trades"]]
         closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=500)
         out["closed_trades"] = closed[:200]
-        if config.em6_bybit_stats_journal_only():
-            stats_closed = load_closed_for_dashboard(
-                broker, limit=500, for_stats=True
-            )
-            out["summary"].update(summary_from_closed(stats_closed))
-            out["summary"]["closed_stats_source"] = closed_stats_source_from_rows(
-                stats_closed
-            )
-        else:
-            out["summary"].update(summary_from_closed(closed))
-            out["summary"]["closed_stats_source"] = closed_stats_source_from_rows(
-                closed
-            )
     except Exception:
         log.exception("em6 bybit merge closed")
     out["summary"]["watch_count"] = len(out.get("candidates") or [])
-    closed_for_perf = out.get("closed_trades") or []
-    if broker.configured():
-        try:
-            closed_for_perf = load_closed_for_dashboard(broker, limit=500)
-        except Exception:
-            pass
     try:
-        w = broker.wallet_usdt() if broker.configured() else None
+        w = broker.wallet_usdt()
     except Exception:
         w = None
-    _attach_wallet_and_performance(
-        out["summary"],
-        closed_for_perf,
-        wallet=w,
-    )
     _split_snapshot_trades(out)
+    combined_closed = (out.get("closed_trades") or []) + (
+        out.get("nb2_closed_trades") or []
+    )
+    out["summary"]["closed_stats_source"] = closed_stats_source_from_rows(
+        combined_closed
+    )
+    _attach_wallet_and_performance(out["summary"], combined_closed, wallet=w)
     return out
 
 
