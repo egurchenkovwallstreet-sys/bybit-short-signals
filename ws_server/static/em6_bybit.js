@@ -739,16 +739,87 @@
     return mtfStochListItem(c, { include4h: true });
   }
 
+  function mtfCandSignature(c, include4h) {
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const d15 = c.stoch_d_m15 ?? ej.stoch_d_m15;
+    const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30;
+    const d60 = c.stoch_d_60 ?? ej.stoch_d_60;
+    const d240 = c.stoch_d_240 ?? ej.stoch_d_240;
+    let s = `${c.symbol}:${c.side}:${d15}:${d30}:${d60}`;
+    if (include4h) s += `:${d240}`;
+    return s;
+  }
+
+  function mtfPanelsSignature(panels, include4h) {
+    return (panels || [])
+      .map(
+        (col) =>
+          `${col.label}#${(col.candidates || [])
+            .map((c) => mtfCandSignature(c, include4h))
+            .join(",")}`
+      )
+      .join("||");
+  }
+
+  function patchMtfStochGrid(grid, panels, itemFn, include4h) {
+    if (!grid.querySelector("[data-mtf-panel]")) {
+      grid.innerHTML = panels
+        .map(
+          (col) => `<div class="em6b-cand-pane" data-mtf-panel>
+        <h4>${col.label} <span class="hint">(${col.candidates.length})</span></h4>
+        <div class="em6b-cand-col-scroll" tabindex="0">
+          <ul>${(col.candidates || []).map((c) => itemFn(c)).join("") ||
+            '<li class="quiet">—</li>'}</ul>
+        </div>
+      </div>`
+        )
+        .join("");
+      return;
+    }
+    const panelEls = grid.querySelectorAll("[data-mtf-panel]");
+    panels.forEach((col, idx) => {
+      const panel = panelEls[idx];
+      if (!panel) return;
+      const countEl = panel.querySelector("h4 .hint");
+      if (countEl) countEl.textContent = `(${col.candidates.length})`;
+      const scroll = panel.querySelector(".em6b-cand-col-scroll");
+      const ul = scroll?.querySelector("ul");
+      if (!ul) return;
+      const sig = (col.candidates || [])
+        .map((c) => mtfCandSignature(c, include4h))
+        .join("|");
+      if (ul.dataset.sig === sig) return;
+      const st = scroll.scrollTop;
+      ul.dataset.sig = sig;
+      ul.innerHTML =
+        (col.candidates || []).map((c) => itemFn(c)).join("") ||
+        '<li class="quiet">—</li>';
+      scroll.scrollTop = st;
+    });
+  }
+
   function renderMtfStochPanels(gridId, titleId, statusId, data, opts) {
     const grid = document.getElementById(gridId);
     const title = document.getElementById(titleId);
     const status = document.getElementById(statusId);
     if (!grid) return;
-    const cols = data[opts.columnsKey] || [];
-    const rows = data[opts.candidatesKey] || [];
+    let cols = data[opts.columnsKey] || [];
+    let rows = data[opts.candidatesKey] || [];
     const s = data.summary || {};
+    const stickyRef = opts.stickyKey === "quad" ? stickyQuadMtf : stickyTripleMtf;
+    if (!rows.length && stickyRef?.rows?.length) {
+      cols = stickyRef.cols || cols;
+      rows = stickyRef.rows;
+    } else if (rows.length) {
+      if (opts.stickyKey === "quad") {
+        stickyQuadMtf = { cols, rows, panels: cols };
+      } else {
+        stickyTripleMtf = { cols, rows, panels: cols };
+      }
+    }
     if (title) title.textContent = opts.titleText;
-    if (status) status.textContent = tripleStochStatusText(s, rows);
+    const statusText = tripleStochStatusText(s, rows);
+    if (status && status.textContent !== statusText) status.textContent = statusText;
     const panels =
       cols.length >= 2
         ? cols.map((col) => ({
@@ -757,17 +828,11 @@
           }))
         : opts.defaultPanels;
     const itemFn = opts.listItem;
-    grid.innerHTML = panels
-      .map(
-        (col) => `<div class="em6b-cand-pane" data-mtf-panel>
-        <h4>${col.label} <span class="hint">(${col.candidates.length})</span></h4>
-        <div class="em6b-cand-col-scroll" tabindex="0">
-          <ul>${(col.candidates || []).map((c) => itemFn(c)).join("") ||
-            '<li class="quiet">—</li>'}</ul>
-        </div>
-      </div>`
-      )
-      .join("");
+    const include4h = !!opts.include4h;
+    const sig = mtfPanelsSignature(panels, include4h);
+    if (grid.dataset.mtfSig === sig) return;
+    grid.dataset.mtfSig = sig;
+    patchMtfStochGrid(grid, panels, itemFn, include4h);
   }
 
   function renderTripleStochPanels(data) {
@@ -781,6 +846,8 @@
         columnsKey: "triple_stoch_columns",
         candidatesKey: "triple_stoch_candidates",
         listItem: tripleStochListItem,
+        include4h: false,
+        stickyKey: "triple",
         defaultPanels: [
           { label: "3TF ▲ long", candidates: [] },
           { label: "3TF ▼ short", candidates: [] },
@@ -800,6 +867,8 @@
         columnsKey: "quad_stoch_columns",
         candidatesKey: "quad_stoch_candidates",
         listItem: quadStochListItem,
+        include4h: true,
+        stickyKey: "quad",
         defaultPanels: [
           { label: "4TF ▲ long", candidates: [] },
           { label: "4TF ▼ short", candidates: [] },
@@ -930,6 +999,9 @@
   const prefetchInflight = new Set();
   let prefetchActive = 0;
   let prefetchWarmTimer = null;
+  let chartLiveTailKey = "";
+  let stickyTripleMtf = null;
+  let stickyQuadMtf = null;
   const CHART_GRID_LINE_CAP = 55;
   const GRID_FLOOR_PCT = 6;
   const GRID_STEP_PCT = 0.5;
@@ -1033,6 +1105,16 @@
     return candleCache.has(key) && Date.now() - at < maxAgeMs;
   }
 
+  function candleBarsTailKey(bars) {
+    if (!bars?.length) return "";
+    const b = bars[bars.length - 1];
+  const t =
+    typeof b.time === "object"
+      ? JSON.stringify(b.time)
+      : String(b.time);
+    return `${t}:${b.close}:${bars.length}`;
+  }
+
   function notifyCandleCacheUpdated(symbol, interval, bars) {
     if (
       symbol === selectedChartSymbol &&
@@ -1040,6 +1122,9 @@
       chartSeries &&
       bars?.length
     ) {
+      const tail = candleBarsTailKey(bars);
+      if (chartLiveTailKey === tail) return;
+      chartLiveTailKey = tail;
       applyCandleBarUpdates(bars);
       const trade = findOpenTrade(symbol);
       if (trade && lastChartCtx) {
@@ -1104,15 +1189,28 @@
     return [...out];
   }
 
-  function enqueueCandlePrefetch(symbol, interval, priority, refresh) {
+  function enqueueCandlePrefetch(symbol, interval, priority, allowStaleRefresh) {
     const sym = String(symbol || "");
     const iv = String(interval || "");
     if (!sym || !isNwChartInterval(iv)) return;
     const key = candleCacheKey(sym, iv);
     if (prefetchInflight.has(key)) return;
-    const needRefresh = refresh || !candleCacheFresh(key);
-    if (!needRefresh) return;
-    let job = { symbol: sym, interval: iv, priority, refresh: !!refresh, key };
+    const has = candleCache.has(key);
+    const stale = has && !candleCacheFresh(key);
+    if (!has) {
+      /* холодная загрузка */
+    } else if (allowStaleRefresh && stale) {
+      /* фоновое обновление устаревшего */
+    } else {
+      return;
+    }
+    const job = {
+      symbol: sym,
+      interval: iv,
+      priority,
+      refresh: has && stale,
+      key,
+    };
     const idx = prefetchQueue.findIndex((j) => j.key === key);
     if (idx >= 0) {
       const prev = prefetchQueue[idx];
@@ -1163,19 +1261,20 @@
       (s) => !openSet.has(s)
     );
 
+    const warm = !!refreshStale;
     for (const sym of openSyms) {
       for (const iv of NW_TF_PREFETCH) {
-        enqueueCandlePrefetch(sym, iv, 0, refreshStale);
+        enqueueCandlePrefetch(sym, iv, 0, warm);
       }
     }
     for (const sym of candSyms) {
       for (const iv of NW_TF_PREFETCH) {
-        enqueueCandlePrefetch(sym, iv, 1, refreshStale);
+        enqueueCandlePrefetch(sym, iv, 1, warm);
       }
     }
     if (selectedChartSymbol) {
       for (const iv of NW_TF_PREFETCH) {
-        enqueueCandlePrefetch(selectedChartSymbol, iv, 0, refreshStale);
+        enqueueCandlePrefetch(selectedChartSymbol, iv, 0, warm);
       }
     }
   }
@@ -2541,7 +2640,7 @@
       renderSummary(data);
       renderCandidates(data);
       renderTables(data);
-      scheduleEm6CandlePrefetch(data, { refreshStale: true });
+      scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();
       if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
         lastChartCandleRefresh = now;
