@@ -46,13 +46,28 @@
     "nb2_closed_trades",
   ];
 
+  function boardListsScanBusy(summary) {
+    const s = summary || {};
+    return !!(
+      s.watch_scan_in_progress ||
+      s.entry_scan_in_progress ||
+      s.nb2_entry_scan_in_progress ||
+      s.universe_scan_in_progress
+    );
+  }
+
+  function shouldHoldStableList(key, next, prev, summary) {
+    if (!Array.isArray(next) || next.length > 0) return false;
+    if (!Array.isArray(prev) || prev.length === 0) return false;
+    const s = summary || {};
+    if (boardListsScanBusy(s)) return true;
+    if (s.watch_list_stale) return true;
+  }
+
   function stabilizeBoardSnapshot(incoming) {
     if (!incoming || typeof incoming !== "object") return incoming;
     const out = { ...incoming, summary: { ...(incoming.summary || {}) } };
-    const busy = !!(
-      incoming.summary?.watch_scan_in_progress ||
-      incoming.summary?.entry_scan_in_progress
-    );
+    const summary = incoming.summary || {};
     for (const key of BOARD_STABLE_LIST_KEYS) {
       const next = Array.isArray(incoming[key]) ? incoming[key] : null;
       if (!next) continue;
@@ -60,7 +75,7 @@
       if (next.length > 0) {
         boardListsStable[key] = next;
         out[key] = next;
-      } else if (Array.isArray(prev) && prev.length > 0 && busy) {
+      } else if (shouldHoldStableList(key, next, prev, summary)) {
         out[key] = prev;
       } else {
         boardListsStable[key] = next;
@@ -228,11 +243,11 @@
     grid.innerHTML = list
       .map(
         (col) => `<div class="em6b-cand-pane" data-cand-panel>
-        <h4>${col.label} <span class="hint">(${col.candidates.length})</span></h4>
+        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
         <div class="em6b-cand-col-scroll" tabindex="0">
           <ul>${(col.candidates || [])
             .map((c) => candGridListItem(c))
-            .join("") || "<li class='quiet'>—</li>"}</ul>
+            .join("") || "<li class='quiet em6b-pane-empty'>—</li>"}</ul>
         </div>
       </div>`
       )
@@ -271,7 +286,7 @@
       ul.dataset.sig = sig;
       ul.innerHTML =
         (col.candidates || []).map((c) => candGridListItem(c)).join("") ||
-        "<li class='quiet'>—</li>";
+        "<li class='quiet em6b-pane-empty'>—</li>";
       scroll.scrollTop = st;
     });
   }
@@ -868,27 +883,41 @@
       .join("||");
   }
 
-  function patchMtfStochGrid(grid, panels, itemFn, include4h) {
-    if (!grid.querySelector("[data-mtf-panel]")) {
-      grid.innerHTML = panels
-        .map(
-          (col) => `<div class="em6b-cand-pane" data-mtf-panel>
-        <h4>${col.label} <span class="hint">(${col.candidates.length})</span></h4>
+  function mtfPanelHtml(col, itemFn) {
+    return `<div class="em6b-cand-pane" data-mtf-panel>
+        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
         <div class="em6b-cand-col-scroll" tabindex="0">
           <ul>${(col.candidates || []).map((c) => itemFn(c)).join("") ||
-            '<li class="quiet">—</li>'}</ul>
+            '<li class="quiet em6b-pane-empty">—</li>'}</ul>
         </div>
-      </div>`
-        )
-        .join("");
+      </div>`;
+  }
+
+  function patchMtfStochGrid(grid, panels, itemFn, include4h) {
+    if (!grid) return;
+    let panelEls = grid.querySelectorAll("[data-mtf-panel]");
+    if (!panelEls.length) {
+      grid.innerHTML = panels.map((col) => mtfPanelHtml(col, itemFn)).join("");
       return;
     }
-    const panelEls = grid.querySelectorAll("[data-mtf-panel]");
+    while (panelEls.length < panels.length) {
+      const col = panels[panelEls.length];
+      grid.insertAdjacentHTML("beforeend", mtfPanelHtml(col, itemFn));
+      panelEls = grid.querySelectorAll("[data-mtf-panel]");
+    }
+    panelEls = grid.querySelectorAll("[data-mtf-panel]");
     panels.forEach((col, idx) => {
       const panel = panelEls[idx];
       if (!panel) return;
+      const labelEl = panel.querySelector("h4 .em6b-pane-label");
+      if (labelEl && labelEl.textContent !== col.label) {
+        labelEl.textContent = col.label;
+      }
       const countEl = panel.querySelector("h4 .hint");
-      if (countEl) countEl.textContent = `(${col.candidates.length})`;
+      if (countEl) {
+        const hint = `(${col.candidates.length})`;
+        if (countEl.textContent !== hint) countEl.textContent = hint;
+      }
       const scroll = panel.querySelector(".em6b-cand-col-scroll");
       const ul = scroll?.querySelector("ul");
       if (!ul) return;
@@ -900,9 +929,50 @@
       ul.dataset.sig = sig;
       ul.innerHTML =
         (col.candidates || []).map((c) => itemFn(c)).join("") ||
-        '<li class="quiet">—</li>';
+        '<li class="quiet em6b-pane-empty">—</li>';
       scroll.scrollTop = st;
     });
+  }
+
+  function initEm6BoardShells() {
+    ensureCandGridFourPanels();
+    const shells = [
+      {
+        id: "em6b-triple-stoch-grid",
+        panels: [
+          { label: "3TF ▲ long", candidates: [] },
+          { label: "3TF ▼ short", candidates: [] },
+        ],
+        itemFn: tripleStochListItem,
+        include4h: false,
+      },
+      {
+        id: "em6b-quad-stoch-grid",
+        panels: [
+          { label: "4TF ▲ long", candidates: [] },
+          { label: "4TF ▼ short", candidates: [] },
+        ],
+        itemFn: quadStochListItem,
+        include4h: true,
+      },
+      {
+        id: "em6b-nb2-grid",
+        panels: [
+          { label: "NB2 · 4TF long", candidates: [] },
+          { label: "NB2 · 4TF short", candidates: [] },
+          { label: "NB2 · 3TF long", candidates: [] },
+          { label: "NB2 · 3TF short", candidates: [] },
+        ],
+        itemFn: nb2ListItem,
+        include4h: true,
+      },
+    ];
+    for (const sh of shells) {
+      const grid = document.getElementById(sh.id);
+      if (grid && !grid.querySelector("[data-mtf-panel]")) {
+        patchMtfStochGrid(grid, sh.panels, sh.itemFn, sh.include4h);
+      }
+    }
   }
 
   function renderMtfStochPanels(gridId, titleId, statusId, data, opts) {
@@ -913,8 +983,11 @@
     const cols = data[opts.columnsKey] || [];
     const rows = data[opts.candidatesKey] || [];
     const s = data.summary || {};
-    if (title) title.textContent = opts.titleText;
-    const statusText = tripleStochStatusText(s, rows);
+    if (title && title.textContent !== opts.titleText) {
+      title.textContent = opts.titleText;
+    }
+    const statusFn = opts.statusText || tripleStochStatusText;
+    const statusText = statusFn(s, rows);
     if (status && status.textContent !== statusText) status.textContent = statusText;
     const panels =
       cols.length >= 2
@@ -926,8 +999,9 @@
     const itemFn = opts.listItem;
     const include4h = !!opts.include4h;
     const sig = mtfPanelsSignature(panels, include4h);
-    if (grid.dataset.mtfSig === sig) return;
-    grid.dataset.mtfSig = sig;
+    if (grid.dataset.mtfSig !== sig) {
+      grid.dataset.mtfSig = sig;
+    }
     patchMtfStochGrid(grid, panels, itemFn, include4h);
   }
 
@@ -967,6 +1041,7 @@
         candidatesKey: "nb2_candidates",
         listItem: nb2ListItem,
         include4h: true,
+        statusText: nb2StatusText,
         defaultPanels: [
           { label: "NB2 · 4TF long", candidates: [] },
           { label: "NB2 · 4TF short", candidates: [] },
@@ -975,11 +1050,6 @@
         ],
       }
     );
-    const status = document.getElementById("em6b-nb2-status");
-    if (status) {
-      const t = nb2StatusText(data.summary || {}, data.nb2_candidates || []);
-      if (status.textContent !== t) status.textContent = t;
-    }
   }
 
   function renderQuadStochPanels(data) {
@@ -1084,9 +1154,10 @@
         ...col,
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
-    const arrLbl = chartTfLabel(s.entry_arrow_interval || "5");
-    if (title) {
-      title.textContent = `NB1 · претенденты (%D M15 + 4h, вход NW ${arrLbl})`;
+    const arrLbl = chartTfLabel(s.entry_arrow_interval || "3");
+    const titleText = `NB1 · претенденты (%D M15 + 4h, вход NW ${arrLbl})`;
+    if (title && title.textContent !== titleText) {
+      title.textContent = titleText;
     }
     const statusText = candidateStatusText(s, cands, cols, watchScan);
     if (candStatus && candStatus.textContent !== statusText) {
@@ -3050,10 +3121,11 @@
   function applySnapshotPayload(payload) {
     const raw = payload && payload.data ? payload.data : payload;
     if (!raw) return;
+    initEm6BoardShells();
     const data = stabilizeBoardSnapshot(raw);
     preserveUiScroll(() => {
       if (isNwMode(data) && !lastData) {
-        chartInterval = String(data.summary?.entry_arrow_interval || "5");
+        chartInterval = String(data.summary?.entry_arrow_interval || "3");
       }
       lastData = data;
       renderSummary(data);
@@ -3091,11 +3163,13 @@
   window.em6Bybit = {
     onSnapshot,
     onTab() {
+      initEm6BoardShells();
       fetchFallback();
       startEm6CandleWarmLoop();
     },
   };
 
+  initEm6BoardShells();
   startEm6CandleWarmLoop();
 
   setInterval(() => {
