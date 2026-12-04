@@ -718,6 +718,50 @@
     return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
   }
 
+  function tripleStochListItem(c) {
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const d15 = c.stoch_d_m15 ?? ej.stoch_d_m15;
+    const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30;
+    const d60 = c.stoch_d_60 ?? ej.stoch_d_60;
+    const fmt = (v) => (v == null || v === "" ? "—" : Number(v).toFixed(1));
+    const sub = `D M15 ${fmt(d15)} · M30 ${fmt(d30)} · 1h ${fmt(d60)}`;
+    return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
+  }
+
+  function renderTripleStochPanels(data) {
+    const grid = document.getElementById("em6b-triple-stoch-grid");
+    const title = document.getElementById("em6b-triple-title");
+    if (!grid) return;
+    const cols = data.triple_stoch_columns || [];
+    const rows = data.triple_stoch_candidates || [];
+    const s = data.summary || {};
+    if (title) {
+      const n = s.triple_stoch_count ?? rows.length;
+      title.textContent = `Претенденты · стох M15 + M30 + 1h${n ? ` · ${n}` : ""}`;
+    }
+  const panels =
+      cols.length >= 2
+        ? cols.map((col) => ({
+            label: col.label,
+            candidates: sortCandidatesByStoch(col.candidates || []),
+          }))
+        : [
+            { label: "3TF ▲ long", candidates: [] },
+            { label: "3TF ▼ short", candidates: [] },
+          ];
+    grid.innerHTML = panels
+      .map(
+        (col) => `<div class="em6b-cand-pane" data-triple-panel>
+        <h4>${col.label} <span class="hint">(${col.candidates.length})</span></h4>
+        <div class="em6b-cand-col-scroll" tabindex="0">
+          <ul>${(col.candidates || []).map((c) => tripleStochListItem(c)).join("") ||
+            '<li class="quiet">—</li>'}</ul>
+        </div>
+      </div>`
+      )
+      .join("");
+  }
+
   function ensureCandTableSkeleton(table) {
     if (table.querySelector("thead")) return;
     table.innerHTML = `<thead><tr>
@@ -781,6 +825,7 @@
   }
 
   function renderCandidates(data) {
+    renderTripleStochPanels(data);
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
     const title = document.getElementById("em6b-cand-title");
@@ -894,7 +939,11 @@
   }
 
   function findCandidate(symbol) {
-    return (lastData?.candidates || []).find((r) => r.symbol === symbol);
+    const main = (lastData?.candidates || []).find((r) => r.symbol === symbol);
+    if (main) return main;
+    return (lastData?.triple_stoch_candidates || []).find(
+      (r) => r.symbol === symbol
+    );
   }
 
   function isNwChartInterval(iv) {
@@ -2124,6 +2173,15 @@
     if (candGrid && !candGrid.dataset.chartBound) {
       candGrid.dataset.chartBound = "1";
       candGrid.addEventListener("click", (ev) => {
+        const li = ev.target.closest(".em6b-cand-pick");
+        if (!li) return;
+        openChartForSymbol(li.getAttribute("data-symbol"));
+      });
+    }
+    const tripleGrid = document.getElementById("em6b-triple-stoch-grid");
+    if (tripleGrid && !tripleGrid.dataset.chartBound) {
+      tripleGrid.dataset.chartBound = "1";
+      tripleGrid.addEventListener("click", (ev) => {
         const li = ev.target.closest(".em6b-cand-pick");
         if (!li) return;
         openChartForSymbol(li.getAttribute("data-symbol"));

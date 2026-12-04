@@ -210,6 +210,27 @@ def stochastic_d_smoothed(
     return sum(ks) / len(ks)
 
 
+TRIPLE_STOCH_MTF_INTERVALS = ("15", "30", "60")
+
+
+def triple_stoch_side(
+    d_m15: float | None,
+    d_m30: float | None,
+    d_h1: float | None,
+) -> Side | None:
+    """Все три %D в long- или short-зоне — одна сторона."""
+    vals = (d_m15, d_m30, d_h1)
+    if any(v is None or not np.isfinite(float(v)) for v in vals):
+        return None
+    lo = config.em6_bybit_stoch_long_max()
+    hi = config.em6_bybit_stoch_short_min()
+    if all(float(v) <= lo + 1e-9 for v in vals):
+        return "long"
+    if all(float(v) + 1e-9 >= hi for v in vals):
+        return "short"
+    return None
+
+
 def stoch_watch_side(stoch_d: float | None) -> Side | None:
     """Перекуп/перепрод %D на последнем закрытом M15 → ожидаемая сторона сделки."""
     if stoch_d is None or not np.isfinite(stoch_d):

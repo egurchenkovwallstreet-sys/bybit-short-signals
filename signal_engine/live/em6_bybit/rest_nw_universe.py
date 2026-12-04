@@ -15,6 +15,7 @@ from signal_engine.live.em6_bybit.nw_entry_filters import (
     stoch_meta_last_closed,
     stoch_watch_side,
     stochastic_d_smoothed,
+    triple_stoch_side,
 )
 from signal_engine.live.em6_bybit.nadaraya_watson import (
     NwArrowSignal,
@@ -91,6 +92,44 @@ def top_linear_usdt_symbols(
         ranked.append((turn, sym))
     ranked.sort(reverse=True)
     return [s for _, s in ranked[:limit]]
+
+
+def stoch_d_last_closed_bar(
+    closes: list[float],
+    highs: list[float],
+    lows: list[float],
+    stamps: list[int],
+    interval: str,
+    now_ms: int,
+) -> tuple[float | None, float, int]:
+    """%D на последнем закрытом баре; close и bar_ts."""
+    bars = [
+        Bar(stamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
+        for i in range(len(closes))
+    ]
+    closed = closed_bars(bars, interval, now_ms)
+    if len(closed) < config.em6_bybit_stoch_k_len():
+        return None, 0.0, 0
+    h_list = [b.high for b in closed]
+    l_list = [b.low for b in closed]
+    c_list = [b.close for b in closed]
+    i = len(c_list) - 1
+    d = stochastic_d_smoothed(h_list, l_list, c_list, i)
+    return d, float(c_list[i]), int(closed[-1].timestamp)
+
+
+def fetch_stoch_d(
+    http: Any, symbol: str, interval: str, *, now_ms: int
+) -> float | None:
+    need = config.em6_bybit_nw_kline_limit()
+    pack = fetch_klines_ohlc(http, symbol, interval=interval, limit=need)
+    if pack is None:
+        return None
+    closes, stamps, highs, lows = pack
+    d, _, _ = stoch_d_last_closed_bar(
+        closes, highs, lows, stamps, interval, now_ms
+    )
+    return d
 
 
 def fetch_klines_ohlc(
@@ -544,8 +583,8 @@ def scan_stoch_watch_universe(
     symbol_limit: int | None = None,
     symbols: list[str] | None = None,
     on_found: Callable[[StochWatchCandidate], None] | None = None,
-) -> list[StochWatchCandidate]:
-    """Топ-N: только претенденты (стох %D M15 + 4H), без M5."""
+) -> tuple[list[StochWatchCandidate], list[StochWatchCandidate]]:
+    """Топ-N: watch (M15+4H) и блок 3TF (стох M15+M30+1h)."""
     import time as _time
 
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
@@ -561,6 +600,7 @@ def scan_stoch_watch_universe(
     need = config.em6_bybit_nw_kline_limit()
     htf_iv = config.em6_bybit_htf_interval()
     watch: list[StochWatchCandidate] = []
+    triple_stoch: list[StochWatchCandidate] = []
     sym_list = symbols if symbols is not None else top_linear_usdt_symbols(http, limit=lim)
     if symbols is not None:
         log.info(
@@ -585,6 +625,30 @@ def scan_stoch_watch_universe(
         c_list = [b.close for b in closed]
         i = len(c_list) - 1
         d = stochastic_d_smoothed(h_list, l_list, c_list, i)
+        d30: float | None = None
+        d60: float | None = None
+        triple_side: Side | None = None
+        if stoch_watch_side(d) is not None:
+            d30 = fetch_stoch_d(http, sym, "30", now_ms=now_ms)
+            d60 = fetch_stoch_d(http, sym, "60", now_ms=now_ms)
+            triple_side = triple_stoch_side(d, d30, d60)
+        if triple_side is not None:
+            triple_stoch.append(
+                StochWatchCandidate(
+                    symbol=sym,
+                    side=triple_side,
+                    close=float(c_list[i]),
+                    entry_filters={
+                        "triple_stoch_mtf": True,
+                        "stoch_d_m15": round(float(d), 2) if d is not None else None,
+                        "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+                        "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
+                        "stoch_d": round(float(d), 2) if d is not None else None,
+                        "stoch_ok": True,
+                        "watch_mode": "triple_stoch_m15_m30_1h",
+                    },
+                )
+            )
         expected = stoch_watch_side(d)
         if expected is None:
             continue
@@ -630,12 +694,13 @@ def scan_stoch_watch_universe(
                 log.exception("em6 watch on_found %s", sym)
     elapsed = _time.time() - t0
     log.info(
-        "em6 watch scan done: %s candidates (universe %s) in %.1fs",
+        "em6 watch scan done: %s watch + %s triple-3TF (universe %s) in %.1fs",
         len(watch),
+        len(triple_stoch),
         lim,
         elapsed,
     )
-    return watch
+    return watch, triple_stoch
 
 
 def scan_stoch_entries_for_watch(
@@ -712,7 +777,7 @@ def scan_stoch_nw_universe(
     symbol_limit: int | None = None,
 ) -> StochNwUniverseScan:
     """Полный проход (watch + entry); для совместимости и тестов."""
-    watch = scan_stoch_watch_universe(
+    watch, _triple = scan_stoch_watch_universe(
         http, now_ms=now_ms, symbol_limit=symbol_limit
     )
     entries = scan_stoch_entries_for_watch(http, now_ms=now_ms, watch=watch)

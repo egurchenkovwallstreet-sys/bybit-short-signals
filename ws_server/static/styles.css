@@ -1972,6 +1972,29 @@ th { cursor: pointer; color: var(--muted); }
   padding: 12px 14px;
 }
 .paper-panel h3 { margin: 0 0 6px; font-size: 15px; }
+#em6b-triple-stoch-grid.em6b-triple-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 6px;
+  width: 100%;
+}
+#em6b-triple-stoch-grid .em6b-cand-pane {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: clamp(180px, 22vh, 240px);
+  max-height: clamp(180px, 22vh, 240px);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#view-em6-bybit .em6b-triple-stoch-panel {
+  margin-bottom: 0.75rem;
+}
 #em6b-candidates-grid.em6b-cand-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

@@ -55,6 +55,7 @@ class NwCandidateWatch:
         now_ms: int,
         *,
         since_ms: int | None = None,
+        phase: str = "stoch_watch",
     ) -> NwCandidateWatch:
         side = cand.side
         ef = dict(cand.entry_filters or {})
@@ -68,7 +69,7 @@ class NwCandidateWatch:
             close=float(cand.close),
             nw_out=float(ef.get("nw_out") or 0),
             bandwidth=float(config.em6_bybit_nw_bandwidth()),
-            phase="stoch_watch",
+            phase=phase,
             pending=False,
             entry_filters=ef,
         )
@@ -98,7 +99,9 @@ class NwCandidateWatch:
             arrow_label = "▲"
         elif self.side == "short":
             arrow_label = "▼"
-        if self.phase == "stoch_watch":
+        if self.phase == "triple_stoch_watch":
+            col = f"3TF·{arrow_label}"
+        elif self.phase == "stoch_watch":
             col = f"STOCH·{arrow_label}"
         else:
             col = f"NW·{arrow_label}"
@@ -128,4 +131,7 @@ class NwCandidateWatch:
             "stoch_ok": self.entry_filters.get("stoch_ok"),
             "stoch_k": self.entry_filters.get("stoch_k"),
             "stoch_d": self.entry_filters.get("stoch_d"),
+            "stoch_d_m15": self.entry_filters.get("stoch_d_m15"),
+            "stoch_d_m30": self.entry_filters.get("stoch_d_m30"),
+            "stoch_d_60": self.entry_filters.get("stoch_d_60"),
         }
