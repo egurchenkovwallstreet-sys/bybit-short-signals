@@ -743,6 +743,7 @@
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).peak)}</td>
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>${src}</td>
+      <td class="paper-time">${ts(closedPositionOpenedMs(r))}</td>
       <td class="paper-time">${ts(r.closed_at)}</td>
     </tr>`;
   }
@@ -1465,13 +1466,19 @@
   /** Время входа на графике: для открытой позиции — только биржа. */
   function openPositionEventMs(base) {
     if (!base) return 0;
-    const opened = Number(base.opened_at || 0);
-    const ex = Number(base.opened_at_exchange || 0);
-    if (opened > 0 && ex > 0 && opened > ex + 60_000) return opened;
-    if (ex > 0) return ex;
-    if (opened > 0) return opened;
     const ej = parseEntryJson(base);
-    return Number(ej.exchange_opened_ms || 0);
+    const fill = Number(ej.entry_fill_ms || 0);
+    if (fill > 0) return fill;
+    const opened = Number(base.opened_at || 0);
+    if (opened > 0) return opened;
+    return Number(base.opened_at_exchange || 0);
+  }
+
+  function closedPositionOpenedMs(r) {
+    const fill = Number(r.opened_at || 0);
+    if (fill > 0) return fill;
+    const ej = parseEntryJson(r);
+    return Number(ej.entry_fill_ms || 0);
   }
 
   function chartEntryEventMs(base) {
@@ -2696,7 +2703,7 @@
         <col class="col-c-src"><col class="col-c-time"></colgroup>
         <thead><tr>
         <th>Symbol</th><th>Сторона</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
-        <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
+        <th>Max PnL</th><th>Min PnL</th><th>Источник</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
 
   function renderTables(data) {
     const open = document.getElementById("em6b-open");
@@ -2734,7 +2741,7 @@
         CLOSED_TABLE_SHELL,
         closedSorted,
         rowClosed,
-        10,
+        11,
         closedRowKey
       );
     }

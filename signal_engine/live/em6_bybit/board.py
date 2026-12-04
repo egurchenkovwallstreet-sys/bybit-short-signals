@@ -25,6 +25,7 @@ from signal_engine.live.em6_bybit.stops import (
     em6_bybit_stop_rule_text,
     trail_roe_pct_from_trailing_distance,
 )
+from signal_engine.live.em6_bybit.entry_time import display_entry_ms_for_open
 from signal_engine.live.em6_bybit.store import Em6BybitStore
 
 log = logging.getLogger(__name__)
@@ -287,25 +288,6 @@ def _parse_open_entry_json(raw: Any) -> dict[str, Any]:
 
 # Сигнал NW не старше 20 мин до createdTime позиции на бирже.
 _OPEN_SIGNAL_MAX_LAG_MS = 20 * 60 * 1000
-# createdTime на Demo не сбрасывается при новом входе бота в ту же монету.
-_DISPLAY_OPEN_BOT_LEAD_MS = 60 * 1000
-
-
-def _display_opened_at_ms(
-    ex_ms: int, bot_ms: int, *, position_updated_ms: int = 0
-) -> int:
-    ex_ms = int(ex_ms or 0)
-    bot_ms = int(bot_ms or 0)
-    upd = int(position_updated_ms or 0)
-    if bot_ms > 0 and ex_ms > 0 and bot_ms > ex_ms + _DISPLAY_OPEN_BOT_LEAD_MS:
-        return bot_ms
-    if ex_ms > 0:
-        return ex_ms
-    if bot_ms > 0:
-        return bot_ms
-    if upd > 0:
-        return upd
-    return 0
 
 
 def _strip_stale_open_meta(row: dict[str, Any], ex_opened_ms: int) -> None:
@@ -340,10 +322,9 @@ def _merge_open_with_engine(
         eng = by_sym.get(sym)
         row = dict(er)
         ex_opened = int(row.get("opened_at") or 0)
-        pos_upd = int(er.get("position_updated_ms") or 0)
         row["opened_at_exchange"] = ex_opened
         if not eng:
-            row["opened_at"] = _display_opened_at_ms(ex_opened, 0, position_updated_ms=pos_upd)
+            row["opened_at"] = ex_opened
             row["adopted"] = False
             row["entry_order_id"] = ""
             row.pop("signal_bar_ts", None)
@@ -365,9 +346,12 @@ def _merge_open_with_engine(
         sb_eng = int(eng.get("signal_bar_ts") or 0)
         if sb_eng > 0:
             row["signal_bar_ts"] = sb_eng
-        row["opened_at"] = _display_opened_at_ms(
-            ex_opened, bot_opened, position_updated_ms=pos_upd
-        )
+        row["opened_at"] = display_entry_ms_for_open(ex_opened, eng)
+        fill_ms = int(row["opened_at"] or 0)
+        if fill_ms > 0:
+            ej_disp = _parse_open_entry_json(row.get("entry_json"))
+            ej_disp["entry_fill_ms"] = int(ej_disp.get("entry_fill_ms") or fill_ms)
+            row["entry_json"] = ej_disp
         _strip_stale_open_meta(row, ex_opened)
         for key in ("max_roe", "min_roe"):
             if eng.get(key) is None:

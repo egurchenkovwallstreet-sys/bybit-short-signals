@@ -353,6 +353,7 @@ class Em6BybitStrategy:
                 (self._parse_entry_json(row) or {}).get("be_plus_stop_price") or 0
             ),
         )
+        self._ensure_open_fill_time(self.open_trades[sym])
 
     def _entry_fee(self, entry: float, qty: float) -> float:
         return qty * entry * config.PAPER_FEE_RATE_TAKER
@@ -555,6 +556,11 @@ class Em6BybitStrategy:
                         entry_order_id=(
                             live.entry_order_id if live else ""
                         ),
+                        entry_fill_ms=int(
+                            (live.entry_json or {}).get("entry_fill_ms") or 0
+                        )
+                        if live
+                        else 0,
                     )
                 ),
                 "trail_armed": trail_armed,
@@ -650,22 +656,44 @@ class Em6BybitStrategy:
         live.entry_json = {**base, **patch}
         self.store.update_open(self._conn, live.id, {"entry_json": live.entry_json})
 
+    def _ensure_open_fill_time(self, live: LiveOpen) -> None:
+        """Зафиксировать реальное время входа (исполнение / журнал) в entry_fill_ms."""
+        if self._conn is None:
+            return
+        ej = dict(live.entry_json or {})
+        if int(ej.get("entry_fill_ms") or 0) > 0:
+            return
+        link = str(live.entry_order_id or "")
+        fill = 0
+        if link.startswith("e6b-"):
+            fill = self.broker.entry_fill_ms_for_link(live.symbol, link)
+        if fill <= 0 and int(live.opened_at or 0) > 0:
+            fill = int(live.opened_at)
+        if fill <= 0:
+            return
+        ej["entry_fill_ms"] = fill
+        live.opened_at = fill
+        live.entry_json = ej
+        self.store.update_open(
+            self._conn,
+            live.id,
+            {"opened_at": fill, "entry_json": ej},
+        )
+
     @staticmethod
     def _opened_at_for_row(
         *,
         exchange_ms: int,
         bot_ms: int,
         entry_order_id: str,
+        entry_fill_ms: int = 0,
     ) -> tuple[int, int]:
-        """Отображение: время NW/журнала; opened_at_exchange — createdTime Bybit."""
+        """Своё время входа сделки; opened_at_exchange — справочно createdTime."""
         ex = int(exchange_ms or 0)
+        fill = int(entry_fill_ms or 0)
         bot = int(bot_ms or 0)
-        oid = str(entry_order_id or "")
-        if oid.startswith("e6b-"):
-            return bot or ex, ex
-        if bot > 0:
-            return bot, ex
-        return ex, ex
+        display = fill or bot or ex
+        return display, ex
 
     def _repair_adopted_timestamps(self, live: LiveOpen, pos: dict[str, Any]) -> None:
         if self._conn is None:
@@ -2071,12 +2099,15 @@ class Em6BybitStrategy:
         except Exception:
             log.exception("em6 bybit open %s", symbol)
             return
+        fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
+        entry_json = dict(entry_json or {})
+        entry_json["entry_fill_ms"] = fill_ms
         tid = self.store.insert_open(
             self._conn,
             {
                 "symbol": symbol,
                 "side": side,
-                "opened_at": now_ms,
+                "opened_at": fill_ms,
                 "entry_price": price,
                 "qty": qty,
                 "margin": margin,
@@ -2105,7 +2136,7 @@ class Em6BybitStrategy:
             stop_price=stop,
             best_price=price,
             worst_price=price,
-            opened_at=now_ms,
+            opened_at=fill_ms,
             last_exchange_stop=last_exchange_stop,
             last_trail_roe_pct=init_trail,
             locked_trail_gap_roe=init_trail,
@@ -2114,7 +2145,7 @@ class Em6BybitStrategy:
             peak_stretch=max(peak_st, stretch),
             grid_levels=grid_levels,
             entry_order_id=link,
-            entry_json=dict(entry_json or {}),
+            entry_json=entry_json,
         )
         self.open_trades[symbol] = live
         self.store.update_open(

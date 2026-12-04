@@ -32,6 +32,8 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
         max_roe = max(float(max_roe), 0.0, roe_f if roe_f > 0 else 0.0)
     if min_roe is not None:
         min_roe = min(float(min_roe), roe_f, 0.0)
+    ej = _parse_entry_json(row)
+    opened_at = int(ej.get("entry_fill_ms") or row.get("opened_at") or 0)
     return {
         "trade_id": int(row["id"]) if row.get("id") is not None else None,
         "symbol": str(row.get("symbol") or ""),
@@ -43,6 +45,7 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
         "margin": round(margin, 4) if margin > 0 else None,
         "max_roe": round(float(max_roe), 2) if max_roe is not None else None,
         "min_roe": round(float(min_roe), 2) if min_roe is not None else None,
+        "opened_at": opened_at,
         "closed_at": int(row.get("closed_at") or 0),
         "exit_reason": str(row.get("exit_reason") or "journal"),
         "source": "journal" if pnl is not None else "local",

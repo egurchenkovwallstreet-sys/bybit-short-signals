@@ -557,6 +557,34 @@ class Em6BybitBroker:
         )
         return resp, qty_f, margin, notional
 
+    def entry_fill_ms_for_link(self, symbol: str, link: str) -> int:
+        """Время исполнения рыночного входа по orderLinkId (e6b-…)."""
+        import time
+
+        end = int(time.time() * 1000)
+        start = end - 300_000
+        lid = str(link or "")[:36]
+        if not lid:
+            return 0
+        try:
+            resp = self._client().get_executions(
+                category="linear",
+                symbol=symbol,
+                startTime=start,
+                endTime=end,
+                limit=50,
+            )
+        except Exception:
+            return 0
+        best = 0
+        for row in (resp.get("result") or {}).get("list") or []:
+            if str(row.get("orderLinkId") or "") != lid:
+                continue
+            t = int(row.get("execTime") or 0)
+            if t > best:
+                best = t
+        return best
+
     def open_market(
         self,
         symbol: str,
