@@ -180,7 +180,7 @@ def _exchange_row_matches_strategy(row: dict[str, Any]) -> bool:
             margin = qty * entry / lev
     target_m = float(config.em6_bybit_margin_usd())
     if margin > 0 and target_m > 0:
-        if abs(margin - target_m) / target_m > 0.4:
+        if abs(margin - target_m) / target_m > 0.55:
             return False
     return True
 
@@ -208,11 +208,19 @@ def journal_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
 
 
 def filter_exchange_closed_rows(
-    rows: list[dict[str, Any]], stats_since_ms: int
+    rows: list[dict[str, Any]],
+    stats_since_ms: int,
+    *,
+    symbol_hints: set[str] | None = None,
 ) -> list[dict[str, Any]]:
+    hints = {str(s) for s in (symbol_hints or set()) if s}
     out: list[dict[str, Any]] = []
     for row in rows:
         if stats_since_ms > 0 and int(row.get("closed_at") or 0) < stats_since_ms:
+            continue
+        sym = str(row.get("symbol") or "")
+        if sym and sym in hints:
+            out.append(row)
             continue
         if not _exchange_row_matches_strategy(row):
             continue
@@ -562,7 +570,14 @@ def load_closed_for_dashboard(
                     limit=lim,
                     symbols=None,
                 )
-            exchange = filter_exchange_closed_rows(raw_ex, stats_since)
+            sym_hints = {
+                str(r.get("symbol") or "")
+                for r in journal
+                if r.get("symbol")
+            }
+            exchange = filter_exchange_closed_rows(
+                raw_ex, stats_since, symbol_hints=sym_hints
+            )
             for row in exchange:
                 if row.get("margin") is None and float(row.get("entry_price") or 0) > 0:
                     lev = float(row.get("leverage") or config.em6_bybit_leverage())

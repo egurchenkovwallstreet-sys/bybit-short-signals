@@ -81,7 +81,12 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
                 limit=500,
                 symbols=None,
             )
-            exchange = filter_exchange_closed_rows(raw_ex, stats_since)
+            sym_hints = {
+                str(r.get("symbol") or "") for r in out if r.get("symbol")
+            }
+            exchange = filter_exchange_closed_rows(
+                raw_ex, stats_since, symbol_hints=sym_hints
+            )
             out = enrich_journal_with_exchange(out, exchange)
             for r in out:
                 if r.get("source") == "bybit":
