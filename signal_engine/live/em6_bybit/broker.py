@@ -233,7 +233,7 @@ class Em6BybitBroker:
             if cursor:
                 kwargs["cursor"] = cursor
             resp = self._client().get_positions(**kwargs)
-            if int(resp.get("retCode") or -1) != 0:
+            if not api_response_ok(resp):
                 log.warning(
                     "get_positions: %s %s",
                     resp.get("retCode"),
