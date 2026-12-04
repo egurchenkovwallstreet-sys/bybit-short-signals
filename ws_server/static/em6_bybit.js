@@ -58,32 +58,58 @@
   function rowLooksNb2(r) {
     if (!r) return false;
     if (String(r.strategy_line || "") === "nb2") return true;
+    if (String(r.source || "") === "nb2_journal") return true;
     if (String(r.entry_order_id || "").startsWith("e6b2-")) return true;
-    const ej =
-      r.entry_json && typeof r.entry_json === "object" ? r.entry_json : {};
-    if (String(ej.strategy_line || "") === "nb2") return true;
+    let ej = r.entry_json;
+    if (typeof ej === "string") {
+      try {
+        ej = ej.trim() ? JSON.parse(ej) : {};
+      } catch {
+        ej = {};
+      }
+    }
+    if (ej && typeof ej === "object" && String(ej.strategy_line || "") === "nb2") {
+      return true;
+    }
     return false;
   }
 
-  function filterMisplacedNb2OpenRows(data) {
-    if (!data || !Array.isArray(data.open_trades)) return;
-    const nb1 = [];
-    const nb2Extra = [];
-    for (const r of data.open_trades) {
-      if (rowLooksNb2(r)) nb2Extra.push(r);
-      else nb1.push(r);
+  function tradeOpenDedupeKey(r) {
+    const id = r.trade_id ?? r.id;
+    if (id != null && id !== "") return `id:${id}`;
+    return `sym:${String(r.symbol || "")}:${String(r.side || "")}`;
+  }
+
+  function repartitionTradesByLine(data) {
+    if (!data) return;
+    const openMap = new Map();
+    for (const r of [...(data.open_trades || []), ...(data.nb2_open_trades || [])]) {
+      if (!r) continue;
+      openMap.set(tradeOpenDedupeKey(r), r);
     }
-    if (!nb2Extra.length) return;
-    data.open_trades = nb1;
-    const merged = [...(data.nb2_open_trades || [])];
-    const seen = new Set(merged.map((x) => String(x.symbol || "")));
-    for (const r of nb2Extra) {
-      const sym = String(r.symbol || "");
-      if (!sym || seen.has(sym)) continue;
-      merged.push(r);
-      seen.add(sym);
+    const nb1Open = [];
+    const nb2Open = [];
+    for (const r of openMap.values()) {
+      (rowLooksNb2(r) ? nb2Open : nb1Open).push(r);
     }
-    data.nb2_open_trades = merged;
+    data.open_trades = nb1Open;
+    data.nb2_open_trades = nb2Open;
+
+    const closedMap = new Map();
+    for (const r of [
+      ...(data.closed_trades || []),
+      ...(data.nb2_closed_trades || []),
+    ]) {
+      if (!r) continue;
+      closedMap.set(closedRowKey(r), r);
+    }
+    const nb1Closed = [];
+    const nb2Closed = [];
+    for (const r of closedMap.values()) {
+      (rowLooksNb2(r) ? nb2Closed : nb1Closed).push(r);
+    }
+    data.closed_trades = nb1Closed;
+    data.nb2_closed_trades = nb2Closed;
   }
 
   function shouldHoldStableList(key, next, prev, summary) {
@@ -159,7 +185,7 @@
       boardListsStable.nb2_open_trades = nextNb2Open;
       out.nb2_open_trades = nextNb2Open;
     }
-    filterMisplacedNb2OpenRows(out);
+    repartitionTradesByLine(out);
     return out;
   }
   let chartApi = null;
@@ -619,11 +645,11 @@
     const wr = totalPerf.win_rate;
     const pf = pfText(totalPerf);
     const maxOpen = s.max_open_trades ?? 50;
-    const watchOrQueue = nb1
+    const watchCard = nb1
       ? `<div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Watch</span><div class="value em6b-patch-watch-${line}">${s.watch_count ?? 0}</div><span class="hint em6b-patch-watch-hint-${line}">${watchScanHintText(s)}</span></div>`
-      : `<div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Очередь</span><div class="value em6b-patch-queue-nb2">${s.nb2_queue_count ?? 0}</div><span class="hint">3TF ${s.triple_stoch_count ?? 0} · 4TF ${s.quad_stoch_count ?? 0}</span></div>`;
+      : "";
     const metricsCards = `
-      ${watchOrQueue}
+      ${watchCard}
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Открыто</span><div class="value em6b-patch-open-${line}">${openN}</div><span class="hint">лимит общий ${maxOpen}</span></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Закрыто</span><div class="value em6b-patch-closed-${line}">${closedN}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">uPnL</span><div class="value em6b-patch-upnl-${line} ${pnlClass(upnl)}">$${num(upnl)}</div></div>
@@ -638,7 +664,7 @@
     const perf = meta.perf;
     const tag = line === "nb2" ? "nb2" : "nb1";
     return `
-      <div class="em6b-strategy-metrics paper-cards">${meta.metricsCards}</div>
+      <div class="em6b-strategy-metrics em6b-strategy-metrics--${tag} paper-cards">${meta.metricsCards}</div>
       <div class="paper-card em6b-perf-wide em6b-perf-wide--${tag}"><span class="label">Доходность ${line.toUpperCase()}</span>
         <div class="em6b-perf-grid">
           <div class="em6b-patch-perf-day-${tag}">${periodCell("day", "День", perf)}</div>
@@ -682,8 +708,6 @@
       setVal(`.em6b-patch-watch-${tag}`, String(s.watch_count ?? 0), null);
       const hint = el.querySelector(`.em6b-patch-watch-hint-${tag}`);
       if (hint) hint.textContent = watchScanHintText(s);
-    } else {
-      setVal(`.em6b-patch-queue-nb2`, String(s.nb2_queue_count ?? 0), null);
     }
     const periods = [
       ["day", `.em6b-patch-perf-day-${tag}`],
@@ -1154,43 +1178,6 @@
 
   function initEm6BoardShells() {
     ensureCandGridFourPanels();
-    const shells = [
-      {
-        id: "em6b-triple-stoch-grid",
-        panels: [
-          { label: "3TF ▲ long", candidates: [] },
-          { label: "3TF ▼ short", candidates: [] },
-        ],
-        itemFn: tripleStochListItem,
-        include4h: false,
-      },
-      {
-        id: "em6b-quad-stoch-grid",
-        panels: [
-          { label: "4TF ▲ long", candidates: [] },
-          { label: "4TF ▼ short", candidates: [] },
-        ],
-        itemFn: quadStochListItem,
-        include4h: true,
-      },
-      {
-        id: "em6b-nb2-grid",
-        panels: [
-          { label: "NB2 · 4TF long", candidates: [] },
-          { label: "NB2 · 4TF short", candidates: [] },
-          { label: "NB2 · 3TF long", candidates: [] },
-          { label: "NB2 · 3TF short", candidates: [] },
-        ],
-        itemFn: nb2ListItem,
-        include4h: true,
-      },
-    ];
-    for (const sh of shells) {
-      const grid = document.getElementById(sh.id);
-      if (grid && !grid.querySelector("[data-mtf-panel]")) {
-        patchMtfStochGrid(grid, sh.panels, sh.itemFn, sh.include4h);
-      }
-    }
   }
 
   function renderMtfStochPanels(gridId, titleId, statusId, data, opts) {
@@ -1347,12 +1334,6 @@
     }
   }
 
-  function renderNb2Block(data) {
-    renderTripleStochPanels(data);
-    renderQuadStochPanels(data);
-    renderNb2Panels(data);
-  }
-
   function renderCandidates(data) {
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
@@ -1455,7 +1436,10 @@
   }
 
   function findClosedTrade(symbol, closedId) {
-    const rows = lastData?.closed_trades || [];
+    const rows = [
+      ...(lastData?.closed_trades || []),
+      ...(lastData?.nb2_closed_trades || []),
+    ];
     if (closedId) {
       const hit = rows.find((r) => closedRowKey(r) === closedId);
       if (hit) return hit;
@@ -3362,7 +3346,6 @@
       lastData = data;
       renderSummary(data);
       renderCandidates(data);
-      renderNb2Block(data);
       renderTables(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();

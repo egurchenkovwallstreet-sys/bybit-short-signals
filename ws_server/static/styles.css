@@ -2078,6 +2078,12 @@ th { cursor: pointer; color: var(--muted); }
   min-height: 220px;
 }
 #view-em6-bybit .em6b-strategy-metrics {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+#view-em6-bybit .em6b-strategy-metrics.em6b-strategy-metrics--nb1 {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+#view-em6-bybit .em6b-strategy-metrics.em6b-strategy-metrics--nb2 {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 @media (max-width: 1100px) {
@@ -2182,10 +2188,19 @@ th { cursor: pointer; color: var(--muted); }
   width: 100%;
 }
 #em6b-closed,
-#em6b-open {
+#em6b-open,
+#em6b-nb2-closed,
+#em6b-nb2-open {
   table-layout: auto;
   width: max-content;
   min-width: 100%;
+}
+#em6b-nb2-closed th,
+#em6b-nb2-closed td,
+#em6b-nb2-open th,
+#em6b-nb2-open td {
+  padding: 5px 5px;
+  font-size: 12px;
 }
 #em6b-closed .col-c-sym { width: 5.25rem; }
 #em6b-closed .col-c-side { width: 2.75rem; }
