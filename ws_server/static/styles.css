@@ -2072,6 +2072,26 @@ th { cursor: pointer; color: var(--muted); }
 #em6b-open .col-o-nom { width: 7%; }
 #em6b-open .col-o-mar { width: 6%; }
 #em6b-open .col-o-time { width: 12%; }
+#view-em6-bybit .paper-intro {
+  min-height: 3.2em;
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+#view-em6-bybit .em6b-section-status {
+  min-height: 1.35em;
+  line-height: 1.35;
+  margin: 2px 0 6px;
+}
+#view-em6-bybit .em6b-section-note {
+  min-height: 1.25em;
+  margin: 0 0 8px;
+}
+#view-em6-bybit .em6b-stats-panel > h3,
+#view-em6-bybit .em6b-triple-stoch-panel > h3,
+#view-em6-bybit .em6b-candidates-panel > h3 {
+  min-height: 1.35em;
+  margin-bottom: 0;
+}
 #view-em6-bybit .em6b-summary-layout {
   display: flex;
   flex-direction: column;
@@ -2123,6 +2143,12 @@ th { cursor: pointer; color: var(--muted); }
   display: block;
   margin-top: 2px;
 }
+#view-em6-bybit .em6b-patch-watch-hint {
+  min-height: 2.5em;
+}
+#view-em6-bybit .em6b-balance-main .hint.em6b-balance-hint {
+  min-height: 2.9em;
+}
 @media (max-width: 1280px) {
   #view-em6-bybit .em6b-metrics-band {
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -2137,6 +2163,7 @@ th { cursor: pointer; color: var(--muted); }
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-height: 280px;
 }
 #view-em6-bybit .em6b-stats-panel .em6b-perf-wide {
   grid-column: unset;

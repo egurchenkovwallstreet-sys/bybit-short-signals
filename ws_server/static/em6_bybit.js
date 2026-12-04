@@ -397,6 +397,32 @@
     </div>`;
   }
 
+  function watchScanHintText(s) {
+    const scan = !!s.watch_scan_in_progress;
+    const uni = s.watch_scan_progress?.universe ?? s.nw_universe_top ?? 500;
+    if (scan) return `скан top-${uni} · ~5 мин`;
+    if (s.last_universe_scan_ms) return `обновлено ${ts(s.last_universe_scan_ms)}`;
+    return "ожидание скана";
+  }
+
+  function candidateStatusText(s, cands, watchScan) {
+    const prog = s.watch_scan_progress;
+    const uni = prog?.universe ?? s.nw_universe_top ?? 500;
+    if (watchScan) {
+      const found = prog?.found ?? cands.length;
+      return `скан ${found} / top-${uni}`;
+    }
+    const n = cands.length;
+  return n > 0 ? `в списке ${n} шт` : "в списке 0 шт";
+  }
+
+  function tripleStochStatusText(s, rows) {
+    const n = rows?.length ?? 0;
+    const scan = !!s.watch_scan_in_progress;
+    if (scan) return `скан top-${s.nw_universe_top ?? 500}…`;
+    return n > 0 ? `в блоке ${n} шт` : "в блоке 0 шт";
+  }
+
   function summaryLayoutReady() {
     const sum = document.getElementById("em6b-summary");
     const stats = document.getElementById("em6b-stats-body");
@@ -466,16 +492,7 @@
     }
     const hint = el.querySelector(".em6b-patch-watch-hint");
     if (hint) {
-      const scan = !!s.watch_scan_in_progress;
-      const p = s.watch_scan_progress;
-      const uni = p?.universe ?? s.nw_universe_top ?? 500;
-      const t = scan
-        ? p?.batch_from != null && p?.batch_to != null
-          ? `очередь ${p.batch_from}–${p.batch_to} из ${uni} · каждые 5 мин`
-          : `поиск top-${uni}…`
-        : s.last_universe_scan_ms
-          ? `обновлено ${ts(s.last_universe_scan_ms)}`
-          : "";
+      const t = watchScanHintText(s);
       if (hint.textContent !== t) hint.textContent = t;
     }
     patchExtendedStatsTable(statsEl, perf);
@@ -548,30 +565,13 @@
       <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
       <div class="paper-card em6b-metric-card"><span class="label">Претенденты</span><div class="value em6b-patch-watch">${
         s.watch_count ?? 0
-      }</div><span class="hint em6b-patch-watch-hint">${
-        s.watch_scan_in_progress
-          ? (() => {
-              const p = s.watch_scan_progress;
-              const uni = p?.universe ?? s.nw_universe_top ?? 500;
-              if (p?.batch_from != null && p?.batch_to != null) {
-                return `очередь ${p.batch_from}–${p.batch_to} из ${uni}`;
-              }
-              return `поиск top-${uni}…`;
-            })()
-          : s.last_universe_scan_ms
-            ? `обновлено ${ts(s.last_universe_scan_ms)}`
-            : ""
-      }</span></div>
+      }</div><span class="hint em6b-patch-watch-hint">${watchScanHintText(s)}</span></div>
       <div class="paper-card em6b-metric-card"><span class="label">Номинал</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
-      ${
-        isNwMode({ summary: s })
-          ? `<div class="paper-card em6b-metric-card"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · M5</span></div>`
-          : ""
-      }
+      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · M5</span></div>
     `;
     el.innerHTML = `
       <div class="em6b-balance-band">
-        <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src}</span></div>
+        <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src || " "}</span></div>
       </div>
       <div class="em6b-metrics-band paper-cards">${metricsCards}</div>
     `;
@@ -731,14 +731,13 @@
   function renderTripleStochPanels(data) {
     const grid = document.getElementById("em6b-triple-stoch-grid");
     const title = document.getElementById("em6b-triple-title");
+    const status = document.getElementById("em6b-triple-status");
     if (!grid) return;
     const cols = data.triple_stoch_columns || [];
     const rows = data.triple_stoch_candidates || [];
     const s = data.summary || {};
-    if (title) {
-      const n = s.triple_stoch_count ?? rows.length;
-      title.textContent = `Претенденты · стох M15 + M30 + 1h${n ? ` · ${n}` : ""}`;
-    }
+    if (title) title.textContent = "Претенденты · стох M15 + M30 + 1h";
+    if (status) status.textContent = tripleStochStatusText(s, rows);
   const panels =
       cols.length >= 2
         ? cols.map((col) => ({
@@ -829,9 +828,9 @@
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
     const title = document.getElementById("em6b-cand-title");
+    const candStatus = document.getElementById("em6b-cand-status");
     const s = data.summary || {};
     const watchScan = !!s.watch_scan_in_progress;
-    const prog = s.watch_scan_progress;
     const cands = sortCandidatesByStoch(nwCandidates(data.candidates));
     const cols = (data.candidate_columns || [])
       .filter((col) => {
@@ -842,41 +841,12 @@
         ...col,
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
-    if (title) {
-      let t = "Претенденты (%D M15 + 4h, вход NW M5)";
-      if (watchScan) {
-        const found = prog?.found ?? cands.length;
-        const uni = prog?.universe ?? s.nw_universe_top ?? "—";
-        if (prog?.batch_from != null && prog?.batch_to != null) {
-          t += ` · ${found} шт · порция ${prog.batch_from}–${prog.batch_to}/${uni}`;
-        } else {
-          t += ` · ${found}${uni ? ` / ~${uni}` : ""}…`;
-        }
-      } else if (cands.length) {
-        t += ` · ${cands.length}`;
-      }
-      title.textContent = t;
-    }
-    const scanStarted = watchScan && !lastWatchScanActive;
-  const scanEnded = !watchScan && lastWatchScanActive;
+    if (title) title.textContent = "Претенденты (%D M15 + 4h, вход NW M5)";
+    if (candStatus) candStatus.textContent = candidateStatusText(s, cands, watchScan);
     lastWatchScanActive = watchScan;
-    if (scanStarted) {
-      candSymbolsOnPage.clear();
-      if (grid) {
-        renderCandGridPanels(
-          CAND_PANEL_DEFS.map((p) => ({ label: p.label, candidates: [] }))
-        );
-      }
-      if (table) {
-        table.innerHTML = `<thead><tr>
-          <th>Symbol</th><th>Сторона</th><th>Стрелка</th><th>Стох %D</th>
-          <th>Close M15</th><th>Фаза</th><th>Бар NW</th></tr></thead><tbody>
-          <tr class="quiet"><td colspan="7">Сканируем топ… претенденты появятся по одному</td></tr>
-        </tbody>`;
-      }
-    } else if (watchScan) {
+    if (watchScan && cands.length > candSymbolsOnPage.size) {
       appendCandidatesIncremental(cands);
-    } else if (scanEnded || !watchScan) {
+    } else {
       renderCandidatesFull(data, cands, cols);
     }
     bindChartClicks();
