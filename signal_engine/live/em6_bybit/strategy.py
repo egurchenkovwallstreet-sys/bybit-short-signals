@@ -1087,6 +1087,7 @@ class Em6BybitStrategy:
                     max_roe,
                     prev,
                 )
+                return
             except Exception:
                 log.exception("em6 bybit: trailing %s", live.symbol)
                 return
