@@ -618,6 +618,25 @@ class Em6BybitBroker:
             if t > 0:
                 self._open_entry_fill_cache[cache_key] = (t, now)
                 return t
+        for row in rows:
+            if str(row.get("execType") or "") != "Trade":
+                continue
+            if str(row.get("side") or "") != want_side:
+                continue
+            try:
+                px = float(row.get("execPrice") or 0)
+            except (TypeError, ValueError):
+                continue
+            if px <= 0:
+                continue
+            if not self._price_on_tick(px, avg_price, tick):
+                rel = abs(px - avg_price) / avg_price
+                if rel > 0.002:
+                    continue
+            t = int(row.get("execTime") or 0)
+            if t > 0:
+                self._open_entry_fill_cache[cache_key] = (t, now)
+                return t
         self._open_entry_fill_cache[cache_key] = (0, now)
         return 0
 
@@ -676,9 +695,10 @@ class Em6BybitBroker:
             )
         except Exception:
             return ""
+        prefixes = (prefix, f"e6b2-{symbol}-")
         for row in (resp.get("result") or {}).get("list") or []:
             lid = str(row.get("orderLinkId") or "")
-            if not lid.startswith(prefix):
+            if not any(lid.startswith(p) for p in prefixes):
                 continue
             t = int(row.get("execTime") or 0)
             if t > best_t:

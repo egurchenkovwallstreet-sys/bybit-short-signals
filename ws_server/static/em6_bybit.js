@@ -1628,15 +1628,16 @@
     return true;
   }
 
-  /** Время входа на графике: для открытой позиции — только биржа. */
+  /** Время последнего входа: entry_fill_ms / opened_at (не createdTime старой позиции). */
   function openPositionEventMs(base) {
     if (!base) return 0;
+    const opened = Number(base.opened_at || 0);
     const ej = parseEntryJson(base);
     const fill = Number(ej.entry_fill_ms || 0);
+    if (fill > 0 && opened > 0) return Math.max(fill, opened);
     if (fill > 0) return fill;
-    const opened = Number(base.opened_at || 0);
     if (opened > 0) return opened;
-    return Number(base.opened_at_exchange || 0);
+    return 0;
   }
 
   function closedPositionOpenedMs(r) {
