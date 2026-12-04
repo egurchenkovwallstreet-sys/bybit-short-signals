@@ -1046,7 +1046,9 @@
   let nwOverlayCacheKey = "";
   let chartScaleSubscribed = false;
   let nwArrowMarkers = [];
+  let entryNwArrowMarker = null;
   let entryChartMarker = null;
+  const ENTRY_NW_ARROW_COLOR = "#fbbf24";
   let entryVLineEl = null;
   let entryVLineLabelEl = null;
   const CHART_LIVE_MS = 60_000;
@@ -1096,6 +1098,15 @@
 
   function findOpenTrade(symbol) {
     return (lastData?.open_trades || []).find((r) => r.symbol === symbol);
+  }
+
+  function findClosedTrade(symbol, closedId) {
+    const rows = lastData?.closed_trades || [];
+    if (closedId) {
+      const hit = rows.find((r) => closedRowKey(r) === closedId);
+      if (hit) return hit;
+    }
+    return rows.find((r) => r.symbol === symbol);
   }
 
   function entryArrowInterval() {
@@ -1415,6 +1426,7 @@
 
   const INTERVAL_SEC = {
     1: 60,
+    3: 180,
     5: 300,
     15: 900,
     30: 1800,
@@ -1513,10 +1525,73 @@
   function canShowChartEntry(base) {
     return (
       !!base &&
-      base.kind === "open" &&
+      (base.kind === "open" || base.kind === "closed") &&
       Number(base.entry_price || 0) > 0 &&
       chartEntryEventMs(base) > 0
     );
+  }
+
+  function entryNwSignalBarTs(base) {
+    if (!base) return 0;
+    const ej = parseEntryJson(base);
+    const ts = Number(
+      ej.signal_bar_ts ||
+        ej.entry_arrow_bar_ts ||
+        base.signal_bar_ts ||
+        0
+    );
+    return ts > 0 ? ts : 0;
+  }
+
+  function entryNwArrowSide(base) {
+    if (!base) return "";
+    const side = String(base.side || "").toLowerCase();
+    if (side === "long" || side === "short") return side;
+    return "";
+  }
+
+  function shouldShowEntryNwArrow(base) {
+    if (!base || !isNwMode(lastData)) return false;
+    const barTs = entryNwSignalBarTs(base);
+    if (barTs <= 0) return false;
+    const side = entryNwArrowSide(base);
+    if (!side) return false;
+    if (base.kind === "candidate") return true;
+    if (base.kind === "open" || base.kind === "closed") {
+      return (
+        (isBotRuleEntry(base) && barTs > 0) ||
+        (barTs > 0 && Number(base.entry_price || 0) > 0)
+      );
+    }
+    return false;
+  }
+
+  function buildEntryNwArrowMarker(base, chartIv) {
+    if (!shouldShowEntryNwArrow(base)) return null;
+    const barTs = entryNwSignalBarTs(base);
+    const side = entryNwArrowSide(base);
+    const iv = String(chartIv || chartInterval);
+    let time = candleTime(barTs, iv);
+    if (!time) time = barTimeForEventMs(barTs, iv);
+    if (!time) time = snapToChartBarTime(barTs, iv);
+    if (!time) return null;
+    const isLong = side === "long";
+    return {
+      time,
+      eventMs: barTs,
+      side,
+      position: isLong ? "belowBar" : "aboveBar",
+      color: ENTRY_NW_ARROW_COLOR,
+      shape: isLong ? "arrowUp" : "arrowDown",
+      size: 2,
+      text: "NW вход",
+      entryNw: true,
+    };
+  }
+
+  function refreshEntryNwArrowMarker(base, chartIv) {
+    entryNwArrowMarker = buildEntryNwArrowMarker(base, chartIv);
+    syncChartMarkers();
   }
 
   function entryMarkerRawMs(base) {
@@ -1654,12 +1729,19 @@
     const kind = ctx.kind || (ctx.entry_price ? "open" : "candidate");
     const cand = findCandidate(sym);
     const open = findOpenTrade(sym);
-  if (kind === "candidate") {
+    if (kind === "candidate") {
       return {
         ...(cand || {}),
         ...ctx,
         kind: "candidate",
       };
+    }
+    if (kind === "closed") {
+      const closed =
+        ctx.closed_at != null
+          ? ctx
+          : findClosedTrade(sym, ctx.closed_id || ctx.dataClosedId);
+      return { ...(closed || {}), ...ctx, kind: "closed" };
     }
     const out = { ...ctx, kind };
     if (open && kind !== "candidate") {
@@ -1766,9 +1848,21 @@
     return bars.findIndex((b) => timeSortKey(b.time) === key);
   }
 
+  function markerTimeKey(time) {
+    if (typeof time === "object") return JSON.stringify(time);
+    return String(time);
+  }
+
   function syncChartMarkers() {
     if (!chartSeries) return;
     const merged = [...nwArrowMarkers];
+    if (entryNwArrowMarker) {
+      const k = markerTimeKey(entryNwArrowMarker.time);
+      for (let i = merged.length - 1; i >= 0; i -= 1) {
+        if (markerTimeKey(merged[i].time) === k) merged.splice(i, 1);
+      }
+      merged.push(entryNwArrowMarker);
+    }
     if (entryChartMarker) merged.push(entryChartMarker);
     merged.sort((a, b) => timeSortKey(a.time) - timeSortKey(b.time));
     try {
@@ -1889,7 +1983,7 @@
   }
 
   function updateChartTradeHud(base, titleEl, hudEl) {
-    if (!base || (base.kind !== "open" && !base.entry_price)) {
+    if (!base || (base.kind !== "open" && base.kind !== "closed" && !base.entry_price)) {
       if (hudEl) hudEl.hidden = true;
       return;
     }
@@ -1900,10 +1994,16 @@
     const sideCls = base.side === "long" ? "long" : base.side === "short" ? "short" : "";
     const opened = chartEntryEventMs(base);
     const protHud = chartProtectivePrice(base);
+    const nwBar = entryNwSignalBarTs(base);
+    const nwHud =
+      shouldShowEntryNwArrow(base) && nwBar > 0
+        ? `<span class="em6b-chart-hud-nw">Сигнал NW <strong>${chartTfLabel(entryArrowInterval())}</strong>${entryNwArrowMarker ? "" : " (нет на графике)"} · ${ts(nwBar)}</span>`
+        : "";
     if (hudEl) {
       hudEl.hidden = false;
       hudEl.innerHTML = `
         <span class="em6b-chart-hud-entry ${sideCls}">Вход · ${base.side === "long" ? "LONG" : base.side === "short" ? "SHORT" : "—"} · <strong>${fmtEntryPrice(base.entry_price)}</strong>${opened ? ` · ${ts(opened)}` : ""}</span>
+        ${nwHud}
         <span class="em6b-chart-hud-trail">${protHud.label} <strong>${fmtEntryPrice(protHud.px)}</strong> · ${base.stop_hint || fmtStop(base)}</span>
         <span class="em6b-chart-hud-pnl ${pnlClass(u)}">${
           u != null && !Number.isNaN(u) ? `$${num(u)} (${pct(r)})` : "—"
@@ -1914,7 +2014,7 @@
   function paintTradePriceLines(base, mark) {
     const entry = Number(base.entry_price || 0);
     const showEntryMarks = canShowChartEntry(base);
-    if (entry > 0 && base.kind === "open") {
+    if (entry > 0 && (base.kind === "open" || base.kind === "closed")) {
       const isLong = base.side === "long";
       const title = isLong
         ? `Вход LONG ${fmtEntryPrice(entry)}`
@@ -2382,12 +2482,13 @@
       });
     }
     nwArrowMarkers = [...byTime.values()];
-    syncChartMarkers();
+    refreshEntryNwArrowMarker(lastChartCtx, iv);
     syncEntryVerticalLine();
   }
 
   function clearOverlays() {
     nwArrowMarkers = [];
+    entryNwArrowMarker = null;
     entryChartMarker = null;
     clearEntryVerticalLine();
     nwSmootherSeries = null;
@@ -2461,7 +2562,12 @@
     bindChartTf();
     syncChartTfButtons();
     wrap.hidden = false;
-    const kind = base.kind === "candidate" ? "претендент" : "позиция";
+    const kind =
+      base.kind === "candidate"
+        ? "претендент"
+        : base.kind === "closed"
+          ? "закрыта"
+          : "позиция";
     const nw = isNwMode(lastData);
     if (nw && !isNwChartInterval(chartInterval)) chartInterval = "60";
     const tfLabel = chartTfLabel(chartInterval);
@@ -2594,11 +2700,23 @@
       ...candlePriceSamples(bars),
     ]);
     paintTradePriceLines(base, mark);
+    refreshEntryNwArrowMarker(base, chartInterval);
+    const hudEl = document.getElementById("em6b-chart-hud");
     updateChartTradeHud(
       base,
       document.getElementById("em6b-chart-title"),
-      document.getElementById("em6b-chart-hud")
+      hudEl
     );
+    if (
+      hudEl &&
+      (base.kind === "open" || base.kind === "closed") &&
+      isNwMode(lastData) &&
+      isBotRuleEntry(base) &&
+      entryNwSignalBarTs(base) <= 0
+    ) {
+      hudEl.hidden = false;
+      hudEl.innerHTML += `<span class="em6b-chart-hud-warn">Нет bar_ts стрелки NW в журнале</span>`;
+    }
 
     if (loadSeq !== chartLoadSeq) return;
 
@@ -2640,6 +2758,7 @@
     selectedChartSymbol = symbol;
     const trade = findOpenTrade(symbol);
     if (trade) {
+      if (entryNwSignalBarTs(trade) > 0) chartInterval = entryArrowInterval();
       showEm6Chart({ ...trade, kind: "open" }, false);
       return;
     }
@@ -2697,6 +2816,24 @@
         openChartForSymbol(tr.getAttribute("data-symbol"));
       });
       bindChartHoverPrefetch(open, "tr.em6b-open-row");
+    }
+    const closedTbl = document.getElementById("em6b-closed");
+    if (closedTbl && !closedTbl.dataset.chartBound) {
+      closedTbl.dataset.chartBound = "1";
+      closedTbl.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.em6b-closed-row");
+        if (!tr) return;
+        const sym = tr.getAttribute("data-symbol");
+        const closedId = tr.getAttribute("data-closed-id");
+        const row = findClosedTrade(sym, closedId);
+        if (row) {
+          if (entryNwSignalBarTs(row) > 0) chartInterval = entryArrowInterval();
+          showEm6Chart({ ...row, kind: "closed" }, false);
+        } else {
+          openChartForSymbol(sym);
+        }
+      });
+      bindChartHoverPrefetch(closedTbl, "tr.em6b-closed-row");
     }
     const candTable = document.getElementById("em6b-candidates");
     if (candTable && !candTable.dataset.chartBound) {

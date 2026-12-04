@@ -34,7 +34,9 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
         min_roe = min(float(min_roe), roe_f, 0.0)
     ej = _parse_entry_json(row)
     opened_at = int(ej.get("entry_fill_ms") or row.get("opened_at") or 0)
-    return {
+    signal_bar_ts = int(ej.get("signal_bar_ts") or 0)
+    entry_order_id = str(row.get("entry_order_id") or "")
+    out: dict[str, Any] = {
         "trade_id": int(row["id"]) if row.get("id") is not None else None,
         "symbol": str(row.get("symbol") or ""),
         "side": str(row.get("side") or ""),
@@ -49,7 +51,13 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
         "closed_at": int(row.get("closed_at") or 0),
         "exit_reason": str(row.get("exit_reason") or "journal"),
         "source": "journal" if pnl is not None else "local",
+        "entry_order_id": entry_order_id,
     }
+    if ej:
+        out["entry_json"] = ej
+    if signal_bar_ts > 0:
+        out["signal_bar_ts"] = signal_bar_ts
+    return out
 
 
 def journal_symbol_hints(*, limit: int = 500) -> list[str]:

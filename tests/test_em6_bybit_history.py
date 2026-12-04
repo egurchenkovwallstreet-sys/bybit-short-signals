@@ -9,6 +9,7 @@ from signal_engine.live.em6_bybit.history import (
     enrich_journal_with_exchange,
     filter_exchange_closed_rows,
     merge_closed_rows,
+    normalize_journal_closed,
     sort_closed_trades_rows,
     summary_from_closed,
     _journal_row_is_current_strategy,
@@ -142,6 +143,23 @@ class TestEm6ClosedHistory(unittest.TestCase):
         ]
         out = sort_closed_trades_rows(rows)
         self.assertEqual([r["symbol"] for r in out], ["A", "B", "C"])
+
+    def test_normalize_journal_closed_keeps_nw_signal(self) -> None:
+        row = normalize_journal_closed(
+            {
+                "id": 7,
+                "symbol": "YBONUSDT",
+                "side": "long",
+                "entry_price": 0.07,
+                "entry_order_id": "e6b-YB-1",
+                "entry_json": '{"signal_bar_ts": 1733324400000, "entry_mode": "nw_smoother"}',
+                "pnl_usd": 1.5,
+                "roe_pct": 3.0,
+                "closed_at": 1733330000000,
+            }
+        )
+        self.assertEqual(row["signal_bar_ts"], 1733324400000)
+        self.assertEqual(row["entry_json"]["entry_mode"], "nw_smoother")
 
     def test_exchange_filter_since_and_margin(self) -> None:
         rows = [
