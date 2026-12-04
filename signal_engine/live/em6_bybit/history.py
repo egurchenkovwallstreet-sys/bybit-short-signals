@@ -33,6 +33,7 @@ def normalize_journal_closed(row: dict[str, Any]) -> dict[str, Any]:
     if min_roe is not None:
         min_roe = min(float(min_roe), roe_f, 0.0)
     return {
+        "trade_id": int(row["id"]) if row.get("id") is not None else None,
         "symbol": str(row.get("symbol") or ""),
         "side": str(row.get("side") or ""),
         "entry_price": float(row.get("entry_price") or 0),
@@ -184,10 +185,8 @@ def journal_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
                 if not _journal_row_is_current_strategy(r, stats_since):
                     continue
                 picked.append(normalize_journal_closed(r))
-            picked.sort(
-                key=lambda r: int(r.get("closed_at") or 0), reverse=True
-            )
-            return picked[:limit]
+            picked = sort_closed_trades_rows(picked)[:limit]
+            return picked
         finally:
             conn.close()
     except Exception:
@@ -206,6 +205,20 @@ def filter_exchange_closed_rows(
             continue
         out.append(row)
     return out
+
+
+def sort_closed_trades_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Как Bybit UI: updatedTime закрытия ↓, при равенстве — symbol."""
+    return sorted(
+        rows,
+        key=lambda r: (
+            -int(r.get("closed_at") or 0),
+            str(r.get("symbol") or ""),
+            -float(r.get("entry_price") or 0),
+            -float(r.get("pnl_usd") or 0),
+            -int(r.get("trade_id") or 0),
+        ),
+    )
 
 
 def _closed_key(row: dict[str, Any]) -> str:
@@ -283,8 +296,7 @@ def enrich_journal_with_exchange(
             if j.get(key) is not None and (row.get(key) in (None, "", 0)):
                 row[key] = j[key]
         out.append(row)
-    out.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
-    return out
+    return sort_closed_trades_rows(out)
 
 
 def merge_journal_and_exchange(
@@ -483,7 +495,7 @@ def load_closed_for_dashboard(
             log.exception("em6 bybit: exchange closed pnl")
 
     closed = merge_journal_and_exchange(journal, exchange) if journal else []
-    closed = closed[:lim]
+    closed = sort_closed_trades_rows(closed)[:lim]
     _closed_cache["at"] = now
     _closed_cache["rows"] = closed
     return closed

@@ -3,7 +3,17 @@
   const pct = (v) => (v == null || v === "" ? "—" : `${Number(v).toFixed(2)}%`);
   const ts = (ms) => {
     if (!ms) return "—";
-    return new Date(ms).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
+    let n = Number(ms);
+    if (!n || Number.isNaN(n)) return "—";
+    if (n > 0 && n < 1e12) n *= 1000;
+    return new Date(n).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
+  };
+
+  const closedRowKey = (r) => {
+    const tid = r.trade_id != null ? String(r.trade_id) : "";
+    const ep = Number(r.entry_price) || 0;
+    const pnl = r.pnl_usd != null ? Number(r.pnl_usd) : "x";
+    return `${r.symbol}:${r.closed_at || 0}:${ep}:${pnl}:${tid}`;
   };
 
   const pnlClass = (v) => {
@@ -266,9 +276,7 @@
   function patchTradeTable(table, headHtml, rows, rowFn, emptyColspan, rowKey) {
     const tbody = ensureTableHead(table, headHtml);
     if (!tbody) return;
-    const keyOf =
-      rowKey ||
-      ((r) => (r.closed_at ? `${r.symbol}:${r.closed_at}` : String(r.symbol)));
+    const keyOf = rowKey || ((r) => closedRowKey(r));
     const byKey = new Map();
     for (const tr of tbody.querySelectorAll("tr[data-symbol]")) {
       const id =
@@ -649,7 +657,7 @@
         : pending
           ? "ждём PnL"
           : r.exit_reason || "—";
-    return `<tr class="${rowCls} em6b-closed-row ${cls}" data-symbol="${r.symbol}" data-closed-id="${r.symbol}:${r.closed_at || 0}" data-row-kind="closed">
+    return `<tr class="${rowCls} em6b-closed-row ${cls}" data-symbol="${r.symbol}" data-closed-id="${closedRowKey(r)}" data-row-kind="closed">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
       <td>${num(r.entry_price)}</td>
@@ -2159,9 +2167,21 @@
         const tb = Number(b.closed_at) || 0;
         const ta = Number(a.closed_at) || 0;
         if (tb !== ta) return tb - ta;
-        return String(b.symbol || "").localeCompare(String(a.symbol || ""));
+        const sym = String(a.symbol || "").localeCompare(String(b.symbol || ""));
+        if (sym !== 0) return sym;
+        const ep =
+          (Number(b.entry_price) || 0) - (Number(a.entry_price) || 0);
+        if (ep !== 0) return ep;
+        return (Number(b.pnl_usd) || 0) - (Number(a.pnl_usd) || 0);
       });
-      patchTradeTable(closed, CLOSED_TABLE_SHELL, closedSorted, rowClosed, 10);
+      patchTradeTable(
+        closed,
+        CLOSED_TABLE_SHELL,
+        closedSorted,
+        rowClosed,
+        10,
+        closedRowKey
+      );
     }
   }
 
