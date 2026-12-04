@@ -1449,6 +1449,8 @@
     return lastCandleBars[idx].time;
   }
 
+  const CHART_ENTRY_MAX_EX_SKEW_MS = 6 * 3600 * 1000;
+
   function isBotRuleEntry(base) {
     if (!base || base.kind === "candidate") return false;
     const oid = String(base.entry_order_id || "");
@@ -1460,26 +1462,50 @@
     return true;
   }
 
-  function entryMarkerRawMs(base) {
+  /** Время входа для графика: signal_bar → журнал opened_at → биржа. */
+  function chartEntryEventMs(base) {
+    if (!base) return 0;
     const ej = parseEntryJson(base);
+    const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
+    const opened = Number(base.opened_at || 0);
     const exCol = Number(base.opened_at_exchange || 0);
     const exLeg = Number(ej.exchange_opened_ms || 0);
-    const opened = Number(base.opened_at || 0);
-    const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
-    if (isNwMode(lastData) && signalTs > 0) return signalTs;
     const exchangeMs = exCol > 0 ? exCol : exLeg;
-    const MAX_EX_OPEN_SKEW_MS = 6 * 3600 * 1000;
-    if (
-      exchangeMs > 0 &&
-      opened > 0 &&
-      Math.abs(exchangeMs - opened) > MAX_EX_OPEN_SKEW_MS
-    ) {
+    if (signalTs > 0) return signalTs;
+    if (opened > 0) {
+      if (
+        exchangeMs > 0 &&
+        Math.abs(exchangeMs - opened) > CHART_ENTRY_MAX_EX_SKEW_MS
+      ) {
+        return opened;
+      }
       return opened;
     }
     if (exchangeMs > 0) return exchangeMs;
-    if (opened > 0) return opened;
-    if (signalTs > 0) return signalTs;
     return 0;
+  }
+
+  function canShowChartEntry(base) {
+    return (
+      !!base &&
+      base.kind === "open" &&
+      Number(base.entry_price || 0) > 0 &&
+      chartEntryEventMs(base) > 0
+    );
+  }
+
+  function entryMarkerRawMs(base) {
+    return chartEntryEventMs(base);
+  }
+
+  function chartEntryBarTime(base, interval) {
+    const ms = chartEntryEventMs(base);
+    if (!ms) return 0;
+    return (
+      barTimeForEventMs(ms, interval) ||
+      snapToChartBarTime(ms, interval) ||
+      candleTime(ms, interval)
+    );
   }
 
   function chartTimeScaleOptions() {
@@ -1609,7 +1635,12 @@
       };
     }
     const out = { ...ctx, kind };
-    if (kind === "open" && open) Object.assign(out, open);
+    if (open && kind !== "candidate") {
+      out.kind = "open";
+      Object.assign(out, open);
+    } else if (kind === "open" && open) {
+      Object.assign(out, open);
+    }
     if ((!out.ema60 || out.ema60 <= 0) && cand?.ema60) out.ema60 = cand.ema60;
     if (!out.peak_stretch && cand?.peak_stretch) out.peak_stretch = cand.peak_stretch;
     if (!out.levels?.length && cand?.levels?.length) out.levels = cand.levels;
@@ -1694,7 +1725,8 @@
       side: base.side,
       position: isLong ? "belowBar" : "aboveBar",
       color: ENTRY_MARKER_COLOR,
-      shape: isLong ? "arrowUp" : "arrowDown",
+      shape: "circle",
+      size: 2,
       text: `Вход ${fmtEntryPrice(entry)}`,
     };
   }
@@ -1749,10 +1781,7 @@
       clearEntryVerticalLine();
       return;
     }
-    if (
-      lastChartCtx?.kind === "candidate" ||
-      !isBotRuleEntry(lastChartCtx || {})
-    ) {
+    if (lastChartCtx?.kind === "candidate" || !canShowChartEntry(lastChartCtx || {})) {
       clearEntryVerticalLine();
       return;
     }
@@ -1840,11 +1869,7 @@
     const u = upnl == null || upnl === "" ? null : Number(upnl);
     const r = roe == null || roe === "" ? null : Number(roe);
     const sideCls = base.side === "long" ? "long" : base.side === "short" ? "short" : "";
-    const ejHud = parseEntryJson(base);
-    const opened =
-      Number(base.opened_at_exchange || 0) ||
-      Number(ejHud.exchange_opened_ms || 0) ||
-      Number(base.opened_at || 0);
+    const opened = chartEntryEventMs(base);
     const protHud = chartProtectivePrice(base);
     if (hudEl) {
       hudEl.hidden = false;
@@ -1859,15 +1884,14 @@
 
   function paintTradePriceLines(base, mark) {
     const entry = Number(base.entry_price || 0);
-    const markBotEntry = base.kind === "open" && isBotRuleEntry(base);
+    const showEntryMarks = canShowChartEntry(base);
     if (entry > 0 && base.kind === "open") {
       const isLong = base.side === "long";
-      const color = entrySideColor(base.side);
       const title = isLong
         ? `Вход LONG ${fmtEntryPrice(entry)}`
         : `Вход SHORT ${fmtEntryPrice(entry)}`;
-      addPriceLine(entry, color, title, { lineWidth: 2 });
-      entryChartMarker = markBotEntry
+      addPriceLine(entry, ENTRY_MARKER_COLOR, title, { lineWidth: 2 });
+      entryChartMarker = showEntryMarks
         ? buildEntryChartMarker(base, chartInterval)
         : null;
       syncChartMarkers();
@@ -2330,6 +2354,7 @@
     }
     nwArrowMarkers = [...byTime.values()];
     syncChartMarkers();
+    syncEntryVerticalLine();
   }
 
   function clearOverlays() {
@@ -2557,7 +2582,7 @@
         true,
         viewKey,
         scaleExtras,
-        entryChartMarker?.time || 0
+        entryChartMarker?.time || chartEntryBarTime(base, chartInterval) || 0
       );
     } else if (prevVisibleRange) {
       try {
