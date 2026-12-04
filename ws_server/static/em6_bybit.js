@@ -1465,8 +1465,9 @@
   /** Время входа на графике: для открытой позиции — только биржа. */
   function openPositionEventMs(base) {
     if (!base) return 0;
-    const ex = Number(base.opened_at_exchange || 0);
     const opened = Number(base.opened_at || 0);
+    const ex = Number(base.opened_at_exchange || 0);
+    if (opened > 0 && ex > 0 && opened > ex + 60_000) return opened;
     if (ex > 0) return ex;
     if (opened > 0) return opened;
     const ej = parseEntryJson(base);

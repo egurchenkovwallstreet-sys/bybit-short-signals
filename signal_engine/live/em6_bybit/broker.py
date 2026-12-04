@@ -253,6 +253,7 @@ class Em6BybitBroker:
                         p.get("leverage") or config.em6_bybit_leverage()
                     ),
                     "open_time_ms": int(p.get("createdTime") or p.get("updatedTime") or 0),
+                    "position_updated_ms": int(p.get("updatedTime") or 0),
                 }
             )
         return out
