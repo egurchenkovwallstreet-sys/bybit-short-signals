@@ -449,7 +449,11 @@ def nw_last_closed_arrow_signal(
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
     min_need = config.em6_bybit_nw_smoother_min_bars()
-    lookback = config.em6_bybit_entry_arrow_lookback_bars()
+    lookback = (
+        1
+        if config.em6_bybit_use_nw_smoother()
+        else config.em6_bybit_entry_arrow_lookback_bars()
+    )
     if stoch_prefill is not None:
         pref = _stoch_flat_from_watch_prefill(stoch_prefill)
         if pref is None:

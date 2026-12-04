@@ -29,7 +29,10 @@ from signal_engine.live.em6_bybit.grid_entry import (
     stretch_column_label,
 )
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
-from signal_engine.live.em6_bybit.em6_scan_schedule import entry_scan_slot_key
+from signal_engine.live.em6_bybit.em6_scan_schedule import (
+    entry_scan_slot_key,
+    smoother_entry_m5_bar_open_ms,
+)
 from signal_engine.live.em6_bybit.rest_nw_universe import (
     StochWatchCandidate,
     scan_nw_arrows,
@@ -112,6 +115,8 @@ class Em6BybitStrategy:
     _last_entry_done_ms: int = -1
     _last_watch_slot: str = ""
     _last_entry_slot: str = ""
+    _last_entry_m5_bar_ms: int = -1
+    _entry_scan_bar_ms: int = -1
     _last_universe_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
     _watch_scan_found: int = 0
     _watch_scan_universe: int = 0
@@ -1460,7 +1465,12 @@ class Em6BybitStrategy:
             )
             return
         bar_close_ms = int(sig.bar_ts) + config.em6_bybit_arrow_bar_ms()
-        if now_ms > bar_close_ms + config.em6_bybit_signal_max_age_ms():
+        max_age = (
+            config.em6_bybit_smoother_signal_max_age_ms()
+            if config.em6_bybit_use_nw_smoother()
+            else config.em6_bybit_signal_max_age_ms()
+        )
+        if now_ms > bar_close_ms + max_age:
             return
         if self._acted_signal_bar.get(sig.symbol) == sig.bar_ts:
             return
@@ -1655,6 +1665,12 @@ class Em6BybitStrategy:
             with self._universe_lock:
                 self._entry_scan_running = False
                 self._last_entry_done_ms = int(time.time() * 1000)
+                if (
+                    config.em6_bybit_use_nw_smoother()
+                    and self._entry_scan_bar_ms >= 0
+                ):
+                    self._last_entry_m5_bar_ms = self._entry_scan_bar_ms
+                    self._entry_scan_bar_ms = -1
 
     def _schedule_watch_scan_if_slot(
         self, states: dict[str, SymbolState], now_ms: int
@@ -1683,14 +1699,24 @@ class Em6BybitStrategy:
     ) -> None:
         if not self.broker.configured():
             return
-        slot = entry_scan_slot_key(now_ms)
-        if slot is None or slot == self._last_entry_slot:
-            return
+        entry_bar_ms = -1
+        if config.em6_bybit_use_nw_smoother():
+            bar_open = smoother_entry_m5_bar_open_ms(now_ms)
+            if bar_open is None or bar_open == self._last_entry_m5_bar_ms:
+                return
+            slot = str(bar_open)
+            entry_bar_ms = bar_open
+        else:
+            slot = entry_scan_slot_key(now_ms)
+            if slot is None or slot == self._last_entry_slot:
+                return
         with self._universe_lock:
             if self._entry_scan_running:
                 return
             self._entry_scan_running = True
             self._last_entry_slot = slot
+            if entry_bar_ms >= 0:
+                self._entry_scan_bar_ms = entry_bar_ms
         threading.Thread(
             target=self._entry_scan_worker,
             args=(states, now_ms),

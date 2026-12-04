@@ -1,8 +1,10 @@
-"""Расписание сканов EM6 NW: вход (M5). Watch smoother — интервал EM6_BYBIT_WATCH_SCAN_MS."""
+"""Расписание сканов EM6 NW: вход (M5). Watch smoother — EM6_BYBIT_WATCH_SCAN_MS."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
+
+import config
 
 
 def _utc_dt(now_ms: int) -> datetime:
@@ -10,8 +12,18 @@ def _utc_dt(now_ms: int) -> datetime:
 
 
 def entry_scan_slot_key(now_ms: int) -> str | None:
-    """+1 мин после каждой M5 (:01, :06, …, :56)."""
+    """+1 мин после каждой M5 (:01, :06, …, :56) — legacy envelope."""
     dt = _utc_dt(now_ms)
     if dt.minute % 5 != 1:
         return None
     return f"{dt.year:04d}{dt.month:02d}{dt.day:02d}{dt.hour:02d}{dt.minute:02d}"
+
+
+def smoother_entry_m5_bar_open_ms(now_ms: int) -> int | None:
+    """Open time (ms) последней закрытой M5, если прошло ≥ settle после close."""
+    bar_ms = config.em6_bybit_arrow_bar_ms()
+    boundary = (now_ms // bar_ms) * bar_ms
+    age = now_ms - boundary
+    if age < config.em6_bybit_entry_m5_settle_ms():
+        return None
+    return boundary - bar_ms
