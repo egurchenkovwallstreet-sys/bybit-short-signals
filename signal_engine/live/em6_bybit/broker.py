@@ -769,7 +769,6 @@ class Em6BybitBroker:
             )
         except Exception:
             return ""
-        prefixes = (prefix, f"e6b2-{symbol}-")
         for row in (resp.get("result") or {}).get("list") or []:
             lid = str(row.get("orderLinkId") or "")
             if not any(lid.startswith(p) for p in prefixes):

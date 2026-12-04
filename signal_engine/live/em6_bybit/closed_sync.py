@@ -9,7 +9,8 @@ from typing import Any
 
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
-from signal_engine.live.em6_bybit.history import invalidate_closed_cache
+from signal_engine.live.em6_bybit.history import invalidate_closed_cache, resolve_stats_since_ms
+from signal_engine.live.em6_bybit.nb2_store import Nb2Store
 from signal_engine.live.em6_bybit.store import Em6BybitStore
 
 log = logging.getLogger(__name__)
@@ -143,3 +144,111 @@ def sync_pending_closed_pnl(
         invalidate_closed_cache()
         log.info("em6 bybit: PnL с биржи для %s/%s ожидавших строк", updated, len(pending))
     return updated
+
+
+def _journal_has_matching_close(
+    journal_rows: list[dict[str, Any]],
+    raw: dict[str, Any],
+) -> bool:
+    used: set[str] = set()
+    for row in journal_rows:
+        if _match_journal_to_exchange(row, [raw], used):
+            return True
+    return False
+
+
+def sync_orphan_bot_closed_from_exchange(
+    broker: Em6BybitBroker,
+    store: Em6BybitStore,
+    nb2_store: Nb2Store,
+    conn: sqlite3.Connection,
+    *,
+    limit: int = 200,
+) -> int:
+    """Добавить в журнал закрытия с e6b-/e6b2-, если открытие не записалось (thread SQLite)."""
+    if not broker.configured():
+        return 0
+    stats_since = resolve_stats_since_ms()
+    since = max(0, stats_since - 600_000) if stats_since > 0 else 0
+    try:
+        raw_rows = broker._fetch_closed_pnl_pages(
+            start_ms=since or None,
+            max_rows=min(limit, 500),
+        )
+    except Exception:
+        log.exception("em6 bybit: orphan closed_pnl bulk")
+        return 0
+    if not raw_rows:
+        return 0
+    journal = store.list_trades(conn, "closed", min(limit * 3, 1500))
+    if stats_since > 0:
+        journal = [r for r in journal if int(r.get("closed_at") or r.get("opened_at") or 0) >= stats_since]
+    inserted = 0
+    for raw in raw_rows:
+        evt = Em6BybitBroker._closed_pnl_event_ms(raw)
+        if stats_since > 0 and evt < stats_since:
+            continue
+        if _journal_has_matching_close(journal, raw):
+            continue
+        sym = str(raw.get("symbol") or "")
+        if not sym:
+            continue
+        parsed = broker._parse_closed_pnl_row(raw)
+        link = broker.find_latest_e6b_entry_link(
+            sym,
+            center_ms=evt,
+            window_ms=7 * 86_400_000,
+        )
+        if not link:
+            continue
+        now_ms = int(time.time() * 1000)
+        lookback = min(7 * 86_400_000, max(300_000, now_ms - max(0, evt - 600_000)))
+        fill_ms = broker.entry_fill_ms_for_link(sym, link, lookback_ms=lookback) or evt
+        ent = float(parsed.get("entry_price") or 0)
+        if ent <= 0:
+            continue
+        side = str(parsed.get("side") or "")
+        ex_side = Em6BybitBroker._closed_pnl_exit_side(raw)
+        if side and ex_side and ex_side != side:
+            continue
+        lev = int(float(parsed.get("leverage") or config.em6_bybit_leverage()))
+        margin = float(parsed.get("margin") or 0) or config.em6_bybit_margin_usd()
+        qty = float(parsed.get("qty") or 0)
+        row_common = {
+            "symbol": sym,
+            "side": side,
+            "opened_at": fill_ms,
+            "closed_at": evt,
+            "entry_price": ent,
+            "exit_price": float(parsed.get("exit_price") or 0),
+            "qty": qty,
+            "margin": margin,
+            "leverage": lev,
+            "stop_price": ent,
+            "best_price": ent,
+            "worst_price": ent,
+            "max_roe": None,
+            "min_roe": None,
+            "entry_order_id": link,
+            "pnl_usd": float(parsed.get("pnl_usd") or 0),
+            "roe_pct": parsed.get("roe_pct"),
+            "exit_reason": "orphan_recovered",
+            "entry_json": {
+                "entry_fill_ms": fill_ms,
+                "entry_mode": "nb2_mtf_m3" if link.startswith("e6b2-") else "nw_smoother",
+                "strategy_line": "nb2" if link.startswith("e6b2-") else "nb1",
+                "recovered": True,
+            },
+            "exit_json": {"sync": "orphan_recovered", "exchange_pnl": True},
+        }
+        if link.startswith("e6b2-"):
+            tid = nb2_store.insert_recovered_closed(conn, row_common)
+        else:
+            tid = store.insert_recovered_closed(conn, row_common)
+        if tid:
+            inserted += 1
+            journal.append({**row_common, "id": tid, "status": "closed"})
+    if inserted:
+        invalidate_closed_cache()
+        log.info("em6 bybit: восстановлено %s закрытий без журнала открытия", inserted)
+    return inserted

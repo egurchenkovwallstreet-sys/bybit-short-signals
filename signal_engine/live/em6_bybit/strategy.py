@@ -150,6 +150,8 @@ class Em6BybitStrategy:
     _watch_batch_from: int = 0
     _watch_batch_to: int = 0
     _universe_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _pending_entry_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    _pending_entry_arrows: list[tuple[Any, ...]] = field(default_factory=list, repr=False)
     _last_candidate_ms: int = -1
     _last_open_ms: int = -1
     _last_peak_ms: int = -1
@@ -1658,11 +1660,17 @@ class Em6BybitStrategy:
                 self._finalize_closed(sym, row, reason="trailing_stop")
 
     def _sync_closed_journal_from_exchange(self) -> None:
-        from signal_engine.live.em6_bybit.closed_sync import sync_pending_closed_pnl
+        from signal_engine.live.em6_bybit.closed_sync import (
+            sync_orphan_bot_closed_from_exchange,
+            sync_pending_closed_pnl,
+        )
 
         if self._conn is None:
             return
         sync_pending_closed_pnl(self.broker, self.store, self._conn, limit=500)
+        sync_orphan_bot_closed_from_exchange(
+            self.broker, self.store, self.nb2_store, self._conn, limit=200
+        )
 
     def _journal_has_pending_sync(self) -> bool:
         from signal_engine.live.em6_bybit.closed_sync import _needs_exchange_sync
@@ -1884,6 +1892,13 @@ class Em6BybitStrategy:
             return
         if self._open_count() >= config.em6_bybit_max_open_trades():
             return
+        if self._symbol_open_on_exchange(sig.symbol):
+            log.warning(
+                "em6 bybit skip arrow %s: exchange position exists, not in journal",
+                sig.symbol,
+            )
+            self._acted_signal_bar[sig.symbol] = sig.bar_ts
+            return
         self._acted_signal_bar[sig.symbol] = sig.bar_ts
         self._execute_open_from_arrow(sig, st, now_ms)
 
@@ -2093,7 +2108,12 @@ class Em6BybitStrategy:
             return
         if sig.symbol in self.open_trades:
             return
-        if self._entry_scan_running:
+        if self._symbol_open_on_exchange(sig.symbol):
+            log.warning(
+                "em6 bybit NB2 skip arrow %s: exchange position exists, not in journal",
+                sig.symbol,
+            )
+            self._acted_signal_bar_nb2[sig.symbol] = sig.bar_ts
             return
         bars_ago = (sig.entry_filters or {}).get("entry_arrow_bars_ago")
         if bars_ago is not None and int(bars_ago) != 0:
@@ -2154,13 +2174,16 @@ class Em6BybitStrategy:
                 w = watch_by_sym.get(sig.symbol)
                 if w is None:
                     continue
-                self._handle_nb2_closed_arrow(
-                    states,
-                    sig,
-                    now_ms,
-                    tier=int(tier_by_sym.get(sig.symbol, 3)),
-                    watch=w,
-                )
+                with self._pending_entry_lock:
+                    self._pending_entry_arrows.append(
+                        (
+                            "nb2",
+                            sig,
+                            now_ms,
+                            int(tier_by_sym.get(sig.symbol, 3)),
+                            w,
+                        )
+                    )
         except Exception:
             log.exception("em6 bybit NB2 entry scan")
         finally:
@@ -2375,7 +2398,8 @@ class Em6BybitStrategy:
                 http, now_ms=now_ms, watch=watch
             )
             for sig in entries:
-                self._handle_closed_arrow(states, sig, now_ms)
+                with self._pending_entry_lock:
+                    self._pending_entry_arrows.append(("nb1", sig, now_ms))
         except Exception:
             log.exception("em6 bybit entry scan (async)")
         finally:
@@ -2445,6 +2469,23 @@ class Em6BybitStrategy:
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
         self._watch_scan_worker(states, now_ms)
+
+    def _drain_pending_entry_arrows(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        with self._pending_entry_lock:
+            batch = self._pending_entry_arrows[:]
+            self._pending_entry_arrows.clear()
+        for item in batch:
+            kind = item[0]
+            if kind == "nb1":
+                _, sig, ts = item
+                self._handle_closed_arrow(states, sig, ts)
+            elif kind == "nb2":
+                _, sig, ts, tier, watch = item
+                self._handle_nb2_closed_arrow(
+                    states, sig, ts, tier=tier, watch=watch
+                )
 
     def _schedule_universe_scan(
         self, states: dict[str, SymbolState], now_ms: int
@@ -2552,6 +2593,12 @@ class Em6BybitStrategy:
                 )
                 return
         if self._wallet_avail + 1e-9 < config.em6_bybit_margin_usd():
+            return
+        if self._symbol_open_on_exchange(symbol):
+            log.warning(
+                "em6 bybit skip open %s: position already on exchange (no resize)",
+                symbol,
+            )
             return
         lev = config.em6_bybit_leverage()
         ema = 0.0
@@ -2795,6 +2842,7 @@ class Em6BybitStrategy:
         if self._last_open_ms >= 0 and now_ms - self._last_open_ms < config.EM6_BYBIT_OPEN_TICK_MS:
             return
         self._last_open_ms = now_ms
+        self._drain_pending_entry_arrows(states, now_ms)
         try:
             pos_list = self.broker.linear_positions()
             by_sym = {p["symbol"]: p for p in pos_list}
@@ -2816,6 +2864,7 @@ class Em6BybitStrategy:
             return {"type": BOARD_TYPE, "timestamp": now_ms, "data": self.view(now_ms)}
         if self._conn is None:
             self.open()
+        self._drain_pending_entry_arrows(states, now_ms)
         try:
             wallet = self.broker.wallet_usdt()
             self._wallet_avail = float(wallet.get("available") or wallet.get("equity") or 0)

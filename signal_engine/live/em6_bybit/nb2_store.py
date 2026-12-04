@@ -92,6 +92,54 @@ class Nb2Store:
         conn.commit()
         return int(cur.lastrowid)
 
+    def insert_recovered_closed(self, conn: sqlite3.Connection, row: dict[str, Any]) -> int | None:
+        oid = str(row.get("entry_order_id") or "")
+        if oid:
+            existing = conn.execute(
+                "SELECT id, status FROM nb2_trades WHERE entry_order_id=? LIMIT 1",
+                (oid,),
+            ).fetchone()
+            if existing:
+                if str(existing["status"] or "") == "closed":
+                    return int(existing["id"])
+                return None
+        stop = float(row.get("stop_price") or row.get("entry_price") or 0)
+        cur = conn.execute(
+            """
+            INSERT INTO nb2_trades(
+                symbol, side, status, opened_at, closed_at, entry_price, exit_price,
+                qty, margin, leverage, stop_price, best_price, worst_price,
+                max_roe, min_roe, entry_order_id, pnl_usd, roe_pct, exit_reason,
+                entry_json, entry_snapshot
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                row["symbol"],
+                row["side"],
+                "closed",
+                row["opened_at"],
+                row.get("closed_at"),
+                row["entry_price"],
+                row.get("exit_price"),
+                row.get("qty"),
+                row.get("margin"),
+                row.get("leverage", config.em6_bybit_leverage()),
+                stop,
+                row.get("best_price") or row["entry_price"],
+                row.get("worst_price") or row["entry_price"],
+                row.get("max_roe"),
+                row.get("min_roe"),
+                oid or None,
+                row.get("pnl_usd"),
+                row.get("roe_pct"),
+                row.get("exit_reason") or "orphan_recovered",
+                self._json(row.get("entry_json")),
+                self._json(row.get("entry_snapshot") or {}),
+            ),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+
     def update_open(self, conn: sqlite3.Connection, trade_id: int, fields: dict[str, Any]) -> None:
         allowed = {
             "stop_price",

@@ -237,6 +237,74 @@ class Em6BybitStore:
         self._upsert_stats_open(conn, tid, row)
         return tid
 
+    def insert_recovered_closed(self, conn: sqlite3.Connection, row: dict[str, Any]) -> int | None:
+        """Закрыта на бирже (e6b-), открытие не попало в журнал (SQLite в воркере)."""
+        oid = str(row.get("entry_order_id") or "")
+        if oid:
+            existing = conn.execute(
+                "SELECT id, status FROM em6_bybit_trades WHERE entry_order_id=? LIMIT 1",
+                (oid,),
+            ).fetchone()
+            if existing:
+                if str(existing["status"] or "") == "closed":
+                    return int(existing["id"])
+                return None
+        exit_json = row.get("exit_json") or {"sync": "orphan_recovered"}
+        cur = conn.execute(
+            """
+            INSERT INTO em6_bybit_trades(
+                symbol, side, status, opened_at, closed_at, entry_price, exit_price,
+                qty, margin, leverage, stop_price, best_price, worst_price,
+                max_roe, min_roe, entry_order_id, pnl_usd, roe_pct, exit_reason,
+                entry_json, exit_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                row["symbol"],
+                row["side"],
+                "closed",
+                row["opened_at"],
+                row.get("closed_at"),
+                row["entry_price"],
+                row.get("exit_price"),
+                row.get("qty"),
+                row.get("margin"),
+                row.get("leverage", config.em6_bybit_leverage()),
+                row.get("stop_price"),
+                row.get("best_price"),
+                row.get("worst_price"),
+                row.get("max_roe"),
+                row.get("min_roe"),
+                oid or None,
+                row.get("pnl_usd"),
+                row.get("roe_pct"),
+                row.get("exit_reason") or "orphan_recovered",
+                json.dumps(row.get("entry_json") or {}, ensure_ascii=False),
+                json.dumps(exit_json, ensure_ascii=False),
+            ),
+        )
+        conn.commit()
+        tid = int(cur.lastrowid)
+        self._upsert_stats_open(conn, tid, row)
+        self._finalize_stats(
+            conn,
+            tid,
+            {
+                "closed_at": row.get("closed_at"),
+                "exit_price": row.get("exit_price"),
+                "exit_reason": row.get("exit_reason") or "orphan_recovered",
+                "pnl_usd": row.get("pnl_usd"),
+                "roe_pct": row.get("roe_pct"),
+                "max_roe": row.get("max_roe"),
+                "min_roe": row.get("min_roe"),
+                "stop_price": row.get("stop_price"),
+                "best_price": row.get("best_price"),
+                "worst_price": row.get("worst_price"),
+                "exit_json": exit_json,
+            },
+        )
+        return tid
+
     def update_open(self, conn: sqlite3.Connection, trade_id: int, fields: dict[str, Any]) -> None:
         allowed = {
             "stop_price",
