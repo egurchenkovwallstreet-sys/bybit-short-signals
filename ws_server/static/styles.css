@@ -2228,7 +2228,14 @@ th { cursor: pointer; color: var(--muted); }
   cursor: pointer;
 }
 .em6b-iv-btn.active { background: rgba(88, 166, 255, 0.2); color: #58a6ff; border-color: rgba(88, 166, 255, 0.45); }
-.em6b-chart { width: 100%; min-height: 720px; border-radius: 10px; overflow: hidden; position: relative; }
+.em6b-chart {
+  width: 100%;
+  min-height: 720px;
+  border-radius: 10px;
+  overflow: hidden;
+  position: relative;
+  padding-bottom: 2px;
+}
 .em6b-chart-overlay {
   position: absolute;
   inset: 0;

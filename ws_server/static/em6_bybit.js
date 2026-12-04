@@ -1145,14 +1145,92 @@
 
   function entryMarkerRawMs(base) {
     const ej = parseEntryJson(base);
-    const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
-    const exLeg = Number(ej.exchange_opened_ms || 0);
     const exCol = Number(base.opened_at_exchange || 0);
+    const exLeg = Number(ej.exchange_opened_ms || 0);
     const opened = Number(base.opened_at || 0);
-    if (signalTs > 0) return signalTs;
-    if (exLeg > 0) return exLeg;
+    const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
     if (exCol > 0) return exCol;
-    return opened;
+    if (exLeg > 0) return exLeg;
+    if (opened > 0) return opened;
+    if (signalTs > 0) return signalTs;
+    return 0;
+  }
+
+  function chartTimeScaleOptions() {
+    return {
+      visible: true,
+      timeVisible: true,
+      secondsVisible: false,
+      borderVisible: true,
+      borderColor: "#2c3544",
+      rightOffset: 8,
+      barSpacing: 7,
+      fixLeftEdge: false,
+      fixRightEdge: false,
+    };
+  }
+
+  function applyChartTimeScaleOptions() {
+    if (!chartApi) return;
+    try {
+      chartApi.applyOptions({
+        timeScale: chartTimeScaleOptions(),
+        rightPriceScale: { borderColor: "#2c3544", autoScale: true },
+        handleScroll: {
+          mouseWheel: true,
+          pressedMouseMove: true,
+          horzTouchDrag: true,
+          vertTouchDrag: true,
+        },
+        handleScale: {
+          axisPressedMouseMove: { time: true, price: true },
+          mouseWheel: true,
+          pinch: true,
+        },
+      });
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  /** X пикселей: точное время входа (биржа) внутри бара TF. */
+  function entryLineXCoordinate(rawMs) {
+    if (!chartApi || !rawMs || !lastCandleBars?.length) return null;
+    const interval = chartInterval;
+    const eventMs = utcSecFromRaw(rawMs) * 1000;
+    const stepMs = chartBarStepSec(interval) * 1000;
+    let idx = -1;
+    for (let i = 0; i < lastCandleBars.length; i += 1) {
+      const startMs = barUtcStartMs(lastCandleBars[i], interval);
+      if (eventMs >= startMs && eventMs < startMs + stepMs) {
+        idx = i;
+        break;
+      }
+    }
+    const timeScale = chartApi.timeScale();
+    if (idx < 0) {
+      const t = barTimeForEventMs(rawMs, interval) || snapToChartBarTime(rawMs, interval);
+      return t != null ? timeScale.timeToCoordinate(t) : null;
+    }
+    const bar = lastCandleBars[idx];
+    const x0 = timeScale.timeToCoordinate(bar.time);
+    if (x0 == null || !Number.isFinite(x0)) return null;
+    const startMs = barUtcStartMs(bar, interval);
+    const frac = Math.min(1, Math.max(0, (eventMs - startMs) / stepMs));
+    let x1 = null;
+    if (idx + 1 < lastCandleBars.length) {
+      x1 = timeScale.timeToCoordinate(lastCandleBars[idx + 1].time);
+    } else if (idx > 0) {
+      const xPrev = timeScale.timeToCoordinate(lastCandleBars[idx - 1].time);
+      if (xPrev != null && Number.isFinite(xPrev)) {
+        return x0 + (x0 - xPrev) * frac;
+      }
+    }
+    if (x1 != null && Number.isFinite(x1) && x1 !== x0) {
+      return x0 + (x1 - x0) * frac;
+    }
+    const spacing = Number(timeScale.options?.().barSpacing) || 7;
+    return x0 + spacing * frac;
   }
 
   /** Линия EMA60 (5m) на таймлайне графика (1m или 5m). */
@@ -1278,6 +1356,7 @@
     const isLong = base.side === "long";
     return {
       time,
+      eventMs: rawMs,
       side: base.side,
       position: isLong ? "belowBar" : "aboveBar",
       color: entrySideColor(base.side),
@@ -1336,14 +1415,16 @@
       clearEntryVerticalLine();
       return;
     }
-    const time = entryChartMarker?.time;
-    if (!time) {
+    const rawMs =
+      Number(entryChartMarker?.eventMs || 0) ||
+      entryMarkerRawMs(lastChartCtx || {});
+    if (!rawMs) {
       clearEntryVerticalLine();
       return;
     }
     let x = null;
     try {
-      x = chartApi.timeScale().timeToCoordinate(time);
+      x = entryLineXCoordinate(rawMs);
     } catch (_) {
       x = null;
     }
@@ -1359,6 +1440,10 @@
     if (entryVLineLabelEl) {
       entryVLineLabelEl.style.color = color;
       entryVLineLabelEl.style.borderColor = color;
+      const exMs =
+        Number(entryChartMarker?.eventMs || 0) ||
+        entryMarkerRawMs(lastChartCtx || {});
+      entryVLineLabelEl.textContent = exMs ? `Вход ${ts(exMs)}` : "Вход";
     }
   }
 
@@ -1415,7 +1500,11 @@
     const u = upnl == null || upnl === "" ? null : Number(upnl);
     const r = roe == null || roe === "" ? null : Number(roe);
     const sideCls = base.side === "long" ? "long" : base.side === "short" ? "short" : "";
-    const opened = Number(base.opened_at || 0);
+    const ejHud = parseEntryJson(base);
+    const opened =
+      Number(base.opened_at_exchange || 0) ||
+      Number(ejHud.exchange_opened_ms || 0) ||
+      Number(base.opened_at || 0);
     const protHud = chartProtectivePrice(base);
     if (hudEl) {
       hudEl.hidden = false;
@@ -1734,7 +1823,10 @@
   }
 
   function ensureChart(el) {
-    if (chartApi) return;
+    if (chartApi) {
+      applyChartTimeScaleOptions();
+      return;
+    }
     el.innerHTML = "";
     const w = el.clientWidth || el.parentElement?.clientWidth || 640;
     chartApi = window.LightweightCharts.createChart(el, {
@@ -1742,6 +1834,19 @@
       height: CHART_HEIGHT,
       layout: { background: { color: "#0f1419" }, textColor: "#9aa4b2" },
       grid: { vertLines: { color: "#1e2834" }, horzLines: { color: "#1e2834" } },
+      timeScale: chartTimeScaleOptions(),
+      rightPriceScale: { borderColor: "#2c3544", autoScale: true },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+      },
+      handleScale: {
+        axisPressedMouseMove: { time: true, price: true },
+        mouseWheel: true,
+        pinch: true,
+      },
     });
     chartSeries = chartApi.addCandlestickSeries({
       upColor: "#26a69a",
@@ -1962,11 +2067,16 @@
     ensureChart(el);
     if (chartApi && !chartScaleSubscribed) {
       chartScaleSubscribed = true;
-      chartApi.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      const ts = chartApi.timeScale();
+      ts.subscribeVisibleLogicalRangeChange(() => {
         lastChartVisualRefresh = Date.now();
         syncEntryVerticalLine();
       });
+      if (typeof ts.subscribeSizeChange === "function") {
+        ts.subscribeSizeChange(() => syncEntryVerticalLine());
+      }
     }
+    applyChartTimeScaleOptions();
     const prevVisibleRange =
       !resetView && chartApi
         ? chartApi.timeScale().getVisibleLogicalRange()
