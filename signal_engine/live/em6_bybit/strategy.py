@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import config
-from signal_engine.live.em6_bybit.broker import Em6BybitBroker
+from signal_engine.live.em6_bybit.broker import Em6BybitBroker, stop_command_ok
 from signal_engine.live.em6_bybit.history import (
     closed_stats_source_from_rows,
     load_closed_for_dashboard,
@@ -688,14 +688,12 @@ class Em6BybitStrategy:
         if ref <= 0:
             return
         floor = self._be_plus_floor_price(live)
-        live.be_plus_armed = True
-        live.be_plus_stop_price = floor
         try:
             if config.em6_bybit_use_nw_smoother():
                 resp = self.broker.set_stop_loss(
                     live.symbol, floor, side=live.side, ref_price=ref
                 )
-                live.stop_price = floor
+                new_stop = floor
             else:
                 gap = (
                     live.locked_trail_gap_roe
@@ -712,12 +710,15 @@ class Em6BybitStrategy:
                     gap,
                     entry_fee=fee,
                 )
-                live.stop_price = em6_bybit_stop_with_be_plus_floor(
+                new_stop = em6_bybit_stop_with_be_plus_floor(
                     live.side, trail_hint, floor
                 )
-            if resp.get("retCode") not in (0, "0", None):
-                log.warning("em6 bybit be+ %s: %s", live.symbol, resp)
+            if not stop_command_ok(resp):
+                log.warning("em6 bybit be+ not confirmed %s: %s", live.symbol, resp)
                 return
+            live.be_plus_armed = True
+            live.be_plus_stop_price = floor
+            live.stop_price = new_stop
             live.last_exchange_stop = live.stop_price
             self.store.update_open(
                 self._conn,
@@ -785,8 +786,8 @@ class Em6BybitStrategy:
             return
         try:
             resp = self._set_exchange_trailing(live, ref, target_gap)
-            if resp.get("retCode") not in (0, "0", None):
-                log.warning("em6 bybit stoch trail %s: %s", live.symbol, resp)
+            if not stop_command_ok(resp):
+                log.warning("em6 bybit stoch trail not confirmed %s: %s", live.symbol, resp)
                 return
             live.stoch_trail_armed = True
             live.locked_trail_gap_roe = target_gap
@@ -867,8 +868,10 @@ class Em6BybitStrategy:
             step, target_gap = nxt
             try:
                 resp = self._set_exchange_trailing(live, ref, target_gap)
-                if resp.get("retCode") not in (0, "0", None):
-                    log.warning("em6 bybit trailing %s: %s", live.symbol, resp)
+                if not stop_command_ok(resp):
+                    log.warning(
+                        "em6 bybit trailing not confirmed %s: %s", live.symbol, resp
+                    )
                     return
                 prev = live.last_trail_roe_pct if live.last_trail_roe_pct > 0 else initial
                 live.trail_ladder_step = step
@@ -952,7 +955,7 @@ class Em6BybitStrategy:
             tr = self.broker.set_stop_loss(
                 live.symbol, target, side=live.side, ref_price=mark
             )
-            if tr.get("retCode") in (0, "0", None):
+            if stop_command_ok(tr):
                 live.stop_price = target
                 live.last_exchange_stop = target
                 live.locked_trail_gap_roe = 0.0
@@ -1818,6 +1821,7 @@ class Em6BybitStrategy:
             if resp.get("retCode") not in (0, "0", None):
                 log.warning("em6 bybit open %s: %s", symbol, resp)
                 return
+            last_exchange_stop = 0.0
             if config.em6_bybit_use_nw_smoother():
                 stop = hard_stop_price(
                     side, price, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
@@ -1825,8 +1829,10 @@ class Em6BybitStrategy:
                 tr = self.broker.set_stop_loss(
                     symbol, stop, side=side, ref_price=price
                 )
-                if tr.get("retCode") not in (0, "0", None):
-                    log.warning("em6 bybit SL after open %s: %s", symbol, tr)
+                if stop_command_ok(tr):
+                    last_exchange_stop = stop
+                else:
+                    log.error("em6 bybit SL after open NOT confirmed %s: %s", symbol, tr)
             else:
                 stop = self._compute_stop_for(side, price, price, margin, qty)
                 tr = self.broker.set_trailing_stop_roe(
@@ -1835,8 +1841,12 @@ class Em6BybitStrategy:
                     side=side,
                     trail_roe_pct=em6_bybit_active_trail_roe_pct(0.0),
                 )
-                if tr.get("retCode") not in (0, "0", None):
-                    log.warning("em6 bybit trailing after open %s: %s", symbol, tr)
+                if stop_command_ok(tr):
+                    last_exchange_stop = stop
+                else:
+                    log.error(
+                        "em6 bybit trailing after open NOT confirmed %s: %s", symbol, tr
+                    )
         except Exception:
             log.exception("em6 bybit open %s", symbol)
             return
@@ -1856,7 +1866,7 @@ class Em6BybitStrategy:
                 "max_roe": 0.0,
                 "min_roe": 0.0,
                 "entry_order_id": link,
-                "last_exchange_stop": stop,
+                "last_exchange_stop": last_exchange_stop,
                 "entry_json": entry_json or {},
             },
         )
@@ -1875,7 +1885,7 @@ class Em6BybitStrategy:
             best_price=price,
             worst_price=price,
             opened_at=now_ms,
-            last_exchange_stop=stop,
+            last_exchange_stop=last_exchange_stop,
             last_trail_roe_pct=init_trail,
             locked_trail_gap_roe=init_trail,
             trail_ladder_step=0,

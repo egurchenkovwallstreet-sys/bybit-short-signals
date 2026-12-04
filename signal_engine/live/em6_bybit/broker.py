@@ -12,6 +12,26 @@ from signal_engine.live.em6_bybit.stops import trailing_stop_distance_price
 
 log = logging.getLogger(__name__)
 
+_STOP_CONFIRM_ATTEMPTS = 3
+_STOP_CONFIRM_SLEEP_S = 0.15
+
+
+def api_response_ok(resp: Any) -> bool:
+    if not isinstance(resp, dict):
+        return False
+    rc = resp.get("retCode")
+    if rc is None:
+        return True
+    try:
+        return int(rc) == 0
+    except (TypeError, ValueError):
+        return rc in (0, "0")
+
+
+def stop_command_ok(resp: dict[str, Any]) -> bool:
+    """API retCode=0 и стоп/трейл реально видны в get_positions."""
+    return api_response_ok(resp) and bool(resp.get("exchange_confirmed"))
+
 
 class Em6BybitBroker:
     def __init__(self) -> None:
@@ -236,6 +256,57 @@ class Em6BybitBroker:
             )
         return out
 
+    def position_by_symbol(self, symbol: str) -> dict[str, Any] | None:
+        for p in self.linear_positions():
+            if p.get("symbol") == symbol:
+                return p
+        return None
+
+    @staticmethod
+    def _price_on_tick(a: float, b: float, tick: float) -> bool:
+        tol = max(tick, 1e-12) * 1.5
+        return abs(a - b) <= tol
+
+    def _poll_position(
+        self, symbol: str, predicate: Any
+    ) -> tuple[bool, dict[str, Any] | None]:
+        last: dict[str, Any] | None = None
+        for attempt in range(_STOP_CONFIRM_ATTEMPTS):
+            if attempt:
+                time.sleep(_STOP_CONFIRM_SLEEP_S)
+            last = self.position_by_symbol(symbol)
+            if last and predicate(last):
+                return True, last
+        return False, last
+
+    def _enrich_stop_response(
+        self,
+        resp: Any,
+        *,
+        confirmed: bool,
+        pos: dict[str, Any] | None,
+        symbol: str,
+        kind: str,
+    ) -> dict[str, Any]:
+        out: dict[str, Any] = (
+            dict(resp) if isinstance(resp, dict) else {"retCode": -1, "raw": resp}
+        )
+        out["exchange_confirmed"] = confirmed
+        if pos is not None:
+            out["position_confirm"] = {
+                "stop_loss": pos.get("stop_loss"),
+                "trailing_stop": pos.get("trailing_stop"),
+            }
+        if api_response_ok(out) and not confirmed:
+            log.warning(
+                "em6 bybit %s stop not confirmed on exchange (%s): %s snap=%s",
+                symbol,
+                kind,
+                out.get("retMsg") or out.get("retCode"),
+                out.get("position_confirm"),
+            )
+        return out
+
     def _parse_closed_pnl_row(self, row: dict[str, Any]) -> dict[str, Any]:
         side_raw = str(row.get("side") or "")
         side = "long" if side_raw == "Buy" else "short"
@@ -448,18 +519,48 @@ class Em6BybitBroker:
         dist = max(dist, tick * 2)
         dist_s = self.format_price(symbol, dist)
         sl = "0"
+        expected_floor: float | None = None
         if floor_stop_price is not None and floor_stop_price > 0:
             floor = self.clamp_stop_for_exchange(
                 symbol, side, floor_stop_price, ref_price
             )
             sl = self.format_price(symbol, floor)
-        return self._client().set_trading_stop(
+            expected_floor = float(sl)
+        raw = self._client().set_trading_stop(
             category="linear",
             symbol=symbol,
             stopLoss=sl,
             trailingStop=dist_s,
             slTriggerBy="LastPrice",
             positionIdx=0,
+        )
+        expected_dist = float(dist_s)
+        confirmed = False
+        pos_snap: dict[str, Any] | None = None
+        if api_response_ok(raw):
+            _, tick = self._instrument(symbol)
+
+            def _trail_ok(p: dict[str, Any]) -> bool:
+                trail = float(p.get("trailing_stop") or 0)
+                if trail <= 0:
+                    return False
+                if not self._price_on_tick(trail, expected_dist, tick):
+                    return False
+                if expected_floor is not None:
+                    ex_sl = float(p.get("stop_loss") or 0)
+                    if ex_sl <= 0:
+                        return False
+                    if not self._price_on_tick(ex_sl, expected_floor, tick):
+                        return False
+                return True
+
+            confirmed, pos_snap = self._poll_position(symbol, _trail_ok)
+        return self._enrich_stop_response(
+            raw,
+            confirmed=confirmed,
+            pos=pos_snap,
+            symbol=symbol,
+            kind="trailing",
         )
 
     def open_market_with_stop(
@@ -497,13 +598,35 @@ class Em6BybitBroker:
     ) -> dict[str, Any]:
         stop_price = self.clamp_stop_for_exchange(symbol, side, stop_price, ref_price)
         stop_s = self.format_price(symbol, stop_price)
-        return self._client().set_trading_stop(
+        expected = float(stop_s)
+        raw = self._client().set_trading_stop(
             category="linear",
             symbol=symbol,
             stopLoss=stop_s,
             trailingStop="0",
             slTriggerBy="LastPrice",
             positionIdx=0,
+        )
+        confirmed = False
+        pos_snap: dict[str, Any] | None = None
+        if api_response_ok(raw):
+            _, tick = self._instrument(symbol)
+
+            def _sl_ok(p: dict[str, Any]) -> bool:
+                ex_sl = float(p.get("stop_loss") or 0)
+                if ex_sl <= 0:
+                    return False
+                if float(p.get("trailing_stop") or 0) > 0:
+                    return False
+                return self._price_on_tick(ex_sl, expected, tick)
+
+            confirmed, pos_snap = self._poll_position(symbol, _sl_ok)
+        return self._enrich_stop_response(
+            raw,
+            confirmed=confirmed,
+            pos=pos_snap,
+            symbol=symbol,
+            kind="stop_loss",
         )
 
     def fetch_closed_pnl(self, symbol: str, start_ms: int, *, limit: int = 100) -> list[dict[str, Any]]:
