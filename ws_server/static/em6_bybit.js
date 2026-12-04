@@ -1195,6 +1195,11 @@
   let lastChartCtx = null;
   let selectedChartSymbol = null;
   let chartLoadSeq = 0;
+  /** Блокирует лёгкий refresh пока полная перерисовка не дошла до свечей (не чистить оверлеи параллельно). */
+  let chartFullPaintActive = false;
+  function finishChartFullPaint(loadSeq) {
+    if (loadSeq === chartLoadSeq) chartFullPaintActive = false;
+  }
   let chartRefreshTimer = null;
   let chartViewKey = "";
   let lastCandleBars = [];
@@ -1361,6 +1366,7 @@
   }
 
   function notifyCandleCacheUpdated(symbol, interval, bars) {
+    if (chartFullPaintActive) return;
     if (
       symbol === selectedChartSymbol &&
       interval === chartInterval &&
@@ -2221,10 +2227,10 @@
   }
 
   async function refreshChartCandlesOnly() {
-    if (!selectedChartSymbol || !chartSeries) return;
+    if (!selectedChartSymbol || !chartSeries || chartFullPaintActive) return;
     const loadSeq = chartLoadSeq;
     const bars = await fetchCandles(selectedChartSymbol, chartInterval, true);
-    if (loadSeq !== chartLoadSeq) return;
+    if (loadSeq !== chartLoadSeq || chartFullPaintActive) return;
     if (isNwMode(lastData)) {
       for (const iv of NW_TF_PREFETCH) {
         if (iv !== chartInterval) {
@@ -2742,6 +2748,7 @@
     const el = document.getElementById("em6b-chart");
     if (!wrap || !el || !ctx || !window.LightweightCharts) return;
     const loadSeq = ++chartLoadSeq;
+    chartFullPaintActive = true;
     const base = enrichChartCtx(ctx);
     lastChartCtx = base;
     selectedChartSymbol = base.symbol;
@@ -2800,7 +2807,10 @@
 
     const refresh = !!forceRefresh;
     const { bars, bars5 } = await fetchCandlesPair(base.symbol, chartInterval, refresh);
-    if (loadSeq !== chartLoadSeq) return;
+    if (loadSeq !== chartLoadSeq) {
+      finishChartFullPaint(loadSeq);
+      return;
+    }
 
     const barsForChart =
       bars.length > 0
@@ -2813,15 +2823,25 @@
 
     if (resetView && !barsForChart.length) {
       title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel} — нет свечей (обновите позже)`;
+      finishChartFullPaint(loadSeq);
       return;
     }
 
+    const plotBarsInitial = bars.length ? bars : barsForChart;
     if (resetView) {
+      if (loadSeq !== chartLoadSeq) {
+        finishChartFullPaint(loadSeq);
+        return;
+      }
       lastChartVisualRefresh = Date.now();
       clearOverlays();
-      if (chartSeries) {
-        chartSeries.setData(barsForChart);
-        lastCandleBars = barsForChart;
+      if (loadSeq !== chartLoadSeq) {
+        finishChartFullPaint(loadSeq);
+        return;
+      }
+      if (chartSeries && plotBarsInitial.length) {
+        chartSeries.setData(plotBarsInitial);
+        lastCandleBars = plotBarsInitial;
       }
     }
 
@@ -2839,12 +2859,7 @@
           : " · NW bands"
         : " · EMA60 (5m) + сетка"
     }${upnlHint}`;
-    if (resetView) {
-      if (bars.length) {
-        chartSeries.setData(bars);
-        lastCandleBars = bars;
-      }
-    } else if (bars.length) {
+    if (!resetView && bars.length) {
       applyCandleBarUpdates(bars);
       lastCandleBars = bars;
     }
@@ -2922,7 +2937,10 @@
       hudEl.innerHTML += `<span class="em6b-chart-hud-warn">Нет bar_ts стрелки NW в журнале</span>`;
     }
 
-    if (loadSeq !== chartLoadSeq) return;
+    if (loadSeq !== chartLoadSeq) {
+      finishChartFullPaint(loadSeq);
+      return;
+    }
 
     const scaleExtras = [entry, mark, trailPx];
     if (resetView) {
@@ -2943,6 +2961,8 @@
       }
     }
     syncEntryVerticalLine();
+
+    finishChartFullPaint(loadSeq);
 
     if (nwOverlayPending) {
       void applyNwSmootherOverlay(
