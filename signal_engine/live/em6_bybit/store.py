@@ -591,6 +591,19 @@ class Em6BybitStore:
         self.record_stats_reset(conn, wallet_baseline_usd=wallet_baseline_usd)
         return n_trades, n_stats
 
+    def purge_all_journal(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        wallet_baseline_usd: float | None = None,
+    ) -> tuple[int, int]:
+        """Удалить все сделки NB1 (open+closed), stats и entry_research."""
+        conn.execute("DELETE FROM em6_bybit_entry_research")
+        n_stats = conn.execute("DELETE FROM em6_bybit_trade_stats").rowcount
+        n_trades = conn.execute("DELETE FROM em6_bybit_trades").rowcount
+        self.record_stats_reset(conn, wallet_baseline_usd=wallet_baseline_usd)
+        return n_trades, n_stats
+
     def get_meta(self, conn: sqlite3.Connection, key: str) -> str | None:
         row = conn.execute(
             "SELECT value FROM em6_bybit_meta WHERE key=?", (key,)

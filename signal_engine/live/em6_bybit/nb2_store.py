@@ -60,6 +60,11 @@ class Nb2Store:
     def _json(v: Any) -> str:
         return json.dumps(v or {}, ensure_ascii=False)
 
+    def purge_all(self, conn: sqlite3.Connection) -> int:
+        n = conn.execute("DELETE FROM nb2_trades").rowcount
+        conn.commit()
+        return n
+
     def insert_open(self, conn: sqlite3.Connection, row: dict[str, Any]) -> int:
         cur = conn.execute(
             """
