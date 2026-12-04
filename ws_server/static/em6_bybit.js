@@ -1616,6 +1616,8 @@
     return out;
   }
 
+  const ENTRY_MARKER_COLOR = "#00b4ff";
+
   function entrySideColor(side) {
     return side === "long" ? "#22c55e" : "#ef4444";
   }
@@ -1691,7 +1693,7 @@
       eventMs: rawMs,
       side: base.side,
       position: isLong ? "belowBar" : "aboveBar",
-      color: entrySideColor(base.side),
+      color: ENTRY_MARKER_COLOR,
       shape: isLong ? "arrowUp" : "arrowDown",
       text: `Вход ${fmtEntryPrice(entry)}`,
     };
@@ -1771,8 +1773,7 @@
       clearEntryVerticalLine();
       return;
     }
-    const side = lastChartCtx?.side || entryChartMarker?.side;
-    const color = entrySideColor(side === "long" || side === "short" ? side : lastChartCtx?.side);
+    const color = ENTRY_MARKER_COLOR;
     entryVLineEl.hidden = false;
     entryVLineEl.style.left = `${Math.round(x)}px`;
     entryVLineEl.style.borderLeftColor = color;
