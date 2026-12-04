@@ -1456,14 +1456,13 @@
   }
 
   function findCandidate(symbol) {
-    const main = (lastData?.candidates || []).find((r) => r.symbol === symbol);
-    if (main) return main;
-    const triple = (lastData?.triple_stoch_candidates || []).find(
-      (r) => r.symbol === symbol
-    );
-    if (triple) return triple;
-    return (lastData?.quad_stoch_candidates || []).find(
-      (r) => r.symbol === symbol
+    const sym = String(symbol || "");
+    const pick = (list) => (list || []).find((r) => r.symbol === sym);
+    return (
+      pick(lastData?.candidates) ||
+      pick(lastData?.nb2_candidates) ||
+      pick(lastData?.triple_stoch_candidates) ||
+      pick(lastData?.quad_stoch_candidates)
     );
   }
 
@@ -1602,6 +1601,9 @@
   function collectPrefetchCandidateSymbols(data) {
     const out = new Set();
     for (const c of data?.candidates || []) {
+      if (c?.symbol) out.add(c.symbol);
+    }
+    for (const c of data?.nb2_candidates || []) {
       if (c?.symbol) out.add(c.symbol);
     }
     for (const c of data?.triple_stoch_candidates || []) {
@@ -2401,7 +2403,8 @@
   async function refreshChartCandlesOnly() {
     if (!selectedChartSymbol || !chartSeries || chartFullPaintActive) return;
     const loadSeq = chartLoadSeq;
-    const bars = await fetchCandles(selectedChartSymbol, chartInterval, true);
+    const prevLen = lastCandleBars.length;
+    const bars = await fetchCandles(selectedChartSymbol, chartInterval, false);
     if (loadSeq !== chartLoadSeq || chartFullPaintActive) return;
     if (isNwMode(lastData)) {
       for (const iv of NW_TF_PREFETCH) {
@@ -2414,7 +2417,11 @@
     if (!live.length) return;
     if (bars.length) {
       applyCandleBarUpdates(bars);
-      lastCandleBars = bars;
+      if (bars.length !== prevLen) {
+        refitChartViewportAfterDataReset(bars.length ? bars : live);
+      }
+    } else if (live.length && chartApi) {
+      refitChartViewportAfterDataReset(live);
     }
     applyStochasticOverlay(live);
     const base = chartLiveCtx();
@@ -2742,6 +2749,31 @@
     requestAnimationFrame(resize);
   }
 
+  function refitChartViewportAfterDataReset(bars) {
+    if (!chartApi || !bars?.length) return;
+    const entryTime =
+      entryChartMarker?.time ||
+      (lastChartCtx
+        ? chartEntryBarTime(lastChartCtx, chartInterval)
+        : 0) ||
+      0;
+    try {
+      const ts = chartApi.timeScale();
+      const vr = ts.getVisibleLogicalRange();
+      if (vr && bars.length > 0 && vr.to > bars.length + 2) {
+        applyChartDefaultView(bars.length, entryTime);
+        return;
+      }
+      if (vr && bars.length > 0 && vr.from >= bars.length) {
+        applyChartDefaultView(bars.length, entryTime);
+        return;
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    applyChartDefaultView(bars.length, entryTime);
+  }
+
   function applyCandleBarUpdates(bars) {
     if (!chartSeries || !bars.length) return;
     const prev = lastCandleBars;
@@ -2755,6 +2787,7 @@
     if (!sameStart || bars.length < prev.length) {
       chartSeries.setData(bars);
       lastCandleBars = bars;
+      refitChartViewportAfterDataReset(bars);
       return;
     }
     if (bars.length === prev.length) {
