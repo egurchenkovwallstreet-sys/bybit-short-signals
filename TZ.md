@@ -53,7 +53,7 @@
 - После закрытия **entry_arrow** (по умолчанию **M3**, ~2 с пауза): поток **`em6-entry-scan`**, **`scan_stoch_entries_for_watch`**.
 - Только символы из watch; M15/4H не перекачиваются — из `entry_filters`.
 - Стрелка NW на **последней закрытой** свече entry_arrow в сторону претендента → рынок.
-- Сигнал не старше **`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`** (15 мин).
+- Сигнал не старше **`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`** (9 мин).
 - **Только входы по правилам бота**; чужие позиции на demo не подхватывать (`EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=0`).
 
 ## 3.1. Блок «3TF стох» (информативно)
@@ -69,10 +69,11 @@ M15+M30+1h %D в зоне ≤30 или ≥70; **4h не участвует**; н
 | Механизм | Условие |
 |----------|---------|
 | Размер | **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), макс. **`EM6_BYBIT_MAX_OPEN_TRADES`** (50) |
-| Жёсткий стоп | **`EM6_BYBIT_HARD_STOP_ROE`** (см. `config.py`, дефолт 30% ROE) |
-| Трейл ROE | с **+15%** max ROE, шаг **10%** |
-| **BE+** | max ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (10%) → стоп не ниже **`EM6_BYBIT_BE_PLUS_NET_ROE`**% net |
-| Stoch-trail | закрытые **M15**, %K (long ≥80 / short ≤20), **`EM6_BYBIT_STOCH_TRAIL_DIST_ROE`** |
+| Начальный SL | **−30% ROE** на бирже (`EM6_BYBIT_HARD_STOP_ROE`, дефолт 30) |
+| **BE+** | пик ROE ≥ **10%** → стоп не хуже **+1%** net (`BE_PLUS_ARM` / `BE_PLUS_NET`) |
+| Трейл ROE | пик ROE ≥ **20%** → trailing зазор **15%** (`TRAIL_BE_ARM` / `TRAIL_BE_DIST`) |
+| Stoch-trail | закрытый **M15**: экстремум %K против позиции → зазор trailing **10%** (`STOCH_TRAIL_*`) |
+| Разворот | противоположная NW-стрелка при открытой позиции → закрытие рынком (`nw_flip`) |
 
 Стопы на бирже: выставление с **подтверждением** и повторами (`broker.py`, `stops.py`); одна ступень трейла за тик; при пропаже trailing после BE+ — перевыставить.
 
