@@ -80,8 +80,11 @@ M15+M30+1h %D в зоне ≤30 или ≥70; **4h не участвует**; н
 
 ## 5. Журнал и статистика
 
-- SQLite: `em6_bybit_trades`, `entry_json`.
+- SQLite: `em6_bybit_trades`, `entry_json`; NB2 — `nb2_trades` (`nb2_store.py`).
 - Закрытые в UI: журнал бота после **`stats_reset`**, не полный дамп аккаунта (`EM6_BYBIT_STATS_JOURNAL_ONLY`, `history.py`, `closed_sync.py`).
+- Граница считается по meta **`stats_reset_ms`** / **`stats_since_ms`** и опционально **`wallet_baseline_usdt`** (`store.record_stats_reset`, `ensure_stats_since_ms`).
+- **Последний полный сброс журнала (NB1+NB2):** **04.12.2026 23:38:32 MSK** — `stats_reset_ms=1796416712542`, baseline ≈22820 USDT; см. **`PROGRESS.md`** и `scripts/em6_reset_all_trades.py`.
+- Повторный сброс на VPS: `PYTHONPATH=/opt/signals .venv/bin/python scripts/em6_reset_all_trades.py`.
 - API: **`GET /api/em6-bybit/stats`**, скрипт `scripts/export_em6_bybit_stats.py`.
 
 ## 6. Ключевые файлы
