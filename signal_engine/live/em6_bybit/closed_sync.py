@@ -42,6 +42,45 @@ def _needs_exchange_sync(row: dict[str, Any]) -> bool:
     return False
 
 
+def _close_pnl_from_journal_prices(row: dict[str, Any]) -> dict[str, float] | None:
+    """Оценка по стопу/экскурсии, если Bybit не отдаёт closed PnL и executions."""
+    reason = str(row.get("exit_reason") or "").lower().replace("_await_exchange", "")
+    if "stop" not in reason and reason not in ("trailing_stop", "initial_stop", "exchange"):
+        return None
+    entry = float(row.get("entry_price") or 0)
+    if entry <= 0:
+        return None
+    side = str(row.get("side") or "").lower()
+    exit_p = float(row.get("stop_price") or 0)
+    if exit_p <= 0:
+        ep = float(row.get("exit_price") or 0)
+        if ep > 0 and abs(ep - entry) / entry > 1e-5:
+            exit_p = ep
+    if exit_p <= 0:
+        exit_p = float(row.get("worst_price") or 0)
+    if exit_p <= 0:
+        return None
+    qty = float(row.get("qty") or 0)
+    margin = float(row.get("margin") or 0) or float(config.em6_bybit_margin_usd())
+    lev = int(row.get("leverage") or 0) or int(config.em6_bybit_leverage())
+    if qty <= 0 and margin > 0:
+        qty = margin * lev / entry
+    if qty <= 0:
+        return None
+    if side == "long":
+        pnl = (exit_p - entry) * qty
+    else:
+        pnl = (entry - exit_p) * qty
+    roe = (pnl / margin * 100.0) if margin > 0 else 0.0
+    closed_at = int(row.get("closed_at") or 0)
+    return {
+        "exit_price": exit_p,
+        "pnl_usd": round(pnl, 4),
+        "closed_at_ms": closed_at,
+        "roe_pct": round(roe, 2),
+    }
+
+
 def _match_journal_to_exchange(
     row: dict[str, Any],
     raw_rows: list[dict[str, Any]],
@@ -278,16 +317,29 @@ def sync_pending_closed_pnl(
             opened_ms=opened,
             closed_ms=closed or opened,
         )
-        if not ex_est:
+        if ex_est:
+            _write_exchange_close(
+                store,
+                conn,
+                row,
+                exit_p=float(ex_est["exit_price"]),
+                pnl=float(ex_est["pnl_usd"]),
+                closed_at=int(ex_est["closed_at_ms"]),
+                sync_src="executions",
+            )
+            updated += 1
+            continue
+        j_est = _close_pnl_from_journal_prices(row)
+        if not j_est:
             continue
         _write_exchange_close(
             store,
             conn,
             row,
-            exit_p=float(ex_est["exit_price"]),
-            pnl=float(ex_est["pnl_usd"]),
-            closed_at=int(ex_est["closed_at_ms"]),
-            sync_src="executions",
+            exit_p=float(j_est["exit_price"]),
+            pnl=float(j_est["pnl_usd"]),
+            closed_at=int(j_est["closed_at_ms"]),
+            sync_src="journal_stop",
         )
         updated += 1
     if updated:
