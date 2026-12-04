@@ -23,14 +23,34 @@ def main() -> None:
             raw = b._client().get_positions(
                 category="linear", settleCoin="USDT", limit=200
             )
+            print("get_positions_retCode", raw.get("retCode"), raw.get("retMsg"))
             plist = [
                 p
                 for p in (raw.get("result") or {}).get("list") or []
                 if float(p.get("size") or 0) != 0
             ]
+            linear = b.linear_positions()
+            print("linear_positions_helper", len(linear))
         except Exception as e:
             print("exchange_err", e)
     print("exchange_open", len(plist))
+
+    from signal_engine.live.em6_bybit.board import merge_public_snapshot
+    import redis as redis_mod
+
+    merged = merge_public_snapshot(engine_cache=None)
+    m = merged.get("summary") or {}
+    print(
+        "merge_ui",
+        {
+            "open_trades": m.get("open_trades"),
+            "nb1": m.get("nb1_open_trades"),
+            "nb2": m.get("nb2_open_trades"),
+            "data_source": m.get("data_source"),
+        },
+    )
+    print("merge_nb1_rows", len(merged.get("open_trades") or []))
+    print("merge_nb2_rows", len(merged.get("nb2_open_trades") or []))
 
     r = redis.Redis.from_url(config.REDIS_URL, decode_responses=True)
     snap = json.loads(r.get("em6_bybit:snapshot") or "{}")

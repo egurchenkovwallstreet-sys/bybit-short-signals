@@ -680,6 +680,7 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
             journal_opens,
         )
         out["open_trades"] = _merge_open_with_engine(ex_open, engine_opens)
+        out["summary"]["exchange_open_positions"] = len(ex_open)
         out["summary"]["open_trades"] = len(out["open_trades"])
         unreal_sum = round(
             sum(float(r.get("unrealised_pnl") or 0) for r in out["open_trades"]), 2
@@ -714,7 +715,7 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
 
 def snapshot_from_db_fallback() -> dict[str, Any]:
     broker = Em6BybitBroker()
-    if broker.configured():
+    if broker.api_available():
         return snapshot_from_exchange()
     closed = load_closed_for_dashboard(broker, limit=200)
     closed_stats = summary_from_closed(closed)

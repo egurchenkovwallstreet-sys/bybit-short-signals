@@ -221,42 +221,67 @@ class Em6BybitBroker:
         }
 
     def linear_positions(self) -> list[dict[str, Any]]:
-        resp = self._client().get_positions(category="linear", settleCoin="USDT")
+        """Все открытые linear USDT; Bybit default limit=20 — обязательна пагинация."""
         out: list[dict[str, Any]] = []
-        for p in (resp.get("result") or {}).get("list") or []:
-            size = float(p.get("size") or 0)
-            if size <= 0:
-                continue
-            side_raw = str(p.get("side") or "")
-            trail_raw = p.get("trailingStop") or "0"
-            trail = float(trail_raw) if trail_raw not in ("", "0") else 0.0
-            sl_raw = p.get("stopLoss") or "0"
-            sl = float(sl_raw) if sl_raw not in ("", "0") else 0.0
-            im_raw = p.get("positionIM") or p.get("positionIMByMp") or "0"
-            position_im = float(im_raw) if im_raw not in ("", "0") else 0.0
-            pv = float(p.get("positionValue") or 0)
-            out.append(
-                {
-                    "symbol": str(p.get("symbol")),
-                    "side": "long" if side_raw == "Buy" else "short",
-                    "size": size,
-                    "avg_price": float(p.get("avgPrice") or 0),
-                    "mark_price": float(p.get("markPrice") or 0),
-                    "stop_loss": sl,
-                    "trailing_stop": trail,
-                    "take_profit": float(p.get("takeProfit") or 0),
-                    "liq_price": float(p.get("liqPrice") or 0),
-                    "unrealised_pnl": float(p.get("unrealisedPnl") or 0),
-                    "cur_realised_pnl": float(p.get("curRealisedPnl") or 0),
-                    "position_value": pv,
-                    "position_im": position_im,
-                    "leverage": float(
-                        p.get("leverage") or config.em6_bybit_leverage()
-                    ),
-                    "open_time_ms": int(p.get("createdTime") or p.get("updatedTime") or 0),
-                    "position_updated_ms": int(p.get("updatedTime") or 0),
-                }
-            )
+        cursor = ""
+        while True:
+            kwargs: dict[str, Any] = {
+                "category": "linear",
+                "settleCoin": "USDT",
+                "limit": 200,
+            }
+            if cursor:
+                kwargs["cursor"] = cursor
+            resp = self._client().get_positions(**kwargs)
+            if int(resp.get("retCode") or -1) != 0:
+                log.warning(
+                    "get_positions: %s %s",
+                    resp.get("retCode"),
+                    resp.get("retMsg"),
+                )
+                if out:
+                    break
+                return []
+            for p in (resp.get("result") or {}).get("list") or []:
+                size = float(p.get("size") or 0)
+                if size <= 0:
+                    continue
+                side_raw = str(p.get("side") or "")
+                trail_raw = p.get("trailingStop") or "0"
+                trail = float(trail_raw) if trail_raw not in ("", "0") else 0.0
+                sl_raw = p.get("stopLoss") or "0"
+                sl = float(sl_raw) if sl_raw not in ("", "0") else 0.0
+                im_raw = p.get("positionIM") or p.get("positionIMByMp") or "0"
+                position_im = float(im_raw) if im_raw not in ("", "0") else 0.0
+                pv = float(p.get("positionValue") or 0)
+                out.append(
+                    {
+                        "symbol": str(p.get("symbol")),
+                        "side": "long" if side_raw == "Buy" else "short",
+                        "size": size,
+                        "avg_price": float(p.get("avgPrice") or 0),
+                        "mark_price": float(p.get("markPrice") or 0),
+                        "stop_loss": sl,
+                        "trailing_stop": trail,
+                        "take_profit": float(p.get("takeProfit") or 0),
+                        "liq_price": float(p.get("liqPrice") or 0),
+                        "unrealised_pnl": float(p.get("unrealisedPnl") or 0),
+                        "cur_realised_pnl": float(p.get("curRealisedPnl") or 0),
+                        "position_value": pv,
+                        "position_im": position_im,
+                        "leverage": float(
+                            p.get("leverage") or config.em6_bybit_leverage()
+                        ),
+                        "open_time_ms": int(
+                            p.get("createdTime") or p.get("updatedTime") or 0
+                        ),
+                        "position_updated_ms": int(p.get("updatedTime") or 0),
+                    }
+                )
+            result = resp.get("result") or {}
+            cursor = str(result.get("nextPageCursor") or "")
+            if not cursor:
+                break
         return out
 
     def position_by_symbol(self, symbol: str) -> dict[str, Any] | None:
