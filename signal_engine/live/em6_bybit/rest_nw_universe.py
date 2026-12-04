@@ -749,25 +749,27 @@ def scan_stoch_entries_for_watch(
     log.info("em6 entry scan start: %s symbols (M5 NW)", len(watch))
     entries: list[NwArrowSignal] = []
     for cand in watch:
+        pack15 = fetch_klines_ohlc(http, cand.symbol, interval=stoch_iv, limit=need)
         pack5 = fetch_klines_ohlc(http, cand.symbol, interval=arrow_iv, limit=need)
-        if pack5 is None:
+        if pack15 is None or pack5 is None:
             continue
+        s_closes, s_stamps, s_highs, s_lows = pack15
         a_closes, a_stamps, a_highs, a_lows = pack5
         sig = nw_last_closed_arrow_signal(
             cand.symbol,
             now_ms,
             required_side=cand.side,
             stoch_interval=stoch_iv,
-            stoch_closes=[],
-            stoch_timestamps=[],
-            stoch_highs=[],
-            stoch_lows=[],
+            stoch_closes=s_closes,
+            stoch_timestamps=s_stamps,
+            stoch_highs=s_highs,
+            stoch_lows=s_lows,
             arrow_interval=arrow_iv,
             arrow_closes=a_closes,
             arrow_timestamps=a_stamps,
             arrow_highs=a_highs,
             arrow_lows=a_lows,
-            stoch_prefill=cand.entry_filters,
+            stoch_prefill=None,
         )
         if sig is None:
             continue

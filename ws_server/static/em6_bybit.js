@@ -715,7 +715,7 @@
       <td>${fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
       <td>$${num(r.notional_usd)}</td>
       <td>${num(r.margin)}</td>
-      <td>${ts(r.opened_at)}</td>
+      <td>${ts(openPositionEventMs(r))}</td>
     </tr>`;
   }
 
@@ -1462,27 +1462,26 @@
     return true;
   }
 
-  /** Время входа для графика: signal_bar → журнал opened_at → биржа. */
+  /** Время входа на графике: для открытой позиции — только биржа. */
+  function openPositionEventMs(base) {
+    if (!base) return 0;
+    const ex = Number(base.opened_at_exchange || 0);
+    const opened = Number(base.opened_at || 0);
+    if (ex > 0) return ex;
+    if (opened > 0) return opened;
+    const ej = parseEntryJson(base);
+    return Number(ej.exchange_opened_ms || 0);
+  }
+
   function chartEntryEventMs(base) {
     if (!base) return 0;
+    if (base.kind === "open" || (Number(base.entry_price) > 0 && base.mark_price != null)) {
+      return openPositionEventMs(base);
+    }
     const ej = parseEntryJson(base);
     const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
-    const opened = Number(base.opened_at || 0);
-    const exCol = Number(base.opened_at_exchange || 0);
-    const exLeg = Number(ej.exchange_opened_ms || 0);
-    const exchangeMs = exCol > 0 ? exCol : exLeg;
     if (signalTs > 0) return signalTs;
-    if (opened > 0) {
-      if (
-        exchangeMs > 0 &&
-        Math.abs(exchangeMs - opened) > CHART_ENTRY_MAX_EX_SKEW_MS
-      ) {
-        return opened;
-      }
-      return opened;
-    }
-    if (exchangeMs > 0) return exchangeMs;
-    return 0;
+    return openPositionEventMs(base);
   }
 
   function canShowChartEntry(base) {
@@ -1638,8 +1637,10 @@
     if (open && kind !== "candidate") {
       out.kind = "open";
       Object.assign(out, open);
+      out.opened_at = openPositionEventMs(open);
     } else if (kind === "open" && open) {
       Object.assign(out, open);
+      out.opened_at = openPositionEventMs(open);
     }
     if ((!out.ema60 || out.ema60 <= 0) && cand?.ema60) out.ema60 = cand.ema60;
     if (!out.peak_stretch && cand?.peak_stretch) out.peak_stretch = cand.peak_stretch;

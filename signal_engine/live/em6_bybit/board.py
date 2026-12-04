@@ -273,32 +273,79 @@ def snapshot_from_exchange(*, closed_limit: int = 200) -> dict[str, Any]:
     }
 
 
+def _parse_open_entry_json(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            v = json.loads(raw)
+            return dict(v) if isinstance(v, dict) else {}
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+# Сигнал NW не старше 20 мин до createdTime позиции на бирже.
+_OPEN_SIGNAL_MAX_LAG_MS = 20 * 60 * 1000
+
+
+def _strip_stale_open_meta(row: dict[str, Any], ex_opened_ms: int) -> None:
+    """Не тащить в живую позицию старый signal_bar / журнал из прошлых сделок."""
+    if ex_opened_ms <= 0:
+        return
+    sb = int(row.get("signal_bar_ts") or 0)
+    ej = _parse_open_entry_json(row.get("entry_json"))
+    sb_ej = int(ej.get("signal_bar_ts") or 0)
+    if sb_ej > 0:
+        sb = sb_ej
+    min_sb = ex_opened_ms - _OPEN_SIGNAL_MAX_LAG_MS
+    if sb > 0 and sb < min_sb:
+        row.pop("signal_bar_ts", None)
+        ej.pop("signal_bar_ts", None)
+        ej.pop("exchange_opened_ms", None)
+        ej.pop("journal_synced_ms", None)
+    if ej:
+        row["entry_json"] = ej
+    elif "entry_json" in row:
+        row["entry_json"] = {}
+
+
 def _merge_open_with_engine(
     exchange_rows: list[dict[str, Any]], engine_rows: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
+    """Открытые позиции: цена/время/размер с биржи; мета бота только если не из прошлого."""
     by_sym = {str(r["symbol"]): r for r in engine_rows if r.get("symbol")}
     merged: list[dict[str, Any]] = []
     for er in exchange_rows:
         sym = str(er["symbol"])
         eng = by_sym.get(sym)
-        if not eng:
-            orphan = dict(er)
-            orphan["adopted"] = False
-            orphan["entry_order_id"] = orphan.get("entry_order_id") or ""
-            _apply_stop_rule_label(orphan)
-            merged.append(orphan)
-            continue
         row = dict(er)
-        for key in (
-            "entry_json",
-            "signal_bar_ts",
-            "entry_order_id",
-            "opened_at_exchange",
-            "unrealised_pnl",
-            "roe_pct",
-        ):
-            if eng.get(key) not in (None, "", 0, 0.0, []):
-                row[key] = eng[key]
+        ex_opened = int(row.get("opened_at") or 0)
+        row["opened_at_exchange"] = ex_opened
+        row["opened_at"] = ex_opened
+        if not eng:
+            row["adopted"] = False
+            row["entry_order_id"] = ""
+            row.pop("signal_bar_ts", None)
+            row.pop("entry_json", None)
+            _apply_stop_rule_label(row)
+            merged.append(row)
+            continue
+        from signal_engine.live.em6_bybit.strategy import Em6BybitStrategy
+
+        oid = str(eng.get("entry_order_id") or "")
+        bot_opened = int(eng.get("opened_at") or 0)
+        row["opened_at_bot"] = bot_opened
+        row["entry_order_id"] = oid
+        row["adopted"] = not Em6BybitStrategy._is_bot_managed_open(
+            oid, bot_opened_ms=bot_opened, exchange_opened_ms=ex_opened
+        )
+        if eng.get("entry_json") is not None:
+            row["entry_json"] = eng.get("entry_json")
+        sb_eng = int(eng.get("signal_bar_ts") or 0)
+        if sb_eng > 0:
+            row["signal_bar_ts"] = sb_eng
+        _strip_stale_open_meta(row, ex_opened)
         for key in ("max_roe", "min_roe"):
             if eng.get(key) is None:
                 continue
@@ -307,25 +354,6 @@ def _merge_open_with_engine(
                 row[key] = max(val, 0.0)
             else:
                 row[key] = min(val, float(row.get("roe_pct") or 0))
-        from signal_engine.live.em6_bybit.strategy import Em6BybitStrategy
-
-        oid = str(eng.get("entry_order_id") or row.get("entry_order_id") or "")
-        bot_opened = int(eng.get("opened_at") or 0)
-        ex_opened = int(row.get("opened_at") or eng.get("opened_at_exchange") or 0)
-        bot_managed = Em6BybitStrategy._is_bot_managed_open(
-            oid, bot_opened_ms=bot_opened, exchange_opened_ms=ex_opened
-        )
-        if bot_managed:
-            row["opened_at"] = bot_opened or ex_opened
-        elif ex_opened > 0:
-            row["opened_at"] = ex_opened
-        elif bot_opened:
-            row["opened_at"] = bot_opened
-        row["opened_at_exchange"] = ex_opened
-        row["entry_order_id"] = oid
-        row["adopted"] = bool(eng and not bot_managed)
-        if eng and eng.get("entry_json") is not None:
-            row["entry_json"] = eng["entry_json"]
         _apply_stop_rule_label(row)
         merged.append(row)
     return merged
