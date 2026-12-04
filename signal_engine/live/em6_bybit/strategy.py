@@ -1590,13 +1590,28 @@ class Em6BybitStrategy:
         entry_p = float(live.entry_price if live else row.get("entry_price") or 0)
         exit_p = entry_p
         pnl: float | None = None
-        if self.broker.configured() and opened_at and entry_p > 0:
+        if self.broker.api_available() and opened_at and entry_p > 0:
             ex = self.broker.match_closed_pnl(
                 symbol,
                 opened_at,
                 entry_p,
                 closed_at_ms=now,
             )
+            if not ex:
+                side_s = str(live.side if live else row.get("side") or "")
+                margin_est = float(live.margin if live else row.get("margin") or 0)
+                qty_est = float(live.qty if live else row.get("qty") or 0)
+                if qty_est <= 0 and margin_est > 0:
+                    qty_est = margin_est * float(config.em6_bybit_leverage()) / entry_p
+                ex = self.broker.close_pnl_from_executions(
+                    symbol,
+                    side_s,
+                    entry_price=entry_p,
+                    qty=qty_est,
+                    margin=margin_est or float(config.em6_bybit_margin_usd()),
+                    opened_ms=opened_at,
+                    closed_ms=now,
+                )
             if ex and ex.get("exit_price"):
                 exit_p = float(ex["exit_price"])
                 pnl = float(ex.get("pnl_usd") or 0)
@@ -1696,6 +1711,7 @@ class Em6BybitStrategy:
         if self._conn is None:
             return
         sync_pending_closed_pnl(self.broker, self.store, self._conn, limit=500)
+        sync_pending_closed_pnl(self.broker, self.nb2_store, self._conn, limit=500)
         sync_orphan_bot_closed_from_exchange(
             self.broker, self.store, self.nb2_store, self._conn, limit=200
         )
@@ -1706,6 +1722,9 @@ class Em6BybitStrategy:
         if self._conn is None:
             return False
         for row in self.store.list_trades(self._conn, "closed", 200):
+            if _needs_exchange_sync(row):
+                return True
+        for row in self.nb2_store.list_trades(self._conn, "closed", 200):
             if _needs_exchange_sync(row):
                 return True
         return False

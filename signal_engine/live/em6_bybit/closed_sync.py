@@ -129,6 +129,7 @@ def _write_exchange_close(
     exit_p: float,
     pnl: float,
     closed_at: int,
+    sync_src: str = "exchange_pnl",
 ) -> None:
     margin = float(row.get("margin") or 0) or float(config.em6_bybit_margin_usd())
     roe = (pnl / margin * 100.0) if margin > 0 else None
@@ -149,7 +150,7 @@ def _write_exchange_close(
             "stop_price": row.get("stop_price"),
             "best_price": row.get("best_price"),
             "worst_price": row.get("worst_price"),
-            "exit_json": {"sync": "exchange_pnl", "bulk": True},
+            "exit_json": {"sync": sync_src, "bulk": True},
         },
     )
 
@@ -252,15 +253,40 @@ def sync_pending_closed_pnl(
             updated += 1
             continue
         hit2 = _match_journal_by_close_time(work, raw, used) if raw else None
-        if not hit2:
+        if hit2:
+            _write_exchange_close(
+                store,
+                conn,
+                row,
+                exit_p=float(hit2.get("avgExitPrice") or 0),
+                pnl=float(hit2.get("closedPnl") or 0),
+                closed_at=Em6BybitBroker._closed_pnl_event_ms(hit2),
+            )
+            updated += 1
+            continue
+        margin = float(row.get("margin") or 0) or float(config.em6_bybit_margin_usd())
+        qty = float(row.get("qty") or 0)
+        if qty <= 0 and margin > 0 and entry > 0:
+            qty = margin * float(config.em6_bybit_leverage()) / entry
+        ex_est = broker.close_pnl_from_executions(
+            sym,
+            str(row.get("side") or ""),
+            entry_price=entry,
+            qty=qty,
+            margin=margin,
+            opened_ms=opened,
+            closed_ms=closed or opened,
+        )
+        if not ex_est:
             continue
         _write_exchange_close(
             store,
             conn,
             row,
-            exit_p=float(hit2.get("avgExitPrice") or 0),
-            pnl=float(hit2.get("closedPnl") or 0),
-            closed_at=Em6BybitBroker._closed_pnl_event_ms(hit2),
+            exit_p=float(ex_est["exit_price"]),
+            pnl=float(ex_est["pnl_usd"]),
+            closed_at=int(ex_est["closed_at_ms"]),
+            sync_src="executions",
         )
         updated += 1
     if updated:

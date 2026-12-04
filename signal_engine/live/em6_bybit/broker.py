@@ -423,6 +423,7 @@ class Em6BybitBroker:
                 "category": "linear",
                 "limit": min(100, want - len(collected)),
                 "endTime": end_time,
+                "settleCoin": "USDT",
             }
             if start_ms is not None:
                 kwargs["startTime"] = max(0, start_ms)
@@ -1017,6 +1018,89 @@ class Em6BybitBroker:
             "exit_price": float(row.get("avgExitPrice") or 0),
             "pnl_usd": float(row.get("closedPnl") or 0),
             "closed_at_ms": evt,
+        }
+
+    def close_pnl_from_executions(
+        self,
+        symbol: str,
+        side: str,
+        *,
+        entry_price: float,
+        qty: float,
+        margin: float,
+        opened_ms: int,
+        closed_ms: int,
+    ) -> dict[str, float] | None:
+        """Если get_closed_pnl пустой — оценка по исполнениям закрытия (Demo)."""
+        sym = str(symbol or "")
+        if not sym or entry_price <= 0 or qty <= 0 or closed_ms <= 0:
+            return None
+        close_side = "Sell" if str(side).lower() == "long" else "Buy"
+        start = max(0, min(opened_ms, closed_ms) - 120_000)
+        end = closed_ms + 180_000
+        try:
+            resp = self._client().get_executions(
+                category="linear",
+                symbol=sym,
+                startTime=start,
+                endTime=end,
+                limit=100,
+            )
+        except Exception:
+            log.exception("em6 close exec scan %s", sym)
+            return None
+        rows = list((resp.get("result") or {}).get("list") or [])
+        fills: list[tuple[float, float, int]] = []
+        for row in rows:
+            if str(row.get("execType") or "") != "Trade":
+                continue
+            if str(row.get("side") or "") != close_side:
+                continue
+            try:
+                px = float(row.get("execPrice") or 0)
+                q = float(row.get("execQty") or 0)
+                t = int(row.get("execTime") or 0)
+            except (TypeError, ValueError):
+                continue
+            if px <= 0 or q <= 0 or t <= 0:
+                continue
+            if t < opened_ms - 60_000:
+                continue
+            fills.append((px, q, t))
+        if not fills:
+            return None
+        fee_sum = 0.0
+        for row in rows:
+            if str(row.get("execType") or "") != "Trade":
+                continue
+            if str(row.get("side") or "") != close_side:
+                continue
+            t = int(row.get("execTime") or 0)
+            if t < opened_ms - 60_000 or t > end:
+                continue
+            try:
+                fee_sum += float(row.get("execFee") or 0)
+            except (TypeError, ValueError):
+                pass
+        qty_sum = sum(q for _, q, _ in fills)
+        if qty_sum <= 0:
+            return None
+        exit_avg = sum(px * q for px, q, _ in fills) / qty_sum
+        closed_at = max(t for _, _, t in fills)
+        ep = float(entry_price)
+        q_use = min(float(qty), qty_sum)
+        if str(side).lower() == "long":
+            pnl = (exit_avg - ep) * q_use
+        else:
+            pnl = (ep - exit_avg) * q_use
+        # Bybit execFee signed: costs reduce PnL
+        pnl -= fee_sum
+        roe = (pnl / margin * 100.0) if margin > 0 else 0.0
+        return {
+            "exit_price": exit_avg,
+            "pnl_usd": round(pnl, 4),
+            "closed_at_ms": closed_at,
+            "roe_pct": round(roe, 2),
         }
 
     def close_market(self, symbol: str, side: str, qty: float, link: str) -> dict[str, Any]:

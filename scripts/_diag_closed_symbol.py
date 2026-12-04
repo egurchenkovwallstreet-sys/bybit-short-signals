@@ -20,9 +20,14 @@ def main() -> None:
     b = Em6BybitBroker()
     print("api_available", b.api_available())
     ex = b.fetch_closed_pnl(sym, 0, limit=5)
-    print("exchange_rows", len(ex))
+    print("exchange_rows_symbol", len(ex))
     for row in ex[:3]:
         print("ex", row)
+    bulk = b._fetch_closed_pnl_pages(start_ms=None, max_rows=100, symbol=None)
+    hit = [r for r in bulk if str(r.get("symbol") or "") == sym]
+    print("bulk_total", len(bulk), "sym_in_bulk", len(hit))
+    if hit:
+        print("bulk_sample", hit[0])
     for label, store in ("nb1", Em6BybitStore()), ("nb2", Nb2Store()):
         conn = store.open()
         try:
