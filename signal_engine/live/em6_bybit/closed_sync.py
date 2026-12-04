@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time
@@ -15,7 +16,21 @@ from signal_engine.live.em6_bybit.store import Em6BybitStore
 
 log = logging.getLogger(__name__)
 
-ENTRY_TOL = 0.045  # slippage / partial fills on demo
+ENTRY_TOL = 0.08  # slippage / partial fills on demo
+
+
+def _row_opened_ms(row: dict[str, Any]) -> int:
+    ej = row.get("entry_json")
+    if isinstance(ej, str) and ej.strip():
+        try:
+            ej = json.loads(ej)
+        except json.JSONDecodeError:
+            ej = {}
+    if isinstance(ej, dict):
+        o = int(ej.get("entry_fill_ms") or 0)
+        if o > 0:
+            return o
+    return int(row.get("opened_at") or 0)
 
 
 def _needs_exchange_sync(row: dict[str, Any]) -> bool:
@@ -33,7 +48,7 @@ def _match_journal_to_exchange(
     used: set[str],
 ) -> dict[str, Any] | None:
     sym = str(row.get("symbol") or "")
-    opened = int(row.get("opened_at") or 0)
+    opened = _row_opened_ms(row)
     closed = int(row.get("closed_at") or 0)
     entry = float(row.get("entry_price") or 0)
     if not sym or opened <= 0 or entry <= 0:
@@ -71,6 +86,39 @@ def _match_journal_to_exchange(
     return best[1]
 
 
+def _write_exchange_close(
+    store: Em6BybitStore | Nb2Store,
+    conn: sqlite3.Connection,
+    row: dict[str, Any],
+    *,
+    exit_p: float,
+    pnl: float,
+    closed_at: int,
+) -> None:
+    margin = float(row.get("margin") or 0) or float(config.em6_bybit_margin_usd())
+    roe = (pnl / margin * 100.0) if margin > 0 else None
+    reason = str(row.get("exit_reason") or "trailing_stop").replace(
+        "_await_exchange", ""
+    )
+    store.close_trade(
+        conn,
+        int(row["id"]),
+        {
+            "closed_at": closed_at or int(row.get("closed_at") or time.time() * 1000),
+            "exit_price": exit_p,
+            "exit_reason": reason or "exchange",
+            "pnl_usd": pnl,
+            "roe_pct": roe,
+            "max_roe": row.get("max_roe"),
+            "min_roe": row.get("min_roe"),
+            "stop_price": row.get("stop_price"),
+            "best_price": row.get("best_price"),
+            "worst_price": row.get("worst_price"),
+            "exit_json": {"sync": "exchange_pnl", "bulk": True},
+        },
+    )
+
+
 def sync_pending_closed_pnl(
     broker: Em6BybitBroker,
     store: Em6BybitStore,
@@ -80,7 +128,8 @@ def sync_pending_closed_pnl(
 ) -> int:
     if not broker.api_available():
         return 0
-    rows = store.list_trades(conn, "closed", limit)
+    fetch_lim = min(max(limit, 500), 1500)
+    rows = store.list_trades(conn, "closed", fetch_lim)
     pending = [r for r in rows if _needs_exchange_sync(r)]
     if not pending:
         return 0
@@ -91,9 +140,21 @@ def sync_pending_closed_pnl(
         sym = str(r.get("symbol") or "")
         if sym:
             by_sym.setdefault(sym, []).append(r)
-    for sym, grp in list(by_sym.items())[:80]:
+    stats_since = resolve_stats_since_ms()
+    for sym in by_sym:
+        sym_start = min(_row_opened_ms(r) for r in by_sym[sym])
+        if stats_since > 0:
+            sym_start = max(sym_start, stats_since - 600_000)
         try:
-            page = broker._fetch_closed_pnl_pages(start_ms=None, max_rows=200, symbol=sym)
+            page = broker._fetch_closed_pnl_pages(
+                start_ms=max(0, sym_start - 600_000),
+                max_rows=200,
+                symbol=sym,
+            )
+            if not page:
+                page = broker._fetch_closed_pnl_pages(
+                    start_ms=None, max_rows=200, symbol=sym
+                )
         except Exception:
             log.exception("em6 bybit: closed_pnl %s", sym)
             continue
@@ -104,49 +165,65 @@ def sync_pending_closed_pnl(
             seen_raw.add(key)
             raw.append(row)
     if not raw:
-        oldest = min(int(r["opened_at"]) for r in pending) - 600_000
+        oldest = min(_row_opened_ms(r) for r in pending) - 600_000
         try:
-            raw = broker._fetch_closed_pnl_pages(start_ms=oldest, max_rows=500)
+            raw = broker._fetch_closed_pnl_pages(start_ms=max(0, oldest), max_rows=500)
         except Exception:
             log.exception("em6 bybit: bulk closed_pnl")
-            return 0
-    if not raw:
-        return 0
+            raw = []
     used: set[str] = set()
     updated = 0
     for row in pending:
-        hit = _match_journal_to_exchange(row, raw, used)
-        if not hit:
+        opened = _row_opened_ms(row)
+        sym = str(row.get("symbol") or "")
+        entry = float(row.get("entry_price") or 0)
+        closed = int(row.get("closed_at") or 0)
+        work = {**row, "opened_at": opened}
+        hit = _match_journal_to_exchange(work, raw, used) if raw else None
+        if hit:
+            exit_p = float(hit.get("avgExitPrice") or 0)
+            pnl = float(hit.get("closedPnl") or 0)
+            closed_at = Em6BybitBroker._closed_pnl_event_ms(hit)
+            _write_exchange_close(
+                store,
+                conn,
+                row,
+                exit_p=exit_p,
+                pnl=pnl,
+                closed_at=closed_at,
+            )
+            updated += 1
             continue
-        exit_p = float(hit.get("avgExitPrice") or 0)
-        pnl = float(hit.get("closedPnl") or 0)
-        closed_at = Em6BybitBroker._closed_pnl_event_ms(hit)
-        margin = float(row.get("margin") or 0)
-        roe = (pnl / margin * 100.0) if margin > 0 else None
-        reason = str(row.get("exit_reason") or "trailing_stop").replace(
-            "_await_exchange", ""
+        pack = broker.match_closed_pnl(
+            sym,
+            opened,
+            entry,
+            closed_at_ms=closed or None,
+            used_keys=used,
         )
-        store.close_trade(
+        if not pack:
+            continue
+        _write_exchange_close(
+            store,
             conn,
-            int(row["id"]),
-            {
-                "closed_at": closed_at or int(row.get("closed_at") or time.time() * 1000),
-                "exit_price": exit_p,
-                "exit_reason": reason or "exchange",
-                "pnl_usd": pnl,
-                "roe_pct": roe,
-                "max_roe": row.get("max_roe"),
-                "min_roe": row.get("min_roe"),
-                "stop_price": row.get("stop_price"),
-                "best_price": row.get("best_price"),
-                "worst_price": row.get("worst_price"),
-                "exit_json": {"sync": "exchange_pnl", "bulk": True},
-            },
+            row,
+            exit_p=float(pack["exit_price"]),
+            pnl=float(pack["pnl_usd"]),
+            closed_at=int(pack["closed_at_ms"]),
         )
         updated += 1
     if updated:
         invalidate_closed_cache()
         log.info("em6 bybit: PnL с биржи для %s/%s ожидавших строк", updated, len(pending))
+    elif pending:
+        sample = ", ".join(
+            sorted({str(r.get("symbol") or "") for r in pending[:12]})
+        )
+        log.warning(
+            "em6 bybit: не сопоставлено %s закрытых с Bybit (например %s)",
+            len(pending),
+            sample,
+        )
     return updated
 
 

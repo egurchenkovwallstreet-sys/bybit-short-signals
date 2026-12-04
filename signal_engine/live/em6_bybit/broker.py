@@ -1002,7 +1002,7 @@ class Em6BybitBroker:
             avg_ent = float(row.get("avgEntryPrice") or 0)
             if avg_ent <= 0:
                 continue
-            if abs(avg_ent - entry_price) / avg_ent > 0.045:
+            if abs(avg_ent - entry_price) / avg_ent > 0.08:
                 continue
             target = closed_at_ms if closed_at_ms is not None else opened_at_ms
             dist = abs(evt - target)

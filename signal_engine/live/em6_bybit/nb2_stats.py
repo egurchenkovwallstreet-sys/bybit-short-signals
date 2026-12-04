@@ -4,8 +4,32 @@ from __future__ import annotations
 
 from typing import Any
 
-from signal_engine.live.em6_bybit.history import summary_from_closed
+import json
+import time
+
+import config
+from signal_engine.live.em6_bybit.broker import Em6BybitBroker
+from signal_engine.live.em6_bybit.history import (
+    enrich_journal_with_exchange,
+    filter_exchange_closed_rows,
+    resolve_stats_since_ms,
+    summary_from_closed,
+)
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
+
+
+def _nb2_opened_ms(row: dict[str, Any]) -> int:
+    ej = row.get("entry_json")
+    if isinstance(ej, str) and ej.strip():
+        try:
+            ej = json.loads(ej)
+        except json.JSONDecodeError:
+            ej = {}
+    if isinstance(ej, dict):
+        o = int(ej.get("entry_fill_ms") or 0)
+        if o > 0:
+            return o
+    return int(row.get("opened_at") or 0)
 
 
 def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
@@ -22,6 +46,7 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
     for row in raw:
         pnl = row.get("pnl_usd")
         roe = row.get("roe_pct")
+        margin = float(row.get("margin") or 0) or float(config.em6_bybit_margin_usd())
         out.append(
             {
                 "trade_id": int(row["id"]),
@@ -31,17 +56,39 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
                 "exit_price": float(row.get("exit_price") or 0),
                 "pnl_usd": round(float(pnl), 4) if pnl is not None else None,
                 "roe_pct": round(float(roe), 2) if roe is not None else None,
-                "margin": float(row.get("margin") or 0) or None,
+                "margin": round(margin, 4) if margin > 0 else None,
                 "max_roe": row.get("max_roe"),
                 "min_roe": row.get("min_roe"),
-                "opened_at": int(row.get("opened_at") or 0),
+                "opened_at": _nb2_opened_ms(row),
                 "closed_at": int(row.get("closed_at") or 0),
                 "exit_reason": str(row.get("exit_reason") or "journal"),
                 "entry_order_id": str(row.get("entry_order_id") or ""),
+                "entry_json": row.get("entry_json"),
                 "source": "nb2_journal",
                 "strategy_line": "nb2",
             }
         )
+    broker = Em6BybitBroker()
+    if broker.api_available() and out:
+        stats_since = resolve_stats_since_ms()
+        window_ms = max(int(time.time() * 1000) - stats_since, 3_600_000)
+        start_ms = int(time.time() * 1000) - window_ms
+        if stats_since > start_ms:
+            start_ms = stats_since
+        syms = sorted({str(r.get("symbol") or "") for r in out if r.get("symbol")})
+        try:
+            raw_ex = broker.list_recent_closed_pnl(
+                start_ms=start_ms,
+                limit=min(500, limit * 2),
+                symbols=syms[:40] or None,
+            )
+            exchange = filter_exchange_closed_rows(raw_ex, stats_since)
+            out = enrich_journal_with_exchange(out, exchange)
+            for r in out:
+                if r.get("source") == "bybit":
+                    r["strategy_line"] = "nb2"
+        except Exception:
+            pass
     out.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
     return out[:limit]
 

@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 
 _closed_cache: dict[str, Any] = {"at": 0.0, "rows": []}
 _closed_sync_at: float = 0.0
-_CLOSED_SYNC_SEC = 25.0
+_CLOSED_SYNC_SEC = 12.0
 
 
 def invalidate_closed_cache() -> None:
@@ -267,10 +267,6 @@ def _journal_matches_exchange(j: dict[str, Any], ex: dict[str, Any]) -> bool:
     jc = int(j.get("closed_at") or 0)
     ec = int(ex.get("closed_at") or 0)
     if jc and ec and abs(jc - ec) > 3_600_000:
-        return False
-    side_j = str(j.get("side") or "").lower()
-    side_e = str(ex.get("side") or "").lower()
-    if side_j and side_e and side_j != side_e:
         return False
     return True
 
