@@ -110,13 +110,13 @@ EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)
 EM6_BYBIT_NW_MAE_LEN = _env_int("EM6_BYBIT_NW_MAE_LEN", 499)
 EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
-# Таймфрейм стоха/флэта/претендента (M15) и отдельно NW-стрелка входа (M3).
+# Таймфрейм стоха/флэта/претендента (M15) и отдельно NW-стрелка входа (по умолчанию M5).
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
-EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
+EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
-# NW smoother: вход только по последней закрытой свече entry_arrow (по умолчанию M3); сигнал старше 15 мин — пропуск.
+# NW smoother: вход только по последней закрытой свече entry_arrow (по умолчанию M5); сигнал старше 15 мин — пропуск.
 EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
     "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 900_000
 )
@@ -264,8 +264,8 @@ def em6_bybit_entry_interval() -> str:
 
 
 def em6_bybit_entry_arrow_interval() -> str:
-    iv = str(EM6_BYBIT_ENTRY_ARROW_INTERVAL or "3").strip()
-    return iv if iv in ("3", "5", "15", "30") else "3"
+    iv = str(EM6_BYBIT_ENTRY_ARROW_INTERVAL or "5").strip()
+    return iv if iv in ("3", "5", "15", "30") else "5"
 
 
 def em6_bybit_htf_interval() -> str:
@@ -297,7 +297,7 @@ def em6_bybit_arrow_bar_ms() -> int:
         "240": 14_400_000,
         "D": 86_400_000,
     }
-    return step.get(em6_bybit_entry_arrow_interval(), 180_000)
+    return step.get(em6_bybit_entry_arrow_interval(), 300_000)
 
 
 def em6_bybit_nw_flat_bars() -> int:

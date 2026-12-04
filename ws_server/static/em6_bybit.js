@@ -84,7 +84,7 @@
   let ema60Series = null;
   let lineSeries = [];
   let nwSmootherSeries = null;
-  let chartInterval = "3";
+  let chartInterval = "5";
   let stochKSeries = null;
   let stochDSeries = null;
   let stochPriceLines = [];
@@ -645,7 +645,7 @@
         s.watch_count ?? 0
       }</div><span class="hint em6b-patch-watch-hint">${watchScanHintText(s)}</span></div>
       <div class="paper-card em6b-metric-card"><span class="label">Номинал</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
-      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">%D M15 · ${chartTfLabel(s.entry_arrow_interval || "5")}</span></div>
     `;
     el.innerHTML = `
       <div class="em6b-balance-band">
@@ -1024,7 +1024,7 @@
         ...col,
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
-    const arrLbl = chartTfLabel(s.entry_arrow_interval || "3");
+    const arrLbl = chartTfLabel(s.entry_arrow_interval || "5");
     if (title) title.textContent = `Претенденты (%D M15 + 4h, вход NW ${arrLbl})`;
     const statusText = candidateStatusText(s, cands, cols, watchScan);
     if (candStatus && candStatus.textContent !== statusText) {
@@ -1051,14 +1051,14 @@
   let entryVLineLabelEl = null;
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
-  const NW_CHART_INTERVALS = new Set(["3", "15", "30", "60", "240"]);
+  const NW_CHART_INTERVALS = new Set(["3", "5", "15", "30", "60", "240"]);
   const MAX_NW_ARROWS = 60;
   const CHART_VISIBLE_BARS = 180;
   const CHART_HEIGHT = 720;
   const candleCache = new Map();
   const candleCacheAt = new Map();
   const ema60Cache = new Map();
-  const NW_TF_PREFETCH = ["3", "15", "30", "60", "240"];
+  const NW_TF_PREFETCH = ["3", "5", "15", "30", "60", "240"];
   const CANDLE_CACHE_STALE_MS = 45_000;
   const PREFETCH_CONCURRENCY = 4;
   const prefetchQueue = [];
@@ -1099,8 +1099,8 @@
   }
 
   function entryArrowInterval() {
-    const iv = String(lastData?.summary?.entry_arrow_interval || "3").trim();
-    return NW_CHART_INTERVALS.has(iv) ? iv : "3";
+    const iv = String(lastData?.summary?.entry_arrow_interval || "5").trim();
+    return NW_CHART_INTERVALS.has(iv) ? iv : "5";
   }
 
   function entryArrowTfLabel() {
@@ -2779,7 +2779,7 @@
     const data = stabilizeBoardSnapshot(raw);
     preserveUiScroll(() => {
       if (isNwMode(data) && !lastData) {
-        chartInterval = String(data.summary?.entry_arrow_interval || "3");
+        chartInterval = String(data.summary?.entry_arrow_interval || "5");
       }
       lastData = data;
       renderSummary(data);
