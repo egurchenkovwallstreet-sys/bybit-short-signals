@@ -898,12 +898,6 @@
       renderCandidatesFull(data, cands, cols);
     }
     bindChartClicks();
-    const pickSyms = [
-      ...cands.map((c) => c.symbol),
-      ...(data.triple_stoch_candidates || []).map((c) => c.symbol),
-      ...(data.quad_stoch_candidates || []).map((c) => c.symbol),
-    ];
-    prefetchChartForSymbols(pickSyms, 18);
   }
   let lastChartCtx = null;
   let selectedChartSymbol = null;
@@ -927,8 +921,15 @@
   const CHART_VISIBLE_BARS = 180;
   const CHART_HEIGHT = 720;
   const candleCache = new Map();
+  const candleCacheAt = new Map();
   const ema60Cache = new Map();
-  let prefetchChartGen = 0;
+  const NW_TF_PREFETCH = ["5", "15", "30", "60", "240"];
+  const CANDLE_CACHE_STALE_MS = 45_000;
+  const PREFETCH_CONCURRENCY = 4;
+  const prefetchQueue = [];
+  const prefetchInflight = new Set();
+  let prefetchActive = 0;
+  let prefetchWarmTimer = null;
   const CHART_GRID_LINE_CAP = 55;
   const GRID_FLOOR_PCT = 6;
   const GRID_STEP_PCT = 0.5;
@@ -1023,19 +1024,58 @@
     });
   }
 
+  function candleCacheKey(symbol, interval) {
+    return `${symbol}:${interval}`;
+  }
+
+  function candleCacheFresh(key, maxAgeMs = CANDLE_CACHE_STALE_MS) {
+    const at = candleCacheAt.get(key) || 0;
+    return candleCache.has(key) && Date.now() - at < maxAgeMs;
+  }
+
+  function notifyCandleCacheUpdated(symbol, interval, bars) {
+    if (
+      symbol === selectedChartSymbol &&
+      interval === chartInterval &&
+      chartSeries &&
+      bars?.length
+    ) {
+      applyCandleBarUpdates(bars);
+      const trade = findOpenTrade(symbol);
+      if (trade && lastChartCtx) {
+        const mark =
+          Number(trade.mark_price) > 0
+            ? Number(trade.mark_price)
+            : Number(bars[bars.length - 1].close);
+        clearPriceLinesOnly();
+        paintTradePriceLines({ ...lastChartCtx, ...trade, kind: "open" }, mark);
+      }
+      syncEntryVerticalLine();
+    }
+  }
+
   async function fetchCandles(symbol, interval, forceRefresh) {
-    const bars = interval === "1" ? "360" : isNwChartInterval(interval) ? "500" : "240";
-    const key = `${symbol}:${interval}`;
-    if (!forceRefresh && candleCache.has(key)) {
+    const barLimit =
+      interval === "1" ? "360" : isNwChartInterval(interval) ? "500" : "240";
+    const key = candleCacheKey(symbol, interval);
+    if (!forceRefresh && candleCacheFresh(key)) {
       return candleCache.get(key);
     }
-    const q = new URLSearchParams({ interval, bars, refresh: forceRefresh ? "1" : "0" });
+    const q = new URLSearchParams({
+      interval,
+      bars: barLimit,
+      refresh: forceRefresh ? "1" : "0",
+    });
     const resp = await fetch(`/api/klines/${encodeURIComponent(symbol)}?${q}`);
-    if (!resp.ok) return [];
+    if (!resp.ok) return candleCache.get(key) || [];
     const payload = await resp.json();
     const parsed = parseCandleBars(payload.candles || payload.klines || [], interval);
-    if (parsed.length) candleCache.set(key, parsed);
-    return parsed;
+    if (parsed.length) {
+      candleCache.set(key, parsed);
+      candleCacheAt.set(key, Date.now());
+      notifyCandleCacheUpdated(symbol, interval, parsed);
+    }
+    return parsed.length ? parsed : candleCache.get(key) || [];
   }
 
   async function fetchCandlesPair(symbol, interval, forceRefresh) {
@@ -1050,28 +1090,112 @@
     return { bars, bars5 };
   }
 
-  function prefetchChartForSymbols(symbols, limit = 12) {
-    const gen = ++prefetchChartGen;
-    const iv =
-      isNwMode(lastData) && !isNwChartInterval(chartInterval) ? "60" : chartInterval;
-    const list = [...new Set(symbols.filter(Boolean))].filter(
-      (s) => s !== selectedChartSymbol
+  function collectPrefetchCandidateSymbols(data) {
+    const out = new Set();
+    for (const c of data?.candidates || []) {
+      if (c?.symbol) out.add(c.symbol);
+    }
+    for (const c of data?.triple_stoch_candidates || []) {
+      if (c?.symbol) out.add(c.symbol);
+    }
+    for (const c of data?.quad_stoch_candidates || []) {
+      if (c?.symbol) out.add(c.symbol);
+    }
+    return [...out];
+  }
+
+  function enqueueCandlePrefetch(symbol, interval, priority, refresh) {
+    const sym = String(symbol || "");
+    const iv = String(interval || "");
+    if (!sym || !isNwChartInterval(iv)) return;
+    const key = candleCacheKey(sym, iv);
+    if (prefetchInflight.has(key)) return;
+    const needRefresh = refresh || !candleCacheFresh(key);
+    if (!needRefresh) return;
+    let job = { symbol: sym, interval: iv, priority, refresh: !!refresh, key };
+    const idx = prefetchQueue.findIndex((j) => j.key === key);
+    if (idx >= 0) {
+      const prev = prefetchQueue[idx];
+      prev.priority = Math.min(prev.priority, priority);
+      prev.refresh = prev.refresh || job.refresh;
+      prefetchQueue.sort(comparePrefetchJobs);
+      return;
+    }
+    prefetchQueue.push(job);
+    prefetchQueue.sort(comparePrefetchJobs);
+    drainCandlePrefetch();
+  }
+
+  function comparePrefetchJobs(a, b) {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    const ia = NW_TF_PREFETCH.indexOf(a.interval);
+    const ib = NW_TF_PREFETCH.indexOf(b.interval);
+    if (ia !== ib) return ia - ib;
+    return a.key.localeCompare(b.key);
+  }
+
+  function drainCandlePrefetch() {
+    while (prefetchActive < PREFETCH_CONCURRENCY && prefetchQueue.length) {
+      const job = prefetchQueue.shift();
+      if (!job) break;
+      if (prefetchInflight.has(job.key)) continue;
+      if (!job.refresh && candleCacheFresh(job.key)) continue;
+      prefetchActive += 1;
+      prefetchInflight.add(job.key);
+      void fetchCandles(job.symbol, job.interval, job.refresh)
+        .catch(() => {})
+        .finally(() => {
+          prefetchInflight.delete(job.key);
+          prefetchActive -= 1;
+          drainCandlePrefetch();
+        });
+    }
+  }
+
+  /** Открытые — все TF, приоритет 0; претенденты — все TF, приоритет 1. */
+  function scheduleEm6CandlePrefetch(data, { refreshStale = false } = {}) {
+    if (!data || !isNwMode(data)) return;
+    const openSyms = [
+      ...new Set((data.open_trades || []).map((t) => t.symbol).filter(Boolean)),
+    ];
+    const openSet = new Set(openSyms);
+    const candSyms = collectPrefetchCandidateSymbols(data).filter(
+      (s) => !openSet.has(s)
     );
-    let n = 0;
-    for (const sym of list) {
-      if (n >= limit) break;
-      const k1 = `${sym}:${iv}`;
-      const k5 = `${sym}:5`;
-      if (!candleCache.has(k1)) {
-        n += 1;
-        void fetchCandles(sym, iv, false);
-      }
-      if (iv !== "5" && !candleCache.has(k5)) {
-        n += 1;
-        void fetchCandles(sym, "5", false);
+
+    for (const sym of openSyms) {
+      for (const iv of NW_TF_PREFETCH) {
+        enqueueCandlePrefetch(sym, iv, 0, refreshStale);
       }
     }
-    void gen;
+    for (const sym of candSyms) {
+      for (const iv of NW_TF_PREFETCH) {
+        enqueueCandlePrefetch(sym, iv, 1, refreshStale);
+      }
+    }
+    if (selectedChartSymbol) {
+      for (const iv of NW_TF_PREFETCH) {
+        enqueueCandlePrefetch(selectedChartSymbol, iv, 0, refreshStale);
+      }
+    }
+  }
+
+  function prefetchChartForSymbols(symbols) {
+    if (!isNwMode(lastData)) return;
+    for (const sym of [...new Set((symbols || []).filter(Boolean))]) {
+      for (const iv of NW_TF_PREFETCH) {
+        enqueueCandlePrefetch(sym, iv, 0, false);
+      }
+    }
+  }
+
+  function startEm6CandleWarmLoop() {
+    if (prefetchWarmTimer) return;
+    prefetchWarmTimer = setInterval(() => {
+      const view = document.getElementById("view-em6-bybit");
+      if (!view || view.hidden || !lastData) return;
+      scheduleEm6CandlePrefetch(lastData, { refreshStale: true });
+    }, CANDLE_CACHE_STALE_MS);
   }
 
   function stretchAtPrice(price, ema) {
@@ -1586,7 +1710,14 @@
 
   async function refreshChartCandlesOnly() {
     if (!selectedChartSymbol || !chartSeries) return;
-    const bars = await fetchCandles(selectedChartSymbol, chartInterval, false);
+    const bars = await fetchCandles(selectedChartSymbol, chartInterval, true);
+    if (isNwMode(lastData)) {
+      for (const iv of NW_TF_PREFETCH) {
+        if (iv !== chartInterval) {
+          enqueueCandlePrefetch(selectedChartSymbol, iv, 0, true);
+        }
+      }
+    }
     if (!bars.length) return;
     applyCandleBarUpdates(bars);
     const trade = findOpenTrade(selectedChartSymbol);
@@ -2374,7 +2505,6 @@
       patchTradeTable(open, OPEN_TABLE_SHELL, openSorted, rowOpen, 12);
       bindChartClicks();
       markChartSelectedRow(selectedChartSymbol);
-      prefetchChartForSymbols(openSorted.map((r) => r.symbol), 8);
     }
     if (closed) {
       const closedSorted = [...(data.closed_trades || [])].sort((a, b) => {
@@ -2411,6 +2541,7 @@
       renderSummary(data);
       renderCandidates(data);
       renderTables(data);
+      scheduleEm6CandlePrefetch(data, { refreshStale: true });
       const now = Date.now();
       if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
         lastChartCandleRefresh = now;
@@ -2432,8 +2563,11 @@
     onSnapshot,
     onTab() {
       fetchFallback();
+      startEm6CandleWarmLoop();
     },
   };
+
+  startEm6CandleWarmLoop();
 
   setInterval(() => {
     const view = document.getElementById("view-em6-bybit");
