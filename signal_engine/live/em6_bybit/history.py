@@ -391,6 +391,59 @@ def infer_strategy_line(
     return "nb1"
 
 
+def _apply_journal_meta_to_closed(
+    row: dict[str, Any], journal_row: dict[str, Any]
+) -> None:
+    if journal_row.get("exit_reason"):
+        row["exit_reason"] = journal_row["exit_reason"]
+    for k in ("max_roe", "min_roe", "entry_order_id", "entry_json", "trade_id"):
+        if journal_row.get(k) not in (None, "", 0):
+            row[k] = journal_row[k]
+    if journal_row.get("opened_at"):
+        row["opened_at"] = journal_row["opened_at"]
+
+
+def _merge_dashboard_exchange_first(
+    journal: list[dict[str, Any]],
+    exchange: list[dict[str, Any]],
+    *,
+    stats_since_ms: int,
+    broker: Em6BybitBroker | None = None,
+) -> list[dict[str, Any]]:
+    """После сброса: PnL только с Bybit; журнал — метаданные без дублей."""
+    used_j: set[int] = set()
+    out: list[dict[str, Any]] = []
+    for ex in exchange:
+        if stats_since_ms > 0 and int(ex.get("closed_at") or 0) < stats_since_ms:
+            continue
+        row = dict(ex)
+        row["source"] = "bybit"
+        for i, j in enumerate(journal):
+            if i in used_j:
+                continue
+            if _journal_matches_exchange(j, ex):
+                used_j.add(i)
+                _apply_journal_meta_to_closed(row, j)
+                break
+        row["strategy_line"] = infer_strategy_line(row, broker)
+        out.append(row)
+    for i, j in enumerate(journal):
+        if i in used_j:
+            continue
+        if stats_since_ms > 0 and int(j.get("closed_at") or 0) < stats_since_ms:
+            continue
+        oid = str(j.get("entry_order_id") or "")
+        if not (oid.startswith("e6b-") or oid.startswith("e6b2-")):
+            continue
+        if j.get("pnl_usd") is None:
+            continue
+        row = dict(j)
+        row.setdefault("source", "local")
+        row["strategy_line"] = infer_strategy_line(row, broker)
+        out.append(row)
+    return sort_closed_trades_rows(out)
+
+
 def merge_dashboard_closed(
     journal: list[dict[str, Any]],
     exchange: list[dict[str, Any]],
@@ -398,6 +451,11 @@ def merge_dashboard_closed(
     broker: Em6BybitBroker | None = None,
 ) -> list[dict[str, Any]]:
     """Закрытые для UI/статистики: PnL с Bybit + мета журнала; все сделки бота с Demo."""
+    stats_since = resolve_stats_since_ms()
+    if stats_since > 0 and exchange:
+        return _merge_dashboard_exchange_first(
+            journal, exchange, stats_since_ms=stats_since, broker=broker
+        )
     enriched = enrich_journal_with_exchange(journal, exchange)
     seen: set[str] = set()
     for r in enriched:
@@ -417,13 +475,7 @@ def merge_dashboard_closed(
                 matched = j
                 break
         if matched:
-            if matched.get("exit_reason"):
-                row["exit_reason"] = matched["exit_reason"]
-            for k in ("max_roe", "min_roe", "entry_order_id", "entry_json", "trade_id"):
-                if matched.get(k) not in (None, "", 0):
-                    row[k] = matched[k]
-            if matched.get("opened_at"):
-                row["opened_at"] = matched["opened_at"]
+            _apply_journal_meta_to_closed(row, matched)
         line = infer_strategy_line(row, broker)
         row["strategy_line"] = line
         if line == "nb2":
