@@ -618,6 +618,52 @@
     return panelN > 0 ? `в списке ${panelN} шт` : "в списке 0 шт";
   }
 
+  function generalCandidateStats(data) {
+    const s = data.summary || {};
+    const nb1Panel = candidatePanelSymbolCount(data.candidates, data.candidate_columns);
+    const nb2Panel = candidatePanelSymbolCount(data.nb2_candidates, data.nb2_columns);
+    return {
+      nb1Count: nb1Panel > 0 ? nb1Panel : Number(s.watch_count ?? 0),
+      nb2Count: nb2Panel > 0 ? nb2Panel : Number(s.nb2_queue_count ?? 0),
+      nb1Hint: candidateStatusText(
+        s,
+        data.candidates,
+        data.candidate_columns,
+        !!s.watch_scan_in_progress
+      ),
+      nb2Hint: nb2StatusText(s, data.nb2_candidates || []),
+    };
+  }
+
+  function buildGeneralMetricsCards(data) {
+    const s = data.summary || {};
+    const pnlClosed = Number(s.total_pnl_closed ?? 0);
+    const pnlOpen = Number(s.total_unrealised_pnl || 0);
+    const marginAvail = Number(s.wallet_available ?? 0);
+    const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
+    const openTotal = Number(s.open_trades ?? 0);
+    const nb1Open = Number(s.nb1_open_trades ?? 0);
+    const nb2Open = Number(s.nb2_open_trades ?? 0);
+    const cand = generalCandidateStats(data);
+    const pf = pfText({
+      profit_factor: s.profit_factor,
+      profit_factor_infinite: s.profit_factor_infinite,
+    });
+    return `
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Открыто</span><div class="value em6b-patch-open">${openTotal} / ${s.max_open_trades ?? 50}</div><span class="hint em6b-patch-open-split">NB1 ${nb1Open} · NB2 ${nb2Open}</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div><span class="hint em6b-patch-closed-split">NB1 ${s.nb1_closed_trades ?? 0} · NB2 ${s.nb2_closed_trades ?? 0}</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Profit factor</span><div class="value em6b-patch-pf">${pf}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--line-nb1"><span class="label">PnL NB1</span><div class="value em6b-patch-pnl-nb1 ${pnlClass(s.nb1_pnl_closed)}">$${num(s.nb1_pnl_closed ?? 0)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--line-nb2"><span class="label">PnL NB2</span><div class="value em6b-patch-pnl-nb2 ${pnlClass(s.nb2_pnl_closed)}">$${num(s.nb2_pnl_closed ?? 0)}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--cand-nb1"><span class="label">Претенденты NB1</span><div class="value em6b-patch-cand-nb1">${cand.nb1Count}</div><span class="hint em6b-patch-cand-nb1-hint">${cand.nb1Hint}</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--cand-nb2"><span class="label">Претенденты NB2</span><div class="value em6b-patch-cand-nb2">${cand.nb2Count}</div><span class="hint em6b-patch-cand-nb2-hint">${cand.nb2Hint}</span></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-nw"><span class="label">NW · номинал</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}× · вход ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>`;
+  }
+
   function tripleStochStatusText(s, rows) {
     const n = rows?.length ?? 0;
     const scan = !!s.watch_scan_in_progress;
@@ -779,6 +825,35 @@
     );
     setVal(".em6b-patch-upnl", `$${num(pnlOpen)}`, pnlClass(pnlOpen));
     setVal(".em6b-patch-pnl-closed", `$${num(pnlClosed)}`, pnlClass(pnlClosed));
+    setVal(
+      ".em6b-patch-pnl-nb1",
+      `$${num(s.nb1_pnl_closed ?? 0)}`,
+      pnlClass(s.nb1_pnl_closed)
+    );
+    setVal(
+      ".em6b-patch-pnl-nb2",
+      `$${num(s.nb2_pnl_closed ?? 0)}`,
+      pnlClass(s.nb2_pnl_closed)
+    );
+    setVal(
+      ".em6b-patch-pf",
+      pfText({
+        profit_factor: s.profit_factor,
+        profit_factor_infinite: s.profit_factor_infinite,
+      }),
+      null
+    );
+    const cand = generalCandidateStats(data);
+    setVal(".em6b-patch-cand-nb1", String(cand.nb1Count), null);
+    setVal(".em6b-patch-cand-nb2", String(cand.nb2Count), null);
+    const candHint1 = el.querySelector(".em6b-patch-cand-nb1-hint");
+    if (candHint1 && candHint1.textContent !== cand.nb1Hint) {
+      candHint1.textContent = cand.nb1Hint;
+    }
+    const candHint2 = el.querySelector(".em6b-patch-cand-nb2-hint");
+    if (candHint2 && candHint2.textContent !== cand.nb2Hint) {
+      candHint2.textContent = cand.nb2Hint;
+    }
     setVal(".em6b-patch-open", `${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}`, null);
     setVal(".em6b-patch-closed", `${s.closed_trades ?? 0}`, null);
     setVal(".em6b-patch-wr", pct(s.win_rate), null);
@@ -881,22 +956,7 @@
     const marginAvail = Number(s.wallet_available ?? 0);
     const marginText = marginAvail > 0 ? `$${num(marginAvail)}` : "—";
     const perf = s.performance || {};
-    const openTotal = Number(s.open_trades ?? 0);
-    const nb1Open = Number(s.nb1_open_trades ?? 0);
-    const nb2Open = Number(s.nb2_open_trades ?? 0);
-    const metricsCards = `
-      <div class="paper-card em6b-metric-card"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Profit factor</span><div class="value">${pfText({ profit_factor: s.profit_factor, profit_factor_infinite: s.profit_factor_infinite })}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Открыто</span><div class="value em6b-patch-open">${openTotal} / ${s.max_open_trades ?? 50}</div><span class="hint em6b-patch-open-split">NB1 ${nb1Open} · NB2 ${nb2Open}</span></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div><span class="hint em6b-patch-closed-split">NB1 ${s.nb1_closed_trades ?? 0} · NB2 ${s.nb2_closed_trades ?? 0}</span></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">PnL закрытых (всего)</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Сессия Δ (equity − baseline)</span><div class="value em6b-patch-session-pnl ${pnlClass(s.session_pnl_usd)}">$${num(s.session_pnl_usd ?? 0)}</div><span class="hint">вкл. uPnL открытых</span></div>
-      <div class="paper-card em6b-metric-card"><span class="label">PnL NB1 / NB2</span><div class="value em6b-patch-pnl-lines"><span class="${pnlClass(s.nb1_pnl_closed)}">$${num(s.nb1_pnl_closed ?? 0)}</span> · <span class="${pnlClass(s.nb2_pnl_closed)}">$${num(s.nb2_pnl_closed ?? 0)}</span></div></div>
-      <div class="paper-card em6b-metric-card"><span class="label">Номинал</span><div class="value">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}×</div></div>
-      <div class="paper-card em6b-metric-card em6b-metric-nw"><span class="label">NW</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">вход ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>
-    `;
+    const metricsCards = buildGeneralMetricsCards(data);
     el.innerHTML = `
       <div class="em6b-balance-band">
         <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src || " "}</span></div>
