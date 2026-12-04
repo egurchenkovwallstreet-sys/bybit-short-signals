@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 """Один раз: журнал закрытых ↔ Bybit после сброса статистики."""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.closed_sync import reconcile_journal_with_exchange
 from signal_engine.live.em6_bybit.history import (
