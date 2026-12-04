@@ -522,8 +522,10 @@ def performance_periods(
         wins = sum(1 for r in subset if float(r.get("pnl_usd") or 0) > 0)
         n = len(subset)
         realized = round(float(pnl), 2)
+        session_pnl: float | None = None
         if session_total and wallet_baseline_usd and wallet_equity_usd:
-            pnl_show = round(float(wallet_equity_usd) - float(wallet_baseline_usd), 2)
+            session_pnl = round(float(wallet_equity_usd) - float(wallet_baseline_usd), 2)
+            pnl_show = session_pnl
             base = float(wallet_baseline_usd)
             ret = round(100.0 * pnl_show / base, 2) if base > 0 else 0.0
         else:
@@ -531,7 +533,7 @@ def performance_periods(
             ret = _period_return_pct(
                 pnl_show, wallet_baseline_usd or wallet_usdt, 0.0
             )
-        return {
+        out: dict[str, float | int | bool | None] = {
             "pnl_usd": pnl_show,
             "realized_pnl_usd": realized,
             "unrealised_pnl_usd": u if session_total else 0.0,
@@ -541,26 +543,14 @@ def performance_periods(
             "closed_trades": n,
             "win_rate": round(100.0 * wins / n, 1) if n else 0.0,
         }
+        if session_pnl is not None:
+            out["session_pnl_usd"] = session_pnl
+        return out
 
     pnl_day = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, day0)), 2)
     pnl_week = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, week0)), 2)
     pnl_month = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, month0)), 2)
     pnl_epoch = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
-    exchange_synced = rows and all(
-        str(r.get("source") or "") == "bybit" for r in rows
-    )
-    if (
-        wallet_baseline_usd is not None
-        and wallet_equity_usd is not None
-        and not exchange_synced
-    ):
-        session_pnl = round(float(wallet_equity_usd) - float(wallet_baseline_usd), 2)
-        gap = round(session_pnl - pnl_epoch, 2)
-        if abs(gap) > 0.005:
-            pnl_day = round(pnl_day + gap, 2)
-            pnl_week = round(pnl_week + gap, 2)
-            pnl_month = round(pnl_month + gap, 2)
-            pnl_epoch = round(pnl_epoch + gap, 2)
     return {
         "day": pack_period(day0, pnl_day),
         "week": pack_period(week0, pnl_week),

@@ -3253,17 +3253,12 @@ class Em6BybitStrategy:
             + float(nb2_stats.get("total_pnl_closed") or 0),
             2,
         )
-        closed_from_exchange = any(
-            str(r.get("source") or "") == "bybit" for r in closed_nb1 + closed_nb2
+        baseline_usd = resolve_wallet_baseline_usd()
+        session_pnl = (
+            round(equity - float(baseline_usd), 2)
+            if baseline_usd is not None and baseline_usd > 0
+            else None
         )
-        session_pnl = float((perf.get("total") or {}).get("pnl_usd") or 0)
-        wallet_gap = session_pnl - total_pnl_closed - unrealized_total
-        if (
-            resolve_wallet_baseline_usd()
-            and abs(wallet_gap) > 0.02
-            and not closed_from_exchange
-        ):
-            total_pnl_closed = session_pnl
         cand_rows = []
         by_column: dict[str, list[dict]] = {}
         with self._universe_lock:
@@ -3452,8 +3447,8 @@ class Em6BybitStrategy:
                 "closed_trades": n_closed,
                 "win_rate": closed_stats["win_rate"],
                 "total_pnl_closed": total_pnl_closed,
-                "session_pnl_usd": session_pnl if resolve_wallet_baseline_usd() else None,
-                "wallet_baseline_usdt": resolve_wallet_baseline_usd(),
+                "session_pnl_usd": session_pnl,
+                "wallet_baseline_usdt": baseline_usd,
                 "total_unrealised_pnl": round(unrealized_total, 2),
                 "nb1_pnl_closed": closed_stats.get("total_pnl_closed"),
                 "nb2_pnl_closed": nb2_stats.get("total_pnl_closed"),

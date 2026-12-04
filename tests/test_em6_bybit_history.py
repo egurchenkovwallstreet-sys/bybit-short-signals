@@ -11,6 +11,7 @@ from signal_engine.live.em6_bybit.history import (
     merge_closed_rows,
     merge_dashboard_closed,
     normalize_journal_closed,
+    performance_periods,
     sort_closed_trades_rows,
     summary_from_closed,
     _journal_row_is_current_strategy,
@@ -199,6 +200,28 @@ class TestEm6ClosedHistory(unittest.TestCase):
         self.assertIn("BBBUSDT", syms)
         aaa = next(r for r in out if r["symbol"] == "AAAUSDT")
         self.assertEqual(aaa["pnl_usd"], -1.1)
+
+    def test_performance_closed_pnl_not_inflated_by_unrealized(self) -> None:
+        closed = [
+            {
+                "closed_at": 2_000_000,
+                "pnl_usd": 10.0,
+                "source": "bybit",
+            }
+        ]
+        perf = performance_periods(
+            closed,
+            wallet_usdt=10_000.0,
+            unrealized=50.0,
+            now_ms=2_100_000,
+            stats_epoch_ms=0,
+            wallet_baseline_usd=10_000.0,
+            wallet_equity_usd=10_060.0,
+        )
+        self.assertEqual(perf["day"]["pnl_usd"], 10.0)
+        self.assertEqual(perf["total"]["realized_pnl_usd"], 10.0)
+        self.assertEqual(perf["total"]["pnl_usd"], 60.0)
+        self.assertEqual(perf["total"]["session_pnl_usd"], 60.0)
 
     def test_exchange_filter_since_and_margin(self) -> None:
         rows = [

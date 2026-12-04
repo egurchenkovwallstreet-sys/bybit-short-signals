@@ -88,9 +88,11 @@ def _attach_wallet_and_performance(
             wallet_baseline_usd=baseline,
             wallet_equity_usd=equity,
         )
-        session_pnl = float((summary["performance"].get("total") or {}).get("pnl_usd") or 0)
-        summary["total_pnl_closed"] = session_pnl
-        summary["session_pnl_usd"] = session_pnl
+        if baseline is not None and baseline > 0:
+            summary["session_pnl_usd"] = round(equity - float(baseline), 2)
+        else:
+            total_perf = summary["performance"].get("total") or {}
+            summary["session_pnl_usd"] = float(total_perf.get("session_pnl_usd") or 0) or None
     except Exception:
         log.exception("em6 bybit: performance periods")
 

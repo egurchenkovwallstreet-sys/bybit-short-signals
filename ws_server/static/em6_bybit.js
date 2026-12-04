@@ -758,20 +758,13 @@
     const el = document.getElementById("em6b-summary");
     const statsEl = document.getElementById("em6b-stats-body");
     if (!el || !statsEl || !summaryLayoutReady()) return false;
-    const perfTotal = (s.performance || {}).total || {};
-    const pnlClosed = Number(
-      perfTotal.pnl_usd ?? s.session_pnl_usd ?? s.total_pnl_closed ?? 0
-    );
+    const pnlClosed = Number(s.total_pnl_closed ?? 0);
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const walletUsdt = Number(s.wallet_usdt ?? 0);
-    const baseline = Number(s.wallet_baseline_usdt ?? 0);
     let equity =
       Number(s.wallet_equity ?? 0) > 0
         ? Number(s.wallet_equity)
         : walletUsdt + pnlOpen;
-    if (baseline > 0 && Number.isFinite(pnlClosed)) {
-      equity = Math.round((baseline + pnlClosed) * 100) / 100;
-    }
     const setVal = (sel, text, cls) => {
       const n = el.querySelector(sel);
       if (!n) return;
@@ -859,10 +852,7 @@
     if (patchSummaryValues(data)) {
       return;
     }
-    const perfTotal0 = (s.performance || {}).total || {};
-    const pnlClosed = Number(
-      perfTotal0.pnl_usd ?? s.session_pnl_usd ?? s.total_pnl_closed ?? 0
-    );
+    const pnlClosed = Number(s.total_pnl_closed ?? 0);
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const statsSrc =
       s.closed_stats_source === "bybit"
@@ -877,14 +867,10 @@
         ? `Bybit Demo · ${statsSrc}`
         : "локальный журнал";
     const walletUsdt = Number(s.wallet_usdt ?? 0);
-    const baseline0 = Number(s.wallet_baseline_usdt ?? 0);
     let equity =
       Number(s.wallet_equity ?? 0) > 0
         ? Number(s.wallet_equity)
         : walletUsdt + pnlOpen;
-    if (baseline0 > 0 && Number.isFinite(pnlClosed)) {
-      equity = Math.round((baseline0 + pnlClosed) * 100) / 100;
-    }
     const balText = equity > 0 ? `$${num(equity)}` : "—";
     const walletHint =
       walletUsdt > 0
@@ -924,7 +910,7 @@
           <div class="em6b-patch-perf-month">${periodCell("month", "Месяц", perf)}</div>
           <div class="em6b-patch-perf-total">${periodCell("total", "Всего", perf)}</div>
         </div>
-        <span class="hint">PnL и % — закрытые за период + текущий uPnL открытых</span>
+        <span class="hint">День/неделя/месяц — только закрытые сделки; «Всего» — сессия (equity − baseline после сброса)</span>
       </div>
       ${renderExtendedStats(perf)}
     `;
