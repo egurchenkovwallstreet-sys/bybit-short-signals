@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-05 — НВ3 в UI: merge_public_snapshot
+
+- `board.merge_public_snapshot` пробрасывает `nb3_candidates` / колонки (раньше терялись в ws-server).
+
 ### 2026-12-05 — fix watch-scan: претенденты снова собираются
 
 - **`EM6_BYBIT_WATCH_ENRICH_RESEARCH=0`** (дефолт): убран тяжёлый research на каждый символ в watch (сканы не зависают часами).

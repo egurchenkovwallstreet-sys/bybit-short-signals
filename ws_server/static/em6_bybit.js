@@ -67,6 +67,10 @@
     "nb2_columns",
     "nb2_open_trades",
     "nb2_closed_trades",
+    "nb3_candidates",
+    "nb3_candidate_columns",
+    "nb3_open_trades",
+    "nb3_closed_trades",
   ];
 
   function boardListsScanBusy(summary) {
@@ -181,8 +185,17 @@
       "quad_stoch_columns",
       "nb2_candidates",
       "nb2_columns",
+      "nb3_candidates",
+      "nb3_candidate_columns",
     ]);
     if (candKeys.has(key) && Number(s.watch_count ?? prev.length) > 0) {
+      return true;
+    }
+    if (
+      (key === "nb3_candidates" || key === "nb3_candidate_columns") &&
+      Number(prev?.length ?? 0) > 0 &&
+      boardListsScanBusy(s)
+    ) {
       return true;
     }
     return false;

@@ -230,6 +230,12 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     if not nb2_live:
         data["nb2_candidates"] = []
         data["nb2_columns"] = []
+    nb3_live = config.em6_nb3_enabled()
+    if not nb3_live:
+        data["nb3_candidates"] = []
+        data["nb3_candidate_columns"] = []
+        data["nb3_open_trades"] = []
+        data["nb3_closed_trades"] = []
 
     summ = data.setdefault("summary", {})
     summ["nb2_enabled"] = nb2_live
@@ -903,6 +909,12 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         "nb2_closed_trades": list(engine_cache.get("nb2_closed_trades") or []),
         "nb2_candidates": list(engine_cache.get("nb2_candidates") or []),
         "nb2_columns": list(engine_cache.get("nb2_columns") or []),
+        "nb3_candidates": list(engine_cache.get("nb3_candidates") or []),
+        "nb3_candidate_columns": list(
+            engine_cache.get("nb3_candidate_columns") or []
+        ),
+        "nb3_open_trades": list(engine_cache.get("nb3_open_trades") or []),
+        "nb3_closed_trades": list(engine_cache.get("nb3_closed_trades") or []),
     }
     if config.em6_bybit_use_nw_entry():
         out["summary"]["entry_mode"] = config.EM6_BYBIT_ENTRY_MODE
