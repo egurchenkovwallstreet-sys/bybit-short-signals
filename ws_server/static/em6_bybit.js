@@ -188,7 +188,12 @@
       "nb3_candidates",
       "nb3_candidate_columns",
     ]);
-    if (candKeys.has(key) && Number(s.watch_count ?? prev.length) > 0) {
+    // NB1 watch_count не должен залипать пустым списком NB3 во время общего watch-scan.
+    if (
+      candKeys.has(key) &&
+      !key.startsWith("nb3_") &&
+      Number(s.watch_count ?? prev.length) > 0
+    ) {
       return true;
     }
     if (
@@ -1284,13 +1289,31 @@
     return panelN > 0 ? `в списке ${panelN} шт` : "в списке 0 шт";
   }
 
+  function nb3CandidateStatusText(s, cands, cols) {
+    const panelN = candidatePanelSymbolCount(cands, cols);
+    const scan = !!s.watch_scan_in_progress;
+    const uni = s.nw_universe_top ?? 500;
+    if (scan && panelN === 0) {
+      return `скан M3/5/15 · top-${uni} (после NB1)`;
+    }
+    if (scan && panelN > 0) {
+      return `в списке ${panelN} шт · обновление…`;
+    }
+    return panelN > 0 ? `в списке ${panelN} шт` : "в списке 0 шт";
+  }
+
   function generalCandidateStats(data) {
     const s = data.summary || {};
     const nb1Panel = candidatePanelSymbolCount(data.candidates, data.candidate_columns);
     const nb2Panel = candidatePanelSymbolCount(data.nb2_candidates, data.nb2_columns);
+    const nb3Panel = candidatePanelSymbolCount(
+      data.nb3_candidates,
+      data.nb3_candidate_columns
+    );
     return {
       nb1Count: nb1Panel > 0 ? nb1Panel : Number(s.watch_count ?? 0),
       nb2Count: nb2Panel > 0 ? nb2Panel : Number(s.nb2_queue_count ?? 0),
+      nb3Count: nb3Panel,
       nb1Hint: candidateStatusText(
         s,
         data.candidates,
@@ -1298,6 +1321,11 @@
         !!s.watch_scan_in_progress
       ),
       nb2Hint: nb2StatusText(s, data.nb2_candidates || []),
+      nb3Hint: nb3CandidateStatusText(
+        s,
+        data.nb3_candidates || [],
+        data.nb3_candidate_columns || []
+      ),
     };
   }
 
@@ -1327,6 +1355,11 @@
       <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--line-nb2"><span class="label">PnL NB2</span><div class="value em6b-patch-pnl-nb2 ${pnlClass(s.nb2_pnl_closed)}">$${num(s.nb2_pnl_closed ?? 0)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--cand-nb1"><span class="label">Претенденты NB1</span><div class="value em6b-patch-cand-nb1">${cand.nb1Count}</div><span class="hint em6b-patch-cand-nb1-hint">${cand.nb1Hint}</span></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--cand-nb2"><span class="label">Претенденты NB2</span><div class="value em6b-patch-cand-nb2">${cand.nb2Count}</div><span class="hint em6b-patch-cand-nb2-hint">${cand.nb2Hint}</span></div>
+      ${
+        s.nb3_enabled !== false
+          ? `<div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--cand-nb3"><span class="label">Претенденты NB3</span><div class="value em6b-patch-cand-nb3">${cand.nb3Count}</div><span class="hint em6b-patch-cand-nb3-hint">${cand.nb3Hint}</span></div>`
+          : ""
+      }
       <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-nw"><span class="label">NW · номинал</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}× · вход ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>`;
   }
 
@@ -1571,6 +1604,9 @@
     const cand = generalCandidateStats(data);
     setVal(".em6b-patch-cand-nb1", String(cand.nb1Count), null);
     setVal(".em6b-patch-cand-nb2", String(cand.nb2Count), null);
+    if (s.nb3_enabled !== false) {
+      setVal(".em6b-patch-cand-nb3", String(cand.nb3Count), null);
+    }
     const candHint1 = el.querySelector(".em6b-patch-cand-nb1-hint");
     if (candHint1 && candHint1.textContent !== cand.nb1Hint) {
       candHint1.textContent = cand.nb1Hint;
@@ -1578,6 +1614,10 @@
     const candHint2 = el.querySelector(".em6b-patch-cand-nb2-hint");
     if (candHint2 && candHint2.textContent !== cand.nb2Hint) {
       candHint2.textContent = cand.nb2Hint;
+    }
+    const candHint3 = el.querySelector(".em6b-patch-cand-nb3-hint");
+    if (candHint3 && candHint3.textContent !== cand.nb3Hint) {
+      candHint3.textContent = cand.nb3Hint;
     }
     setVal(".em6b-patch-open", `${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}`, null);
     setVal(".em6b-patch-closed", `${s.closed_trades ?? 0}`, null);
@@ -1623,6 +1663,13 @@
     const el = document.getElementById("em6b-summary");
     const statsEl = document.getElementById("em6b-stats-body");
     if (!el || !statsEl) return;
+    if (
+      s.nb3_enabled !== false &&
+      el.dataset.built === "1" &&
+      !el.querySelector(".em6b-patch-cand-nb3")
+    ) {
+      el.dataset.built = "0";
+    }
     if (patchSummaryValues(data)) {
       const statsEl = document.getElementById("em6b-stats-body");
       if (statsEl && statsEl.dataset.built === "1") {
@@ -2161,7 +2208,6 @@
     if (!s.nb3_enabled) return;
     const grid = document.getElementById("em6b-nb3-candidates-grid");
     const candStatus = document.getElementById("em6b-nb3-cand-status");
-    const watchScan = !!s.watch_scan_in_progress;
     const cands = sortCandidatesByStoch(nwCandidates(data.nb3_candidates || []));
     const cols = (data.nb3_candidate_columns || [])
       .filter((col) => {
@@ -2172,12 +2218,7 @@
         ...col,
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
-    const statusText = candidateStatusText(
-      { ...s, watch_count: data.nb3_candidates?.length ?? 0 },
-      cands,
-      cols,
-      watchScan
-    );
+    const statusText = nb3CandidateStatusText(s, cands, cols);
     if (candStatus && candStatus.textContent !== statusText) {
       candStatus.textContent = statusText;
     }

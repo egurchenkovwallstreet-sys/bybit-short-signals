@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-05 — НВ3 UI: шапка + список претендентов
+
+- Карточка «Претенденты NB3» в metrics-band; фикс stabilize: NB1 watch_count больше не затирает nb3_candidates при скане.
+
 ### 2026-12-05 — НВ3 в UI: merge_public_snapshot
 
 - `board.merge_public_snapshot` пробрасывает `nb3_candidates` / колонки (раньше терялись в ws-server).

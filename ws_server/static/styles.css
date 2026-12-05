@@ -2400,6 +2400,14 @@ tr.em6b-table-ph td {
     transparent 55%
   );
 }
+#view-em6-bybit .em6b-metric-card--cand-nb3 {
+  box-shadow: inset 3px 0 0 rgba(167, 139, 250, 0.85);
+  background: linear-gradient(
+    145deg,
+    rgba(167, 139, 250, 0.08) 0%,
+    transparent 55%
+  );
+}
 #view-em6-bybit .em6b-patch-watch-hint {
   min-height: 2.5em;
 }
