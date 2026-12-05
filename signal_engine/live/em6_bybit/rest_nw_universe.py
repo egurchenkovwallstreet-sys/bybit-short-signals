@@ -763,6 +763,7 @@ def scan_stoch_entries_for_watch(
     now_ms: int,
     watch: list[StochWatchCandidate],
     arrow_interval: str | None = None,
+    use_watch_stoch_prefill: bool = False,
 ) -> list[NwArrowSignal]:
     """Лёгкий проход: M5 NW только для символов в watch."""
     import time as _time
@@ -786,6 +787,9 @@ def scan_stoch_entries_for_watch(
             continue
         s_closes, s_stamps, s_highs, s_lows = pack15
         a_closes, a_stamps, a_highs, a_lows = pack5
+        prefill = None
+        if use_watch_stoch_prefill and (cand.entry_filters or {}).get("stoch_ok"):
+            prefill = dict(cand.entry_filters or {})
         sig = nw_last_closed_arrow_signal(
             cand.symbol,
             now_ms,
@@ -800,7 +804,7 @@ def scan_stoch_entries_for_watch(
             arrow_timestamps=a_stamps,
             arrow_highs=a_highs,
             arrow_lows=a_lows,
-            stoch_prefill=None,
+            stoch_prefill=prefill,
         )
         if sig is None:
             continue

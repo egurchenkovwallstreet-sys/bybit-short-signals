@@ -8,7 +8,8 @@
 
 ### 2026-12-05 — линия NB3 (копия NB1, журнал e6b3-)
 
-- `nb3_store`, `nb3_stats`, параллельный watch/entry в `strategy.py`, блок UI «НВ3»; **`EM6_NB3_ENABLED=0`** до правил претендентов.
+- `nb3_store`, `nb3_stats`, блок UI «НВ3»; **`EM6_NB3_ENABLED=0`** по умолчанию.
+- **Претенденты NB3:** `nb3_watch.py` — **M3+M5+M15** %D все ≤**20** (long) или все ≥**80** (short); вход NW M5 с prefill стоха NB3.
 
 ### 2026-12-05 — сбор входа NB1 v2 (стох/NW M5…4h, BTC, биржа)
 

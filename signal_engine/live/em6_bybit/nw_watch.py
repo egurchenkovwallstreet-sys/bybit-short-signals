@@ -103,6 +103,10 @@ class NwCandidateWatch:
             col = f"4TF·{arrow_label}"
         elif self.phase == "triple_stoch_watch":
             col = f"3TF·{arrow_label}"
+        elif self.phase == "nb3_stoch_watch":
+            col = f"NB3·M3/5/15·{arrow_label}"
+        elif self.phase == "nb3_stoch_watch":
+            col = f"NB3·M3/5/15·{arrow_label}"
         elif self.phase == "stoch_watch":
             col = f"STOCH·{arrow_label}"
         else:
@@ -133,6 +137,8 @@ class NwCandidateWatch:
             "stoch_ok": self.entry_filters.get("stoch_ok"),
             "stoch_k": self.entry_filters.get("stoch_k"),
             "stoch_d": self.entry_filters.get("stoch_d"),
+            "stoch_d_m3": self.entry_filters.get("stoch_d_m3"),
+            "stoch_d_m5": self.entry_filters.get("stoch_d_m5"),
             "stoch_d_m15": self.entry_filters.get("stoch_d_m15"),
             "stoch_d_m30": self.entry_filters.get("stoch_d_m30"),
             "stoch_d_60": self.entry_filters.get("stoch_d_60"),

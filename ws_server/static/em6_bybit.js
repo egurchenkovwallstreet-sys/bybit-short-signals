@@ -940,6 +940,7 @@
 
   function candPanelIndex(c, colLabel) {
     const sc = String(c?.stretch_column || colLabel || "");
+    if (/^NB3/.test(sc)) return c?.side === "long" ? 3 : 2;
     if (/^NW·▼/.test(sc)) return 0;
     if (/^NW·▲/.test(sc)) return 1;
     if (/^STOCH·▼/.test(sc)) return 2;
@@ -2135,7 +2136,7 @@
     const cols = (data.nb3_candidate_columns || [])
       .filter((col) => {
         const l = String(col.label || "");
-        return l.includes("NW") || l.includes("STOCH");
+        return l.includes("NW") || l.includes("STOCH") || l.includes("NB3");
       })
       .map((col) => ({
         ...col,

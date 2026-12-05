@@ -2475,8 +2475,13 @@ class Em6BybitStrategy:
                 continue
             prev = watch_map.get(cand.symbol)
             since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
+            phase = "stoch_watch"
+            if line == "nb3" or (cand.entry_filters or {}).get(
+                "watch_mode"
+            ) == "nb3_stoch_m3_m5_m15":
+                phase = "nb3_stoch_watch"
             built[cand.symbol] = NwCandidateWatch.from_stoch(
-                cand, now_ms, since_ms=since
+                cand, now_ms, since_ms=since, phase=phase
             )
         with self._universe_lock:
             before = {
@@ -2860,17 +2865,31 @@ class Em6BybitStrategy:
             return
         if config.em6_bybit_use_nw_smoother():
             assert watch is not None
-            for ln in ("nb1", "nb3"):
-                if ln == "nb3" and not config.em6_nb3_enabled():
-                    continue
+            self._apply_stoch_watch_list(watch, now_ms, partial_scope=scope, line="nb1")
+            self._apply_triple_stoch_list(
+                triple_stoch, now_ms, partial_scope=scope, line="nb1"
+            )
+            self._apply_quad_stoch_list(
+                quad_stoch, now_ms, partial_scope=scope, line="nb1"
+            )
+            if config.em6_nb3_enabled():
+                from signal_engine.live.em6_bybit.nb3_watch import (
+                    scan_nb3_stoch_watch_universe,
+                )
+
+                nb3_watch = scan_nb3_stoch_watch_universe(
+                    client,
+                    now_ms=now_ms,
+                    symbols=symbols,
+                )
                 self._apply_stoch_watch_list(
-                    watch, now_ms, partial_scope=scope, line=ln  # type: ignore[arg-type]
+                    nb3_watch, now_ms, partial_scope=scope, line="nb3"
                 )
                 self._apply_triple_stoch_list(
-                    triple_stoch, now_ms, partial_scope=scope, line=ln  # type: ignore[arg-type]
+                    [], now_ms, partial_scope=scope, line="nb3"
                 )
                 self._apply_quad_stoch_list(
-                    quad_stoch, now_ms, partial_scope=scope, line=ln  # type: ignore[arg-type]
+                    [], now_ms, partial_scope=scope, line="nb3"
                 )
             if scope is None and self._conn is not None:
                 self._persist_watch_snapshot(now_ms)
@@ -3034,7 +3053,10 @@ class Em6BybitStrategy:
                     continue
                 watch = self._stoch_watch_for_entry_scan(ln)  # type: ignore[arg-type]
                 entries = scan_stoch_entries_for_watch(
-                    http, now_ms=now_ms, watch=watch
+                    http,
+                    now_ms=now_ms,
+                    watch=watch,
+                    use_watch_stoch_prefill=(ln == "nb3"),
                 )
                 for sig in entries:
                     with self._pending_entry_lock:
