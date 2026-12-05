@@ -1221,7 +1221,7 @@
 
   function nb2StatusText(s, rows) {
     const scan = !!s.nb2_entry_scan_in_progress;
-    const iv = String(s.nb2_entry_arrow_interval || "5");
+    const iv = String(s.nb2_entry_arrow_interval || "15");
     if (scan) return `скан входа M${iv}…`;
     const n = candidatePanelSymbolCount(rows, []);
     const q = Number(s.nb2_queue_count ?? n);
@@ -1244,7 +1244,7 @@
         stochHint += `/${Number(d240).toFixed(0)}`;
       }
     }
-    const sub = `${tier} ${arrow} ${c.side}${stochHint} · close ${num(c.close)} · ждём M${c.nb2_entry_arrow_interval || "5"} NW`;
+    const sub = `${tier} ${arrow} ${c.side}${stochHint} · close ${num(c.close)} · ждём M${c.nb2_entry_arrow_interval || "15"} NW`;
     const sym = String(c.symbol || "").replace(/"/g, "");
     return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
   }
@@ -1369,7 +1369,7 @@
     const enabled = data.summary?.nb2_enabled !== false;
     if (panel) panel.hidden = !enabled;
     if (!enabled) return;
-    const nb2Iv = String(data.summary?.nb2_entry_arrow_interval || "5");
+    const nb2Iv = String(data.summary?.nb2_entry_arrow_interval || "15");
     renderMtfStochPanels(
       "em6b-nb2-grid",
       "em6b-nb2-title",

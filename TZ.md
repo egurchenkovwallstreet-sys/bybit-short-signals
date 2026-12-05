@@ -65,7 +65,7 @@
 | **3TF** | M15 + M30 + **1h** %D в одной зоне (long ≤30 / short ≥70) |
 | **4TF** | M15 + M30 + 1h + **4h** %D в одной зоне |
 
-**Вход NB2** только из этих списков (очередь: сначала 4TF, затем 3TF без дубля символа) → стрелка NW на закрытой **M5** (`EM6_NB2_ENTRY_ARROW_INTERVAL`). **Не** дублирует watch NB1 (M15 %D + 4H NW).
+**Вход NB2** только из этих списков (очередь: сначала 4TF, затем 3TF без дубля символа) → стрелка NW на закрытой **M15** (`EM6_NB2_ENTRY_ARROW_INTERVAL`). **Не** дублирует watch NB1 (M15 %D + 4H NW).
 
 ## 3.2. Исследование входов
 
@@ -100,7 +100,7 @@
 | Список | Хранилище | orderLinkId | Вход | Статистика в UI |
 |--------|-----------|-------------|------|-----------------|
 | **NB1** | `em6_bybit_trades` (без `e6b2-*`) | `e6b-{symbol}-…` | Watch M15 %D + 4H NW → стрелка NW на **M3** | `open_trades` / `closed_trades`, `nb1_performance`, `nb1_*` в summary |
-| **NB2** | `nb2_trades` | `e6b2-{symbol}-…` | **3TF / 4TF** стох (см. §3.1) → NW **M5** | `nb2_open_trades` / `nb2_closed_trades`, `nb2_performance`, `nb2_*` |
+| **NB2** | `nb2_trades` | `e6b2-{symbol}-…` | **3TF / 4TF** стох (см. §3.1) → NW **M15** | `nb2_open_trades` / `nb2_closed_trades`, `nb2_performance`, `nb2_*` |
 
 В каждой строке (открытой и закрытой) ведём и отдаём в snapshot:
 
