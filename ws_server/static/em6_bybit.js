@@ -1445,7 +1445,7 @@
   function buildStrategyStatsHtml(s, line, data) {
     const meta = strategyStatsMeta(s, line, data);
     const perf = meta.perf;
-    const tag = line === "nb2" ? "nb2" : "nb1";
+    const tag = line;
     return `
       <div class="em6b-strategy-metrics em6b-strategy-metrics--${tag} paper-cards">${meta.metricsCards}</div>
       <div class="paper-card em6b-perf-wide em6b-perf-wide--${tag}"><span class="label">Доходность ${line.toUpperCase()}</span>
@@ -1462,13 +1462,13 @@
   function patchStrategyStats(data, line) {
     const el = document.getElementById(strategyStatsBodyId(line));
     if (!el) return false;
-    if (el.dataset.built !== "1" && !el.querySelector(`.em6b-patch-upnl-${line === "nb2" ? "nb2" : "nb1"}`)) {
+    if (el.dataset.built !== "1" && !el.querySelector(`.em6b-patch-upnl-${line}`)) {
       return false;
     }
     if (el.dataset.built !== "1") el.dataset.built = "1";
     const s = data.summary || {};
     const meta = strategyStatsMeta(s, line, data);
-    const tag = line === "nb2" ? "nb2" : "nb1";
+    const tag = line;
     const perf = meta.perf;
     const setVal = (sel, text, cls) => {
       const n = el.querySelector(sel);
