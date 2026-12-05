@@ -149,62 +149,6 @@ async def em6_bybit_nw_chart(
     return await asyncio.to_thread(_pack)
 
 
-@app.get("/api/em6-bybit/h1-trend-lines/{symbol}")
-async def em6_bybit_h1_trend_lines(symbol: str) -> dict[str, Any]:
-    """Замороженные 1h линии (2 max / 2 min за 48h); новая пачка раз в 24h."""
-    import time as _time
-
-    from collector.rest_client import BybitRest
-    from signal_engine.live.em6_bybit.h1_extreme_trend_lines import (
-        load_batches,
-        maybe_append_daily_batch,
-    )
-    from signal_engine.live.em6_bybit.store import Em6BybitStore
-
-    sym = symbol.strip().upper()
-    if not sym.endswith("USDT") or not re.match(r"^[A-Z0-9]+USDT$", sym):
-        raise HTTPException(400, "symbol")
-    hub: Hub = app.state.hub
-    key = (sym, "60")
-    candles: list[dict[str, Any]] = list(hub.cache.klines.get(key) or [])
-    if len(candles) < 90:
-        rest: BybitRest | None = getattr(app.state, "bybit_rest", None)
-        if rest is None:
-            rest = BybitRest()
-            await rest.open()
-        try:
-            msg = await rest.fetch_klines(sym, "60", limit=100)
-        except Exception as exc:
-            raise HTTPException(502, str(exc)) from exc
-        fetched = (msg.get("data") or {}).get("candles") or []
-        if fetched:
-            candles = list(fetched)
-            hub.cache.klines[key] = list(candles)
-
-    now_ms = int(_time.time() * 1000)
-
-    def _read() -> dict[str, Any]:
-        store = Em6BybitStore()
-        conn = store.open()
-        try:
-            batches = maybe_append_daily_batch(
-                conn, store, sym, candles, now_ms=now_ms
-            )
-        finally:
-            conn.close()
-        if not batches:
-            store2 = Em6BybitStore()
-            conn2 = store2.open()
-            try:
-                raw = store2.get_meta(conn2, f"h1_extreme_trend_lines:{sym}")
-                batches = load_batches(raw)
-            finally:
-                conn2.close()
-        return {"symbol": sym, "interval": "60", "batches": batches}
-
-    return await asyncio.to_thread(_read)
-
-
 @app.get("/api/em6-bybit/stats")
 async def em6_bybit_stats(limit: int = 5000) -> dict[str, Any]:
     from signal_engine.live.em6_bybit.store import Em6BybitStore

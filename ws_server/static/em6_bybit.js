@@ -1681,9 +1681,6 @@
   let chartViewKey = "";
   let lastCandleBars = [];
   let priceLines = [];
-  let h1TrendLineSeries = [];
-  let h1TrendLoadedFor = "";
-  const h1TrendBatchIds = new Set();
   let lastChartVisualRefresh = 0;
   let nwOverlayFetchedAt = 0;
   let nwOverlayCacheKey = "";
@@ -3021,7 +3018,6 @@
       return;
     }
     el.innerHTML = "";
-    clearH1TrendLineSeries();
     const w = el.clientWidth || el.parentElement?.clientWidth || 640;
     chartApi = window.LightweightCharts.createChart(el, {
       width: w,
@@ -3125,120 +3121,6 @@
       }
     });
     priceLines = [];
-  }
-
-  function clearH1TrendLineSeries() {
-    if (chartApi) {
-      for (const s of h1TrendLineSeries) {
-        try {
-          chartApi.removeSeries(s);
-        } catch (_) {
-          /* ignore */
-        }
-      }
-    }
-    h1TrendLineSeries = [];
-    h1TrendLoadedFor = "";
-    h1TrendBatchIds.clear();
-  }
-
-  function chartTimeToSec(time) {
-    if (time == null) return 0;
-    if (typeof time === "object") {
-      return Math.floor(Date.UTC(time.year, time.month - 1, time.day) / 1000);
-    }
-    return Number(time) || 0;
-  }
-
-  function lastClosedChartBar(bars, iv) {
-    if (!bars?.length) return null;
-    if (iv === "60" && bars.length >= 2) return bars[bars.length - 2];
-    return bars[bars.length - 1];
-  }
-
-  /** Прямая через 2 экстремума: левая точка → край графика (закрытая + правый экстремум). */
-  function buildFrozenTrendPoints(line, iv, bars) {
-    const t1 = candleTime(line.t1_ms, iv);
-    const t2 = candleTime(line.t2_ms, iv);
-    const s1 = chartTimeToSec(t1);
-    const s2 = chartTimeToSec(t2);
-    if (!s1 || !s2 || s1 === s2) return [];
-    const p1 = Number(line.p1);
-    const p2 = Number(line.p2);
-    if (!Number.isFinite(p1) || !Number.isFinite(p2)) return [];
-    const closedBar = lastClosedChartBar(bars, iv);
-    const tailBar = bars[bars.length - 1];
-    if (!closedBar || !tailBar) return [];
-    const sClosed = chartTimeToSec(closedBar.time);
-    const sTail = chartTimeToSec(tailBar.time);
-    const sRight = Math.max(s1, s2);
-    const tRight = s1 >= s2 ? t1 : t2;
-    const sEnd = Math.max(sClosed || 0, sTail || 0, sRight);
-    const slope = (p2 - p1) / (s2 - s1);
-    const sLeft = Math.min(s1, s2);
-    const tStart = s1 <= s2 ? t1 : t2;
-    const pStart = s1 <= s2 ? p1 : p2;
-    if (!sEnd || sEnd <= sLeft) {
-      return [
-        { time: tStart, value: pStart },
-        { time: tRight, value: s1 >= s2 ? p1 : p2 },
-      ];
-    }
-    let endTime = closedBar.time;
-    if (sTail >= sRight && sTail >= (sClosed || 0)) {
-      endTime = tailBar.time;
-    } else if (sRight > (sClosed || 0)) {
-      endTime = tRight;
-    }
-    const pEnd = p1 + slope * (sEnd - s1);
-    return [
-      { time: tStart, value: pStart },
-      { time: endTime, value: pEnd },
-    ];
-  }
-
-  async function applyH1TrendLines(symbol, bars, loadSeq) {
-    if (chartInterval !== "60" || !chartApi || !bars?.length) {
-      if (chartInterval !== "60") clearH1TrendLineSeries();
-      return;
-    }
-    try {
-      const resp = await fetch(
-        `/api/em6-bybit/h1-trend-lines/${encodeURIComponent(symbol)}`
-      );
-      if (!resp.ok || loadSeq !== chartLoadSeq) return;
-      const data = await resp.json();
-      const batches = data.batches || [];
-      const drawBatches =
-        batches.length > 0 ? [batches[batches.length - 1]] : [];
-      clearH1TrendLineSeries();
-      h1TrendLoadedFor = symbol;
-      drawBatches.forEach((batch) => {
-        const alpha = 0.85;
-        for (const [key, rgb] of [
-          ["high_line", "239, 68, 68"],
-          ["low_line", "34, 197, 94"],
-        ]) {
-          const seg = batch[key];
-          if (!seg) continue;
-          const pts = buildFrozenTrendPoints(seg, "60", bars);
-          if (pts.length < 2) continue;
-          const series = chartApi.addLineSeries({
-            color: `rgba(${rgb}, ${alpha})`,
-            lineWidth: 1,
-            lineStyle: 2,
-            title: "",
-            priceLineVisible: false,
-            lastValueVisible: false,
-            autoscaleInfoProvider: () => null,
-          });
-          series.setData(pts);
-          h1TrendLineSeries.push(series);
-        }
-      });
-    } catch (_) {
-      /* ignore */
-    }
   }
 
   async function fetchNwOverlay(symbol, interval) {
@@ -3607,11 +3489,6 @@
         loadSeq,
         forceRefresh || resetView
       );
-    }
-    if (chartInterval === "60") {
-      void applyH1TrendLines(base.symbol, plotBars, loadSeq);
-    } else {
-      clearH1TrendLineSeries();
     }
   }
 
