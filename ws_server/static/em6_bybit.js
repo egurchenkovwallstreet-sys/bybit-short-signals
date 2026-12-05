@@ -3150,7 +3150,14 @@
     return Number(time) || 0;
   }
 
-  function buildFrozenTrendPoints(line, iv) {
+  function lastClosedChartBar(bars, iv) {
+    if (!bars?.length) return null;
+    if (iv === "60" && bars.length >= 2) return bars[bars.length - 2];
+    return bars[bars.length - 1];
+  }
+
+  /** Прямая через 2 экстремума: от левой точки до последней закрытой свечи (не луч). */
+  function buildFrozenTrendPoints(line, iv, bars) {
     const t1 = candleTime(line.t1_ms, iv);
     const t2 = candleTime(line.t2_ms, iv);
     const s1 = chartTimeToSec(t1);
@@ -3159,15 +3166,33 @@
     const p1 = Number(line.p1);
     const p2 = Number(line.p2);
     if (!Number.isFinite(p1) || !Number.isFinite(p2)) return [];
+    const lastBar = lastClosedChartBar(bars, iv);
+    if (!lastBar) return [];
+    const sEnd = chartTimeToSec(lastBar.time);
+    const slope = (p2 - p1) / (s2 - s1);
+    if (!sEnd) return [];
+    let tStart;
+    let pStart;
+    let sStart;
     if (s1 <= s2) {
+      sStart = s1;
+      tStart = t1;
+      pStart = p1;
+    } else {
+      sStart = s2;
+      tStart = t2;
+      pStart = p2;
+    }
+    if (sEnd <= sStart) {
       return [
-        { time: t1, value: p1 },
-        { time: t2, value: p2 },
+        { time: tStart, value: pStart },
+        { time: s1 <= s2 ? t2 : t1, value: s1 <= s2 ? p2 : p1 },
       ];
     }
+    const pEnd = p1 + slope * (sEnd - s1);
     return [
-      { time: t2, value: p2 },
-      { time: t1, value: p1 },
+      { time: tStart, value: pStart },
+      { time: lastBar.time, value: pEnd },
     ];
   }
 
@@ -3195,7 +3220,7 @@
         ]) {
           const seg = batch[key];
           if (!seg) continue;
-          const pts = buildFrozenTrendPoints(seg, "60");
+          const pts = buildFrozenTrendPoints(seg, "60", bars);
           if (pts.length < 2) continue;
           const series = chartApi.addLineSeries({
             color: `rgba(${rgb}, ${alpha})`,
