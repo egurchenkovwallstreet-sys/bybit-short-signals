@@ -511,7 +511,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     client = Client(websocket)
     hub.clients.add(client)
     try:
-        await websocket.send_json(hub.snapshot(client))
+        initial = await asyncio.to_thread(hub.snapshot, client)
+        await websocket.send_json(initial)
         while True:
             message = await websocket.receive_json()
             if isinstance(message, dict):

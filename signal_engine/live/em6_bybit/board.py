@@ -542,11 +542,15 @@ def _combine_engine_and_journal_opens(
 
 
 def _merge_open_with_engine(
-    exchange_rows: list[dict[str, Any]], engine_rows: list[dict[str, Any]]
+    exchange_rows: list[dict[str, Any]],
+    engine_rows: list[dict[str, Any]],
+    *,
+    broker: Em6BybitBroker | None = None,
 ) -> list[dict[str, Any]]:
     """Открытые позиции: цена/время/размер с биржи; мета бота только если не из прошлого."""
     by_sym = {str(r["symbol"]): r for r in engine_rows if r.get("symbol")}
     merged: list[dict[str, Any]] = []
+    bro = broker or Em6BybitBroker()
     for er in exchange_rows:
         sym = str(er["symbol"])
         eng = by_sym.get(sym)
@@ -554,8 +558,7 @@ def _merge_open_with_engine(
         ex_opened = int(row.get("opened_at") or 0)
         row["opened_at_exchange"] = ex_opened
         if not eng:
-            broker = Em6BybitBroker()
-            fill_ms = broker.entry_fill_ms_for_open_position(
+            fill_ms = bro.entry_fill_ms_for_open_position(
                 sym,
                 str(row.get("side") or ""),
                 float(row.get("entry_price") or 0),
@@ -598,10 +601,9 @@ def _merge_open_with_engine(
             row["signal_bar_ts"] = sb_eng
         ej_eng = _parse_open_entry_json(eng.get("entry_json"))
         journal_fill = int(ej_eng.get("entry_fill_ms") or bot_opened or 0)
-        broker = Em6BybitBroker()
         link_fill = 0
         if oid.startswith("e6b-") or oid.startswith("e6b2-"):
-            link_fill = broker.entry_fill_ms_for_link(
+            link_fill = bro.entry_fill_ms_for_link(
                 sym, oid, lookback_ms=7 * 86_400_000
             )
         side_s = str(row.get("side") or "")
@@ -609,15 +611,15 @@ def _merge_open_with_engine(
         qty = float(row.get("qty") or 0)
         lb = 5 * 86_400_000
         ex_fill = max(
-            broker.entry_fill_ms_for_open_position(sym, side_s, ep, qty, lookback_ms=lb),
-            broker.latest_bot_entry_fill_ms(sym, side_s, lookback_ms=lb),
-            broker.latest_side_entry_fill_ms(sym, side_s, lookback_ms=lb),
+            bro.entry_fill_ms_for_open_position(sym, side_s, ep, qty, lookback_ms=lb),
+            bro.latest_bot_entry_fill_ms(sym, side_s, lookback_ms=lb),
+            bro.latest_side_entry_fill_ms(sym, side_s, lookback_ms=lb),
         )
-        recent = broker.find_latest_e6b_entry_link(
+        recent = bro.find_latest_e6b_entry_link(
             sym, center_ms=int(time.time() * 1000), window_ms=lb
         )
         if recent:
-            rf = broker.entry_fill_ms_for_link(sym, recent, lookback_ms=7 * 86_400_000)
+            rf = bro.entry_fill_ms_for_link(sym, recent, lookback_ms=7 * 86_400_000)
             link_fill = max(link_fill, rf)
         from signal_engine.live.em6_bybit.entry_time import pick_open_entry_fill_ms
 
@@ -675,6 +677,7 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         out["summary"].setdefault("label", _summary_label())
     broker = Em6BybitBroker()
     wallet_bal = float(out["summary"].get("wallet_usdt") or 0)
+    wallet: dict[str, float] | None = None
     if not broker.api_available():
         _split_snapshot_trades(out)
         return out
@@ -696,7 +699,9 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
             + list(out.get("nb2_open_trades") or []),
             journal_opens,
         )
-        merged_all = _merge_open_with_engine(ex_open, engine_opens)
+        merged_all = _merge_open_with_engine(
+            ex_open, engine_opens, broker=broker
+        )
         out["open_trades"] = merged_all
         out["nb2_open_trades"] = []
         out["summary"]["exchange_open_positions"] = len(ex_open)
@@ -712,7 +717,9 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
             if abs(api_u) > 0.05:
                 positions = _linear_positions_with_retry(broker, attempts=5)
                 ex_open = _open_rows_from_positions(positions)
-                merged_all = _merge_open_with_engine(ex_open, engine_opens)
+                merged_all = _merge_open_with_engine(
+                    ex_open, engine_opens, broker=broker
+                )
                 out["open_trades"] = merged_all
                 out["summary"]["exchange_open_positions"] = len(ex_open)
                 unreal_sum = round(

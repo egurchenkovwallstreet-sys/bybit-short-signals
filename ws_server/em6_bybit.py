@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import threading
+import time
 from typing import Any
 
 import config
 from signal_engine.live.em6_bybit.board import merge_public_snapshot, snapshot_from_db_fallback
+
+_UI_SNAPSHOT_TTL_SEC = 2.0
+_ui_lock = threading.Lock()
+_ui_cond = threading.Condition(_ui_lock)
+_ui_payload: dict[str, Any] | None = None
+_ui_payload_at: float = 0.0
+_ui_merging = False
 
 
 class Em6BybitCache:
@@ -69,5 +79,30 @@ def engine_cache_from_redis() -> dict[str, Any] | None:
 
 
 def snapshot_for_ui(engine_cache: dict[str, Any] | None) -> dict[str, Any]:
+    """Тяжёлый merge с Bybit — кэш + singleflight, иначе UI висит на «подключение…»."""
+    global _ui_merging, _ui_payload, _ui_payload_at
     src = engine_cache if engine_cache else engine_cache_from_redis()
-    return merge_public_snapshot(src)
+    now = time.monotonic()
+    with _ui_cond:
+        if (
+            _ui_payload is not None
+            and now - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
+        ):
+            return copy.deepcopy(_ui_payload)
+        while _ui_merging:
+            _ui_cond.wait(timeout=120.0)
+            if (
+                _ui_payload is not None
+                and time.monotonic() - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
+            ):
+                return copy.deepcopy(_ui_payload)
+        _ui_merging = True
+    try:
+        payload = merge_public_snapshot(src)
+    finally:
+        with _ui_cond:
+            _ui_payload = payload
+            _ui_payload_at = time.monotonic()
+            _ui_merging = False
+            _ui_cond.notify_all()
+    return payload
