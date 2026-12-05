@@ -20,12 +20,13 @@ def build_nb1_like_candidate_panels(
     skip_stale: Callable[[dict[str, Any]], bool],
     strategy_line: str,
 ) -> dict[str, Any]:
+    stoch_phase = "nb3_stoch_watch" if strategy_line == "nb3" else "stoch_watch"
     live_stoch = [
         w
         for w in watch_map.values()
         if w.symbol not in open_symbols
         and isinstance(w, NwCandidateWatch)
-        and w.phase == "stoch_watch"
+        and w.phase == stoch_phase
     ]
     if live_stoch:
         watch_snapshot = list(live_stoch)

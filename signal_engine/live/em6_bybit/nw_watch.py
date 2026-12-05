@@ -103,11 +103,7 @@ class NwCandidateWatch:
             col = f"4TF·{arrow_label}"
         elif self.phase == "triple_stoch_watch":
             col = f"3TF·{arrow_label}"
-        elif self.phase == "nb3_stoch_watch":
-            col = f"NB3·M3/5/15·{arrow_label}"
-        elif self.phase == "nb3_stoch_watch":
-            col = f"NB3·M3/5/15·{arrow_label}"
-        elif self.phase == "stoch_watch":
+        elif self.phase in ("stoch_watch", "nb3_stoch_watch"):
             col = f"STOCH·{arrow_label}"
         else:
             col = f"NW·{arrow_label}"

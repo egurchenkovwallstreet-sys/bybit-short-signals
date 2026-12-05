@@ -857,7 +857,9 @@
   return (
       ph.startsWith("nw") ||
       ph === "stoch_watch" ||
+      ph === "nb3_stoch_watch" ||
       ph.startsWith("stoch") ||
+      col.includes("NB3") ||
       c.pending === true ||
       (c.nw_out != null && c.nw_out !== 0) ||
       col.includes("NW") ||
@@ -2151,7 +2153,7 @@
     const cols = (data.nb3_candidate_columns || [])
       .filter((col) => {
         const l = String(col.label || "");
-        return l.includes("NW") || l.includes("STOCH") || l.includes("NB3");
+        return l.includes("NW") || l.includes("STOCH");
       })
       .map((col) => ({
         ...col,
