@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-05 — NB3 watch async + UI open PnL during scan
+
+- Скан NB3 в фоне (не блокирует watch_scan ~7 мин); не сбрасывать список при пустом скане; меньше REST на символ; UI не держит open_trades на watch-scan.
+
 ### 2026-12-05 — NB3 вход: M3→очередь, M5 exit + NW M3
 
 - FSM `nb3_entry.py`; скан на M3 (`EM6_NB3_ENTRY_ARROW_INTERVAL`); выход как NB1/NB2.
@@ -34,7 +38,7 @@
 
 ### 2026-12-05 — НВ3: watch без торговли
 
-- **`EM6_NB3_ENABLED=1`**, **`EM6_NB3_TRADING=0`** — претенденты и UI, без входов на бирже.
+- **Prod VPS:** **`EM6_NB3_TRADING=1`** — рыночные входы НВ3 на demo.
 - Блок НВ3 под НВ2; фикс phase `nb3_stoch_watch` в watch-листе.
 
 ### 2026-12-05 — линия NB3 (копия NB1, журнал e6b3-)

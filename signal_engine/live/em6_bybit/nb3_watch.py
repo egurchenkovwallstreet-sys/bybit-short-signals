@@ -12,7 +12,7 @@ from signal_engine.live.em6_bybit.nw_entry_filters import em6_entry_flat_blocked
 from signal_engine.live.em6_bybit.rest_nw_universe import (
     StochWatchCandidate,
     fetch_klines_ohlc,
-    fetch_stoch_d,
+    stoch_d_from_ohlc_pack,
     watch_universe_symbols,
 )
 from signal_engine.state import Bar
@@ -99,9 +99,11 @@ def scan_nb3_stoch_watch_universe(
             )
             continue
         close = float(c_list[i])
-        d3 = fetch_stoch_d(http, sym, "3", now_ms=now_ms)
-        d5 = fetch_stoch_d(http, sym, "5", now_ms=now_ms)
-        d15 = fetch_stoch_d(http, sym, "15", now_ms=now_ms)
+        pack3 = fetch_klines_ohlc(http, sym, interval="3", limit=need)
+        pack5 = fetch_klines_ohlc(http, sym, interval="5", limit=need)
+        d3 = stoch_d_from_ohlc_pack(pack3, "3", now_ms=now_ms)
+        d5 = stoch_d_from_ohlc_pack(pack5, "5", now_ms=now_ms)
+        d15 = stoch_d_from_ohlc_pack(pack15, stoch_iv, now_ms=now_ms)
         side = nb3_stoch_side(d3, d5, d15, long_max=long_max, short_min=short_min)
         if side is None:
             continue

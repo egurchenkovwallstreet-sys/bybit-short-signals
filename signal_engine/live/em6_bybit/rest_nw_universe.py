@@ -137,11 +137,12 @@ def stoch_d_last_closed_bar(
     return d, float(c_list[i]), int(closed[-1].timestamp)
 
 
-def fetch_stoch_d(
-    http: Any, symbol: str, interval: str, *, now_ms: int
+def stoch_d_from_ohlc_pack(
+    pack: tuple[list[float], list[int], list[float], list[float]] | None,
+    interval: str,
+    *,
+    now_ms: int,
 ) -> float | None:
-    need = config.em6_bybit_nw_kline_limit()
-    pack = fetch_klines_ohlc(http, symbol, interval=interval, limit=need)
     if pack is None:
         return None
     closes, stamps, highs, lows = pack
@@ -149,6 +150,14 @@ def fetch_stoch_d(
         closes, highs, lows, stamps, interval, now_ms
     )
     return d
+
+
+def fetch_stoch_d(
+    http: Any, symbol: str, interval: str, *, now_ms: int
+) -> float | None:
+    need = config.em6_bybit_nw_kline_limit()
+    pack = fetch_klines_ohlc(http, symbol, interval=interval, limit=need)
+    return stoch_d_from_ohlc_pack(pack, interval, now_ms=now_ms)
 
 
 def fetch_klines_ohlc(

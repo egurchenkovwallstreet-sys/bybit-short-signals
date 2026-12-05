@@ -78,8 +78,15 @@
     return !!(
       s.watch_scan_in_progress ||
       s.entry_scan_in_progress ||
-      s.nb2_entry_scan_in_progress
+      s.nb2_entry_scan_in_progress ||
+      s.nb3_watch_scan_in_progress
     );
+  }
+
+  /** Заморозка таблицы открытых — только короткие entry-сканы, не watch NB1/NB3. */
+  function boardOpenHoldBusy(summary) {
+    const s = summary || {};
+    return !!(s.entry_scan_in_progress || s.nb2_entry_scan_in_progress);
   }
 
   function rowLooksNb3(r) {
@@ -199,7 +206,7 @@
     if (
       (key === "nb3_candidates" || key === "nb3_candidate_columns") &&
       Number(prev?.length ?? 0) > 0 &&
-      boardListsScanBusy(s)
+      (boardListsScanBusy(s) || s.nb3_watch_scan_in_progress)
     ) {
       return true;
     }
@@ -840,7 +847,7 @@
       nextOpenTotal === 0 &&
       prevOpenTotal > 0 &&
       openN > 0 &&
-      boardListsScanBusy(summary);
+      boardOpenHoldBusy(summary);
     if (holdOpens) {
       out.open_trades = Array.isArray(prevOpen) ? prevOpen : [];
       out.nb2_open_trades = Array.isArray(prevNb2Open) ? prevNb2Open : [];
