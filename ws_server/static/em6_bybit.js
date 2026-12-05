@@ -194,18 +194,18 @@
     return 0;
   }
 
-  /** Всегда realized + (текущий uPnL − uPnL@открытие периода); «Всего» — отдельно (сессия). */
+  /** День/нед/мес: realized + текущий uPnL линии (как в подсказке UI). */
   function applyLivePerfFromUnrealOpen(summary, perfKey, unreal, openMap, equity) {
     const perf = summary?.[perfKey];
     if (!perf) return;
     const eq = Number(equity ?? summary.wallet_equity ?? 0);
+    const uNow = Number(unreal);
     for (const key of ["day", "week", "month"]) {
       const p = perf[key];
       if (!p) continue;
       const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
-      const u0 = periodUnrealOpenUsd(summary, p, key, openMap);
       const realized = periodRealizedUsd(p);
-      const live = Math.round((realized + Number(unreal) - u0) * 100) / 100;
+      const live = Math.round((realized + uNow) * 100) / 100;
       p.pnl_usd = live;
       const denom = eq - live;
       p.return_pct =
@@ -214,13 +214,36 @@
           : base > 0
             ? Math.round((10000 * live) / base) / 100
             : 0;
-      p.unrealised_pnl_usd = Math.round((Number(unreal) - u0) * 100) / 100;
+      p.unrealised_pnl_usd = Math.round(uNow * 100) / 100;
     }
+    if (perfKey === "nb1_performance" && perf.total) {
+      const closed = Number(summary.nb1_pnl_closed ?? periodRealizedUsd(perf.total));
+      applyLiveStrategyTotalPerf(perf.total, closed, uNow, eq);
+    }
+    if (perfKey === "nb2_performance" && perf.total) {
+      const closed = Number(summary.nb2_pnl_closed ?? periodRealizedUsd(perf.total));
+      applyLiveStrategyTotalPerf(perf.total, closed, uNow, eq);
+    }
+  }
+
+  function applyLiveStrategyTotalPerf(totalBlock, closedPnl, unreal, equity) {
+    const live = Math.round((Number(closedPnl) + Number(unreal)) * 100) / 100;
+    totalBlock.pnl_usd = live;
+    totalBlock.unrealised_pnl_usd = Math.round(Number(unreal) * 100) / 100;
+    const eq = Number(equity) || 0;
+    const denom = eq - live;
+    totalBlock.return_pct =
+      denom > 0.01 ? Math.round((10000 * live) / denom) / 100 : 0;
   }
 
   function recomputeLivePerformance(summary) {
     if (!summary) return;
-    const equity = liveEquityFromSummary(summary);
+    let equity = liveEquityFromSummary(summary);
+    if (!(equity > 0)) {
+      equity =
+        Number(summary.wallet_usdt ?? 0) +
+        Number(summary.total_unrealised_pnl ?? 0);
+    }
     if (!(equity > 0)) return;
     summary.wallet_equity = equity;
     applyLivePerfFromUnrealOpen(
@@ -305,10 +328,19 @@
       s.nb2_unrealised_pnl = 0;
     } else if (trustSummaryUnreal) {
       /* held open rows during scan — uPnL из свежего summary, не из устаревших строк */
-    } else if (rowN > 0) {
-      s.total_unrealised_pnl = u.total;
-      s.nb1_unrealised_pnl = u.nb1;
-      s.nb2_unrealised_pnl = u.nb2;
+    } else {
+      if (rowN > 0) {
+        s.total_unrealised_pnl = u.total;
+        s.nb1_unrealised_pnl = u.nb1;
+        s.nb2_unrealised_pnl = u.nb2;
+      }
+      const nb1Rows = (data.open_trades || []).length;
+      const nb2Rows = (data.nb2_open_trades || []).length;
+      if (nb1Rows > 0) s.nb1_unrealised_pnl = u.nb1;
+      if (nb2Rows > 0) s.nb2_unrealised_pnl = u.nb2;
+      if (nb1Rows + nb2Rows > 0) {
+        s.total_unrealised_pnl = Math.round((u.nb1 + u.nb2) * 100) / 100;
+      }
     }
     s.wallet_equity = liveEquityFromSummary(s);
     const unreal = Number(s.total_unrealised_pnl || 0);
@@ -1229,7 +1261,7 @@
           <div class="em6b-patch-perf-month">${periodCell("month", "Месяц", perf)}</div>
           <div class="em6b-patch-perf-total">${periodCell("total", "Всего", perf)}</div>
         </div>
-        <span class="hint">День/неделя/месяц — реализ. + ΔuPnL (живое); «Всего» — сессия (equity − baseline после сброса)</span>
+        <span class="hint">День/неделя/месяц — реализ. + текущий uPnL; «Всего» — сессия (equity − baseline после сброса)</span>
       </div>
       ${renderExtendedStats(perf)}
     `;
