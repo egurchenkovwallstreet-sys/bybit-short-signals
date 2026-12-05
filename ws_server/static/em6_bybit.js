@@ -1156,20 +1156,28 @@
     const scan = !!s.nb2_entry_scan_in_progress;
     const iv = String(s.nb2_entry_arrow_interval || "5");
     if (scan) return `скан входа M${iv}…`;
-    const n = Number(s.nb2_queue_count ?? rows?.length ?? 0);
-    return n > 0 ? `в watch ${n}` : "watch пуст";
+    const n = candidatePanelSymbolCount(rows, []);
+    const q = Number(s.nb2_queue_count ?? n);
+    const cnt = n > 0 ? n : q;
+    return cnt > 0 ? `3TF/4TF · ${cnt} шт` : "3TF/4TF пусто";
   }
 
   function nb2ListItem(c) {
     const arrow = c.side === "long" ? "▲" : "▼";
-    const sd = candStochD(c);
-    const st = sd != null ? ` · D ${sd.toFixed(1)}` : "";
-    const htfOk =
-      c.htf_ok === true ||
-      c.entry_json?.htf_ok === true ||
-      c.entry_json?.htf_would_ok === true;
-    const htf = htfOk ? " · 4h ✓" : "";
-    const sub = `${arrow} ${c.side}${st}${htf} · close ${num(c.close)} · ждём M5 NW`;
+    const tier = Number(c.nb2_tier) === 4 ? "4TF" : "3TF";
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const d15 = c.stoch_d_m15 ?? ej.stoch_d_m15;
+    const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30;
+    const d60 = c.stoch_d_60 ?? ej.stoch_d_60;
+    const d240 = c.stoch_d_240 ?? ej.stoch_d_240;
+    let stochHint = "";
+    if (d15 != null && d30 != null && d60 != null) {
+      stochHint = ` · D ${Number(d15).toFixed(0)}/${Number(d30).toFixed(0)}/${Number(d60).toFixed(0)}`;
+      if (tier === "4TF" && d240 != null) {
+        stochHint += `/${Number(d240).toFixed(0)}`;
+      }
+    }
+    const sub = `${tier} ${arrow} ${c.side}${stochHint} · close ${num(c.close)} · ждём M${c.nb2_entry_arrow_interval || "5"} NW`;
     const sym = String(c.symbol || "").replace(/"/g, "");
     return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">${sub}</span></li>`;
   }
@@ -1301,15 +1309,17 @@
       "em6b-nb2-status",
       data,
       {
-        titleText: `NB2 · те же watch · вход NW M${nb2Iv}`,
+        titleText: `NB2 · стох 3TF / 4TF · вход NW M${nb2Iv}`,
         columnsKey: "nb2_columns",
         candidatesKey: "nb2_candidates",
         listItem: nb2ListItem,
         include4h: true,
         statusText: nb2StatusText,
         defaultPanels: [
-          { label: "NB2 · вход M5 · long", candidates: [] },
-          { label: "NB2 · вход M5 · short", candidates: [] },
+          { label: "3TF ▲ long", candidates: [] },
+          { label: "3TF ▼ short", candidates: [] },
+          { label: "4TF ▲ long", candidates: [] },
+          { label: "4TF ▼ short", candidates: [] },
         ],
       }
     );

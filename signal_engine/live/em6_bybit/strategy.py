@@ -2345,19 +2345,52 @@ class Em6BybitStrategy:
                 )
         return out
 
-    def _nb2_watch_candidates(self) -> list[NwCandidateWatch]:
-        """Те же претенденты watch (stoch_watch), что и для NB1."""
-        with self._universe_lock:
-            items = list(self._watch.items())
+    def _nb2_mtf_snapshots(
+        self,
+    ) -> tuple[list[NwCandidateWatch], list[NwCandidateWatch]]:
+        """3TF и 4TF претенденты NB2 (живые или last при скане)."""
         skip = set(self.open_trades.keys())
-        out: list[NwCandidateWatch] = []
-        for sym, w in items:
-            if sym in skip or not isinstance(w, NwCandidateWatch):
-                continue
-            if w.phase != "stoch_watch":
-                continue
-            out.append(w)
-        return out
+        with self._universe_lock:
+            triple_live = [
+                w
+                for w in self._triple_stoch_watch.values()
+                if w.symbol not in skip
+            ]
+            quad_live = [
+                w
+                for w in self._quad_stoch_watch.values()
+                if w.symbol not in skip
+            ]
+            triple_snap = (
+                list(triple_live)
+                if triple_live
+                else list(self._last_triple_stoch_watch.values())
+            )
+            quad_snap = (
+                list(quad_live)
+                if quad_live
+                else list(self._last_quad_stoch_watch.values())
+            )
+        return triple_snap, quad_snap
+
+    def _nb2_entry_queue(self) -> list[tuple[int, NwCandidateWatch]]:
+        from signal_engine.live.em6_bybit.nb2_entry import nb2_unified_queue
+
+        triple_snap, quad_snap = self._nb2_mtf_snapshots()
+        triple = {
+            w.symbol: w
+            for w in triple_snap
+            if isinstance(w, NwCandidateWatch)
+            and w.phase == "triple_stoch_watch"
+        }
+        quad = {
+            w.symbol: w
+            for w in quad_snap
+            if isinstance(w, NwCandidateWatch) and w.phase == "quad_stoch_watch"
+        }
+        return nb2_unified_queue(
+            triple, quad, skip_symbols=set(self.open_trades.keys())
+        )
 
     def _handle_nb2_closed_arrow(
         self,
@@ -2424,19 +2457,13 @@ class Em6BybitStrategy:
                 log.warning("em6 bybit NB2 entry scan: NB1 scan still running, skip bar")
                 return
             http = self._em6_async_http()
-            watches = self._nb2_watch_candidates()
-            if not watches:
+            from signal_engine.live.em6_bybit.nb2_entry import nb2_stoch_candidates
+
+            queue = self._nb2_entry_queue()
+            if not queue:
                 return
-            watch_by_sym = {w.symbol: w for w in watches}
-            candidates = [
-                StochWatchCandidate(
-                    symbol=w.symbol,
-                    side=w.side,  # type: ignore[arg-type]
-                    close=float(w.close),
-                    entry_filters=dict(w.entry_filters or {}),
-                )
-                for w in watches
-            ]
+            watch_by_sym = {w.symbol: w for _t, w in queue}
+            candidates = nb2_stoch_candidates(queue)
             entries = scan_nb2_arrow_entries(
                 http,
                 now_ms=now_ms,
@@ -3521,22 +3548,52 @@ class Em6BybitStrategy:
             from signal_engine.live.em6_bybit.nw_entry_filters import (
                 sort_candidates_by_stoch,
             )
+            from signal_engine.live.em6_bybit.nb2_entry import (
+                NB2_TIER_QUAD,
+                NB2_TIER_TRIPLE,
+            )
 
             nb2_iv = config.em6_nb2_entry_arrow_interval()
-            for w in self._nb2_watch_candidates():
-                if hasattr(w, "to_view"):
+
+            def _nb2_views(
+                snap: list[NwCandidateWatch], tier: int
+            ) -> list[dict[str, Any]]:
+                rows: list[dict[str, Any]] = []
+                for w in snap:
+                    if not isinstance(w, NwCandidateWatch):
+                        continue
+                    if not hasattr(w, "to_view"):
+                        continue
                     v = w.to_view()
                     if self._skip_stale_candidate_view(v):
                         continue
                     v["strategy_line"] = "nb2"
+                    v["nb2_tier"] = tier
                     v["nb2_entry_arrow_interval"] = nb2_iv
-                    nb2_cand_rows.append(v)
-            nb2_cand_rows = sort_candidates_by_stoch(nb2_cand_rows)
-            nb2_long = [r for r in nb2_cand_rows if r.get("side") == "long"]
-            nb2_short = [r for r in nb2_cand_rows if r.get("side") == "short"]
+                    rows.append(v)
+                return sort_candidates_by_stoch(rows)
+
+            triple_snap, quad_snap = self._nb2_mtf_snapshots()
+            t3 = _nb2_views(triple_snap, NB2_TIER_TRIPLE)
+            t4 = _nb2_views(quad_snap, NB2_TIER_QUAD)
+            nb2_cand_rows = t3 + t4
             nb2_columns = [
-                {"label": f"NB2 · вход M{nb2_iv} · long", "candidates": nb2_long},
-                {"label": f"NB2 · вход M{nb2_iv} · short", "candidates": nb2_short},
+                {
+                    "label": f"3TF ▲ long · M{nb2_iv}",
+                    "candidates": [r for r in t3 if r.get("side") == "long"],
+                },
+                {
+                    "label": f"3TF ▼ short · M{nb2_iv}",
+                    "candidates": [r for r in t3 if r.get("side") == "short"],
+                },
+                {
+                    "label": f"4TF ▲ long · M{nb2_iv}",
+                    "candidates": [r for r in t4 if r.get("side") == "long"],
+                },
+                {
+                    "label": f"4TF ▼ short · M{nb2_iv}",
+                    "candidates": [r for r in t4 if r.get("side") == "short"],
+                },
             ]
         if config.em6_bybit_use_nw_smoother():
             arrow_iv = config.em6_bybit_entry_arrow_interval()
@@ -3585,7 +3642,9 @@ class Em6BybitStrategy:
                 "nb2_entry_arrow_interval": config.em6_nb2_entry_arrow_interval()
                 if config.em6_nb2_enabled()
                 else None,
-                "nb2_queue_count": len(nb2_cand_rows),
+                "nb2_queue_count": len(
+                    {r.get("symbol") for r in nb2_cand_rows if r.get("symbol")}
+                ),
                 "watch_count": len(cand_rows),
                 "triple_stoch_count": len(triple_stoch_rows),
                 "quad_stoch_count": len(quad_stoch_rows),

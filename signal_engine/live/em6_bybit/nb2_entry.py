@@ -1,4 +1,4 @@
-"""NB2: те же претенденты watch, что NB1; скан NW-стрелки на EM6_NB2_ENTRY_ARROW_INTERVAL."""
+"""NB2: претенденты 3TF/4TF (стох M15+M30+1h [+4h]); вход NW на EM6_NB2_ENTRY_ARROW_INTERVAL."""
 
 from __future__ import annotations
 
