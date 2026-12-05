@@ -3156,7 +3156,7 @@
     return bars[bars.length - 1];
   }
 
-  /** Прямая через 2 экстремума: от левой точки до последней закрытой свечи (не луч). */
+  /** Прямая через 2 экстремума: левая точка → край графика (закрытая + правый экстремум). */
   function buildFrozenTrendPoints(line, iv, bars) {
     const t1 = candleTime(line.t1_ms, iv);
     const t2 = candleTime(line.t2_ms, iv);
@@ -3166,33 +3166,34 @@
     const p1 = Number(line.p1);
     const p2 = Number(line.p2);
     if (!Number.isFinite(p1) || !Number.isFinite(p2)) return [];
-    const lastBar = lastClosedChartBar(bars, iv);
-    if (!lastBar) return [];
-    const sEnd = chartTimeToSec(lastBar.time);
+    const closedBar = lastClosedChartBar(bars, iv);
+    const tailBar = bars[bars.length - 1];
+    if (!closedBar || !tailBar) return [];
+    const sClosed = chartTimeToSec(closedBar.time);
+    const sTail = chartTimeToSec(tailBar.time);
+    const sRight = Math.max(s1, s2);
+    const tRight = s1 >= s2 ? t1 : t2;
+    const sEnd = Math.max(sClosed || 0, sTail || 0, sRight);
     const slope = (p2 - p1) / (s2 - s1);
-    if (!sEnd) return [];
-    let tStart;
-    let pStart;
-    let sStart;
-    if (s1 <= s2) {
-      sStart = s1;
-      tStart = t1;
-      pStart = p1;
-    } else {
-      sStart = s2;
-      tStart = t2;
-      pStart = p2;
-    }
-    if (sEnd <= sStart) {
+    const sLeft = Math.min(s1, s2);
+    const tStart = s1 <= s2 ? t1 : t2;
+    const pStart = s1 <= s2 ? p1 : p2;
+    if (!sEnd || sEnd <= sLeft) {
       return [
         { time: tStart, value: pStart },
-        { time: s1 <= s2 ? t2 : t1, value: s1 <= s2 ? p2 : p1 },
+        { time: tRight, value: s1 >= s2 ? p1 : p2 },
       ];
+    }
+    let endTime = closedBar.time;
+    if (sTail >= sRight && sTail >= (sClosed || 0)) {
+      endTime = tailBar.time;
+    } else if (sRight > (sClosed || 0)) {
+      endTime = tRight;
     }
     const pEnd = p1 + slope * (sEnd - s1);
     return [
       { time: tStart, value: pStart },
-      { time: lastBar.time, value: pEnd },
+      { time: endTime, value: pEnd },
     ];
   }
 

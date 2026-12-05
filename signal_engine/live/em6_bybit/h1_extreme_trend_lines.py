@@ -14,6 +14,7 @@ GENERATION_INTERVAL_MS = 24 * 3_600_000
 MIN_CANDLES_BETWEEN_EXTREMES = 10
 SWING_PIVOT_BARS = 2
 LINE_ALGO = "swing_segment_v1"
+LINE_LOW_ALGO = "swing_chrono_v1"
 META_PREFIX = "h1_extreme_trend_lines:"
 META_GEN_PREFIX = "h1_extreme_trend_gen_ms:"
 
@@ -106,6 +107,28 @@ def pick_two_trend_extremes(
     return _pick_two_separated_extremes(window, high=high, min_between=min_between)
 
 
+def pick_two_low_line_extremes(
+    window: list[Bar],
+    *,
+    min_between: int = MIN_CANDLES_BETWEEN_EXTREMES,
+) -> tuple[Bar, Bar] | None:
+    """Нижняя линия: ранняя и поздняя swing-впадины (как видимая опора), не 2 min wick."""
+    min_gap = int(min_between) + 1
+    swings = sorted(_swing_candidates(window, high=False), key=lambda ix: ix[0])
+    if len(swings) >= 2:
+        ia, ba = swings[0]
+        ib, bb = swings[-1]
+        if ib - ia >= min_gap:
+            return ba, bb
+        for left in range(len(swings)):
+            for right in range(len(swings) - 1, left, -1):
+                i0, b0 = swings[left]
+                i1, b1 = swings[right]
+                if i1 - i0 >= min_gap:
+                    return b0, b1
+    return pick_two_trend_extremes(window, high=False, min_between=min_between)
+
+
 def build_batch_from_1h_candles(
     candles: list[dict[str, Any]],
     *,
@@ -125,7 +148,7 @@ def build_batch_from_1h_candles(
             closed[-WINDOW_BARS:] if len(closed) >= WINDOW_BARS else closed
         )
     highs = pick_two_trend_extremes(window, high=True)
-    lows = pick_two_trend_extremes(window, high=False)
+    lows = pick_two_low_line_extremes(window)
     if highs is None or lows is None:
         return None
     h1, h2 = highs
@@ -139,6 +162,7 @@ def build_batch_from_1h_candles(
         "window_end_ms": int(window[-1].timestamp),
         "min_candles_between": MIN_CANDLES_BETWEEN_EXTREMES,
         "line_algo": LINE_ALGO,
+        "line_low_algo": LINE_LOW_ALGO,
         "high_line": {
             "t1_ms": int(h1.timestamp),
             "p1": float(h1.high),
@@ -200,6 +224,7 @@ def maybe_append_daily_batch(
             or int(last_batch.get("window_bars") or last_batch.get("window_hours") or 0)
             != WINDOW_BARS
             or last_batch.get("line_algo") != LINE_ALGO
+            or last_batch.get("line_low_algo") != LINE_LOW_ALGO
         )
     )
     if (
