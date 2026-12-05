@@ -3062,7 +3062,7 @@
     return Number(time) || 0;
   }
 
-  function buildFrozenTrendPoints(line, bars, iv, batch) {
+  function buildFrozenTrendPoints(line, iv) {
     const t1 = candleTime(line.t1_ms, iv);
     const t2 = candleTime(line.t2_ms, iv);
     const s1 = chartTimeToSec(t1);
@@ -3070,26 +3070,17 @@
     if (!s1 || !s2 || s1 === s2) return [];
     const p1 = Number(line.p1);
     const p2 = Number(line.p2);
-    const slope = (p2 - p1) / (s2 - s1);
-    const last = bars[bars.length - 1];
-    if (!last) return [];
-    const sEnd = chartTimeToSec(last.time);
-    let sStart = s1;
-    const wStart = Number(batch?.window_start_ms ?? 0);
-    const lookback = Number(batch?.window_bars ?? batch?.window_hours ?? 80);
-    if (wStart > 0) {
-      sStart = chartTimeToSec(candleTime(wStart, iv));
-    } else if (bars.length >= lookback) {
-      sStart = chartTimeToSec(bars[bars.length - lookback].time);
+    if (!Number.isFinite(p1) || !Number.isFinite(p2)) return [];
+    if (s1 <= s2) {
+      return [
+        { time: t1, value: p1 },
+        { time: t2, value: p2 },
+      ];
     }
-    if (!sStart || !sEnd || sStart >= sEnd) return [];
-    const pStart = p1 + slope * (sStart - s1);
-    const pEnd = p1 + slope * (sEnd - s1);
-    // Ось графика 1h — уже в chart-time (сек + MSK); не прогонять через candleTime(ms) повторно.
     return [
-      { time: sStart, value: pStart },
-      { time: sEnd, value: pEnd },
-    ].filter((p) => p.time && Number.isFinite(p.value));
+      { time: t2, value: p2 },
+      { time: t1, value: p1 },
+    ];
   }
 
   async function applyH1TrendLines(symbol, bars, loadSeq) {
@@ -3104,17 +3095,19 @@
       if (!resp.ok || loadSeq !== chartLoadSeq) return;
       const data = await resp.json();
       const batches = data.batches || [];
+      const drawBatches =
+        batches.length > 0 ? [batches[batches.length - 1]] : [];
       clearH1TrendLineSeries();
       h1TrendLoadedFor = symbol;
-      batches.forEach((batch, idx) => {
-        const alpha = Math.max(0.28, 1 - (batches.length - 1 - idx) * 0.07);
+      drawBatches.forEach((batch) => {
+        const alpha = 0.85;
         for (const [key, rgb] of [
           ["high_line", "239, 68, 68"],
           ["low_line", "34, 197, 94"],
         ]) {
           const seg = batch[key];
           if (!seg) continue;
-          const pts = buildFrozenTrendPoints(seg, bars, "60", batch);
+          const pts = buildFrozenTrendPoints(seg, "60");
           if (pts.length < 2) continue;
           const series = chartApi.addLineSeries({
             color: `rgba(${rgb}, ${alpha})`,

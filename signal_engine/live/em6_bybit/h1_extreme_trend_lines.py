@@ -12,6 +12,8 @@ WINDOW_BARS = 80
 GENERATION_INTERVAL_MS = 24 * 3_600_000
 # Между двумя экстремумами — не меньше N свечей (не соседние пики).
 MIN_CANDLES_BETWEEN_EXTREMES = 10
+SWING_PIVOT_BARS = 2
+LINE_ALGO = "swing_segment_v1"
 META_PREFIX = "h1_extreme_trend_lines:"
 META_GEN_PREFIX = "h1_extreme_trend_gen_ms:"
 
@@ -29,28 +31,79 @@ def _bar_dicts_to_bars(candles: list[dict[str, Any]]) -> list[Bar]:
     return out
 
 
+def _swing_candidates(
+    window: list[Bar], *, high: bool, pivot: int = SWING_PIVOT_BARS
+) -> list[tuple[int, Bar]]:
+    """Локальные экстремумы: пик/впадина строже соседей в радиусе pivot."""
+    n = len(window)
+    if n < pivot * 2 + 1:
+        return []
+    out: list[tuple[int, Bar]] = []
+    for i in range(pivot, n - pivot):
+        b = window[i]
+        val = b.high if high else b.low
+        ok = True
+        for j in range(1, pivot + 1):
+            if high:
+                if not (val > window[i - j].high and val > window[i + j].high):
+                    ok = False
+                    break
+            elif not (val < window[i - j].low and val < window[i + j].low):
+                ok = False
+                break
+        if ok:
+            out.append((i, b))
+    return out
+
+
+def _pick_two_separated_from_candidates(
+    candidates: list[tuple[int, Bar]],
+    window: list[Bar],
+    *,
+    high: bool,
+    min_between: int = MIN_CANDLES_BETWEEN_EXTREMES,
+) -> tuple[Bar, Bar] | None:
+    min_gap = int(min_between) + 1
+    if len(candidates) < 2:
+        return None
+    keyed = (lambda b: b.high) if high else (lambda b: b.low)
+    ranked = sorted(candidates, key=lambda ix: keyed(ix[1]), reverse=high)
+    first_i: int | None = None
+    for idx, bar in ranked:
+        if first_i is None:
+            first_i = idx
+            continue
+        if abs(idx - first_i) >= min_gap:
+            lo_i, hi_i = (first_i, idx) if first_i < idx else (idx, first_i)
+            return window[lo_i], window[hi_i]
+    return None
+
+
 def _pick_two_separated_extremes(
     window: list[Bar],
     *,
     high: bool,
     min_between: int = MIN_CANDLES_BETWEEN_EXTREMES,
 ) -> tuple[Bar, Bar] | None:
-    """Две свечи с max high / min low; между ними ≥ min_between других свечей."""
-    min_gap = int(min_between) + 1
-    if len(window) < min_gap + 1:
-        return None
-    keyed = (lambda b: b.high) if high else (lambda b: b.low)
-    ranked = sorted(enumerate(window), key=lambda ix: keyed(ix[1]), reverse=high)
-    first_i: int | None = None
-    first_b: Bar | None = None
-    for idx, bar in ranked:
-        if first_i is None:
-            first_i, first_b = idx, bar
-            continue
-        if abs(idx - first_i) >= min_gap:
-            lo_i, hi_i = (first_i, idx) if first_i < idx else (idx, first_i)
-            return window[lo_i], window[hi_i]
-    return None
+    """Fallback: две свечи с max high / min low в окне."""
+    return _pick_two_separated_from_candidates(
+        list(enumerate(window)), window, high=high, min_between=min_between
+    )
+
+
+def pick_two_trend_extremes(
+    window: list[Bar],
+    *,
+    high: bool,
+    min_between: int = MIN_CANDLES_BETWEEN_EXTREMES,
+) -> tuple[Bar, Bar] | None:
+    swings = _swing_candidates(window, high=high)
+    pair = _pick_two_separated_from_candidates(
+        swings, window, high=high, min_between=min_between
+    )
+    if pair is not None:
+        return pair
+    return _pick_two_separated_extremes(window, high=high, min_between=min_between)
 
 
 def build_batch_from_1h_candles(
@@ -59,7 +112,7 @@ def build_batch_from_1h_candles(
     now_ms: int,
     batch_ms: int | None = None,
 ) -> dict[str, Any] | None:
-    """Две линии: через 2 max high и 2 min low закрытых 1h за WINDOW_BARS."""
+    """Две прямые: локальные swing high/low за WINDOW_BARS (отрезок между точками)."""
     bars = _bar_dicts_to_bars(candles)
     closed = closed_bars(bars, "60", now_ms)
     if len(closed) < 2:
@@ -71,8 +124,8 @@ def build_batch_from_1h_candles(
         window = (
             closed[-WINDOW_BARS:] if len(closed) >= WINDOW_BARS else closed
         )
-    highs = _pick_two_separated_extremes(window, high=True)
-    lows = _pick_two_separated_extremes(window, high=False)
+    highs = pick_two_trend_extremes(window, high=True)
+    lows = pick_two_trend_extremes(window, high=False)
     if highs is None or lows is None:
         return None
     h1, h2 = highs
@@ -85,6 +138,7 @@ def build_batch_from_1h_candles(
         "window_start_ms": int(window[0].timestamp),
         "window_end_ms": int(window[-1].timestamp),
         "min_candles_between": MIN_CANDLES_BETWEEN_EXTREMES,
+        "line_algo": LINE_ALGO,
         "high_line": {
             "t1_ms": int(h1.timestamp),
             "p1": float(h1.high),
@@ -145,6 +199,7 @@ def maybe_append_daily_batch(
             "window_start_ms" not in last_batch
             or int(last_batch.get("window_bars") or last_batch.get("window_hours") or 0)
             != WINDOW_BARS
+            or last_batch.get("line_algo") != LINE_ALGO
         )
     )
     if (

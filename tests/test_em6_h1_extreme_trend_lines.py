@@ -1,14 +1,16 @@
-"""1h extreme trend lines — two highs / two lows, frozen batches."""
+"""1h extreme trend lines — swing highs/lows, segment between two points."""
 
 from __future__ import annotations
 
 import unittest
 
 from signal_engine.live.em6_bybit.h1_extreme_trend_lines import (
+    LINE_ALGO,
     MIN_CANDLES_BETWEEN_EXTREMES,
+    WINDOW_BARS,
     append_batch,
     build_batch_from_1h_candles,
-    _pick_two_separated_extremes,
+    pick_two_trend_extremes,
 )
 from signal_engine.state import Bar
 
@@ -40,22 +42,21 @@ class TestH1ExtremeTrendLines(unittest.TestCase):
             )
         return out
 
-    def test_build_batch_picks_two_extremes(self) -> None:
-        candles = self._candles(50)
+    def test_build_batch_swing_algo(self) -> None:
+        candles = self._candles(90)
         now_ms = candles[-1]["timestamp"] + 3_600_000
         batch = build_batch_from_1h_candles(candles, now_ms=now_ms)
         self.assertIsNotNone(batch)
         assert batch is not None
-        self.assertEqual(batch["window_bars"], 80)
+        self.assertEqual(batch["window_bars"], WINDOW_BARS)
+        self.assertEqual(batch["line_algo"], LINE_ALGO)
         hl = batch["high_line"]
         ll = batch["low_line"]
         self.assertNotEqual(hl["t1_ms"], hl["t2_ms"])
         self.assertGreater(hl["p1"], 0)
         self.assertGreater(ll["p1"], 0)
         self.assertIn("window_start_ms", batch)
-        p1, p2 = sorted([hl["p1"], hl["p2"]], reverse=True)
-        self.assertAlmostEqual(p1, 150.0, places=2)
-        self.assertAlmostEqual(p2, 140.0, places=2)
+        self.assertGreater(max(hl["p1"], hl["p2"]), min(hl["p1"], hl["p2"]))
 
     def test_skips_adjacent_highs(self) -> None:
         bars = []
@@ -68,7 +69,7 @@ class TestH1ExtremeTrendLines(unittest.TestCase):
             elif i == 30:
                 hi = 180.0
             bars.append(Bar(t0 + i * 3_600_000, 100.0, hi, lo, 100.0, 0.0))
-        pair = _pick_two_separated_extremes(bars, high=True)
+        pair = pick_two_trend_extremes(bars, high=True)
         self.assertIsNotNone(pair)
         assert pair is not None
         ts = sorted(b.timestamp for b in pair)
@@ -77,6 +78,29 @@ class TestH1ExtremeTrendLines(unittest.TestCase):
         highs = sorted((pair[0].high, pair[1].high), reverse=True)
         self.assertEqual(highs[0], 200.0)
         self.assertEqual(highs[1], 180.0)
+
+    def test_swing_ignores_isolated_wick(self) -> None:
+        """Глубокий one-bar low без swing — не должен тянуть линию с левого края."""
+        bars = []
+        t0 = 1_700_000_000_000
+        for i in range(40):
+            hi = 110.0
+            lo = 100.0
+            if i in (1, 3):
+                lo = 49.0
+            if i == 2:
+                lo = 50.0
+            if i == 22:
+                lo = 94.0
+            if i == 35:
+                lo = 93.0
+            bars.append(Bar(t0 + i * 3_600_000, 105.0, hi, lo, 105.0, 0.0))
+        pair = pick_two_trend_extremes(bars, high=False)
+        self.assertIsNotNone(pair)
+        assert pair is not None
+        lows = sorted(b.low for b in pair)
+        self.assertAlmostEqual(lows[0], 93.0, places=2)
+        self.assertAlmostEqual(lows[1], 94.0, places=2)
 
     def test_append_batch_dedup(self) -> None:
         b = {"batch_ms": 123, "high_line": {}, "low_line": {}}
