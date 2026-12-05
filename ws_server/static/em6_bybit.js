@@ -291,6 +291,22 @@
     );
   }
 
+  /** Карточки uPnL: при holdOpens — summary (Bybit), иначе сумма строк. */
+  function lineUpnlForDisplay(data, line) {
+    const s = data?.summary || {};
+    const fromSummary =
+      line === "nb2"
+        ? Number(s.nb2_unrealised_pnl ?? 0)
+        : Number(s.nb1_unrealised_pnl ?? 0);
+    if (data?._financialsTrustSummaryUnreal) return fromSummary;
+    const rowN =
+      line === "nb2"
+        ? data?.nb2_open_trades?.length || 0
+        : data?.open_trades?.length || 0;
+    if (rowN > 0) return lineUpnlFromOpenRows(data, line);
+    return fromSummary;
+  }
+
   /** Карточки uPnL = сумма колонки uPnL в таблице открытых (единый источник). */
   function syncSummaryUnrealFromOpenRows(data) {
     if (!data?.summary || data._financialsTrustSummaryUnreal) return;
@@ -552,7 +568,7 @@
     if (!data) return;
     for (const line of ["nb1", "nb2"]) {
       const tag = line;
-      const upnl = lineUpnlFromOpenRows(data, line);
+      const upnl = lineUpnlForDisplay(data, line);
       const root = document.getElementById(
         line === "nb2" ? "em6b-nb2-stats-body" : "em6b-nb1-stats-body"
       );
@@ -639,15 +655,16 @@
   }
 
   let liveOpenPollTimer = null;
-  let liveOpenPollInFlight = false;
+  let liveOpenFetchCtrl = null;
   const LIVE_OPEN_POLL_MS = 1000;
 
   function startEm6LiveOpenPoll() {
     if (liveOpenPollTimer) return;
     liveOpenPollTimer = setInterval(() => {
-      if (!em6NvTabVisible() || liveOpenPollInFlight) return;
-      liveOpenPollInFlight = true;
+      if (!em6NvTabVisible()) return;
+      if (liveOpenFetchCtrl) liveOpenFetchCtrl.abort();
       const ctrl = new AbortController();
+      liveOpenFetchCtrl = ctrl;
       const abortTimer = setTimeout(() => ctrl.abort(), 12_000);
       fetch("/api/em6-bybit/snapshot?live_open=1", { signal: ctrl.signal })
         .then((r) => (r.ok ? r.json() : null))
@@ -657,7 +674,7 @@
         .catch(() => {})
         .finally(() => {
           clearTimeout(abortTimer);
-          liveOpenPollInFlight = false;
+          if (liveOpenFetchCtrl === ctrl) liveOpenFetchCtrl = null;
         });
     }, LIVE_OPEN_POLL_MS);
   }
@@ -1290,13 +1307,7 @@
     const closedN = nb1
       ? Number(s.nb1_closed_trades ?? closedFromTable?.n ?? 0)
       : Number(s.nb2_closed_trades ?? closedFromTable?.n ?? 0);
-    const rowUpnl = lineUpnlFromOpenRows(data, line);
-    const upnl =
-      (line === "nb1" ? (data?.open_trades?.length || 0) : (data?.nb2_open_trades?.length || 0)) > 0
-        ? rowUpnl
-        : nb1
-          ? Number(s.nb1_unrealised_pnl ?? 0)
-          : Number(s.nb2_unrealised_pnl ?? 0);
+    const upnl = lineUpnlForDisplay(data, line);
     const pnlClosed = nb1
       ? Number(s.nb1_pnl_closed ?? 0)
       : Number(s.nb2_pnl_closed ?? 0);
@@ -1360,11 +1371,7 @@
     };
     setVal(`.em6b-patch-open-${tag}`, String(meta.openN), null);
     setVal(`.em6b-patch-closed-${tag}`, String(meta.closedN), null);
-    const cardUpnl = lineUpnlFromOpenRows(data, line);
-    const upnlDisp =
-      (line === "nb1" ? data?.open_trades?.length : data?.nb2_open_trades?.length) > 0
-        ? cardUpnl
-        : meta.upnl;
+    const upnlDisp = lineUpnlForDisplay(data, line);
     setVal(`.em6b-patch-upnl-${tag}`, `$${num(upnlDisp)}`, pnlClass(upnlDisp));
     setVal(
       `.em6b-patch-pnl-closed-${tag}`,

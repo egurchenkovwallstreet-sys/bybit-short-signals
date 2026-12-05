@@ -777,18 +777,92 @@ def _apply_live_wallet_and_positions(
     return broker, wallet, wallet_bal
 
 
+def _exchange_positions_by_symbol(broker: Em6BybitBroker) -> dict[str, dict[str, Any]]:
+    try:
+        positions = broker.linear_positions()
+    except Exception:
+        return {}
+    by_sym: dict[str, dict[str, Any]] = {}
+    for pos in positions or []:
+        if float(pos.get("size") or 0) <= 0:
+            continue
+        sym = str(pos.get("symbol") or "")
+        if sym:
+            by_sym[sym] = pos
+    return by_sym
+
+
+def _patch_open_rows_unreal_from_exchange(
+    out: dict[str, Any], by_sym: dict[str, dict[str, Any]]
+) -> None:
+    """Обновить mark/uPnL/ROE в open_trades без journal merge."""
+    for key in ("open_trades", "nb2_open_trades"):
+        for row in out.get(key) or []:
+            sym = str(row.get("symbol") or "")
+            pos = by_sym.get(sym)
+            if not pos:
+                continue
+            entry = float(pos.get("avg_price") or row.get("entry_price") or 0)
+            mark = float(pos.get("mark_price") or 0)
+            upnl = float(pos.get("unrealised_pnl") or 0)
+            lev = float(pos.get("leverage") or row.get("leverage") or 0) or float(
+                config.em6_bybit_leverage()
+            )
+            im = float(pos.get("position_im") or 0)
+            margin = im if im > 0 else float(row.get("margin") or 0)
+            if margin <= 0 and entry > 0:
+                qty = float(pos.get("size") or row.get("qty") or 0)
+                margin = qty * entry / lev if lev else 0.0
+            roe = (upnl / margin * 100.0) if margin > 0 else 0.0
+            if mark > 0:
+                row["mark_price"] = mark
+            row["unrealised_pnl"] = round(upnl, 4)
+            row["roe_pct"] = round(roe, 2)
+
+
+def _sync_unreal_summary_from_open_lists(out: dict[str, Any]) -> None:
+    nb1 = list(out.get("open_trades") or [])
+    nb2 = list(out.get("nb2_open_trades") or [])
+    u_nb1 = round(sum(float(r.get("unrealised_pnl") or 0) for r in nb1), 2)
+    u_nb2 = round(sum(float(r.get("unrealised_pnl") or 0) for r in nb2), 2)
+    summ = out.setdefault("summary", {})
+    summ["nb1_unrealised_pnl"] = u_nb1
+    summ["nb2_unrealised_pnl"] = u_nb2
+    summ["nb1_open_trades"] = len(nb1)
+    summ["nb2_open_trades"] = len(nb2)
+    summ["total_unrealised_pnl"] = round(u_nb1 + u_nb2, 2)
+    summ["open_trades"] = len(nb1) + len(nb2)
+
+
 def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Живой uPnL: только кошелёк и позиции, без перезагрузки закрытых."""
+    """Живой uPnL: Bybit positions → patch строк, без journal/closed."""
     import copy
 
     out = copy.deepcopy(snapshot)
-    broker, wallet, wallet_bal = _apply_live_wallet_and_positions(out)
+    broker = Em6BybitBroker()
     if not broker.api_available():
-        _split_snapshot_trades(out)
         return out
-    _split_snapshot_trades(out)
-    unreal = float(out["summary"].get("total_unrealised_pnl") or 0)
-    out["summary"]["wallet_equity"] = wallet_equity_usdt(wallet_bal, unreal, wallet)
+    wallet: dict[str, float] | None = None
+    wallet_bal = float(out["summary"].get("wallet_usdt") or 0)
+    try:
+        by_sym = _exchange_positions_by_symbol(broker)
+        _patch_open_rows_unreal_from_exchange(out, by_sym)
+        _sync_unreal_summary_from_open_lists(out)
+        try:
+            wallet = broker.wallet_usdt()
+            wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
+            out["summary"]["wallet_usdt"] = wallet_bal
+            out["summary"]["wallet_available"] = round(
+                float(wallet.get("available") or 0), 2
+            )
+        except Exception:
+            pass
+        unreal = float(out["summary"].get("total_unrealised_pnl") or 0)
+        out["summary"]["wallet_equity"] = wallet_equity_usdt(
+            wallet_bal, unreal, wallet
+        )
+    except Exception:
+        log.exception("em6 bybit fast refresh open")
     return out
 
 
