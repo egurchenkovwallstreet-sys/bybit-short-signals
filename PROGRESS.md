@@ -21,9 +21,13 @@
 - **`EM6_NB2_ENABLED=1`**, **`EM6_NB2_ENTRY_ARROW_INTERVAL=15`**; блок НВ2 на UI (3TF/4TF → стрелка на закрытой M15).
 - На VPS в `.env`: `EM6_NB2_ENABLED=1`, `EM6_NB2_ENTRY_ARROW_INTERVAL=15`.
 
+### 2026-12-05 — стох-зоны претендентов: 25/75 → 28/72
+
+- **`EM6_BYBIT_STOCH_LONG_MAX=28`**, **`EM6_BYBIT_STOCH_SHORT_MIN=72`** (дефолт в `config.py`: watch NB1, 3TF/4TF NB2, сортировка в UI).
+
 ### 2026-12-05 — стох-зоны watch/вход: 30/70 → 25/75
 
-- **`EM6_BYBIT_STOCH_LONG_MAX=25`**, **`EM6_BYBIT_STOCH_SHORT_MIN=75`** (дефолт в `config.py`, сортировка претендентов в UI).
+- Ранее: 25/75 (см. запись выше за 28/72).
 
 ### 2026-12-05 — вход NB1: M3 → M5 + сброс статистики
 
