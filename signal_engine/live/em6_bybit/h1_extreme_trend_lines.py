@@ -1,4 +1,4 @@
-"""1h тренд-линии по двум экстремумам за 48h: фиксируются, новые пачка раз в 24h."""
+"""1h тренд-линии по двум экстремумам за 168 свечей; новая пачка раз в 24h."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 from signal_engine.state import Bar
 from signal_engine.swing_highs import closed_bars
 
-WINDOW_HOURS = 48
+WINDOW_BARS = 168
 GENERATION_INTERVAL_MS = 24 * 3_600_000
 # Между двумя экстремумами — не меньше N свечей (не соседние пики).
 MIN_CANDLES_BETWEEN_EXTREMES = 10
@@ -59,16 +59,18 @@ def build_batch_from_1h_candles(
     now_ms: int,
     batch_ms: int | None = None,
 ) -> dict[str, Any] | None:
-    """Две линии: через 2 max high и 2 min low закрытых 1h за 48h."""
+    """Две линии: через 2 max high и 2 min low закрытых 1h за WINDOW_BARS."""
     bars = _bar_dicts_to_bars(candles)
     closed = closed_bars(bars, "60", now_ms)
     if len(closed) < 2:
         return None
-    window_ms = WINDOW_HOURS * 3_600_000
+    window_ms = WINDOW_BARS * 3_600_000
     cut = now_ms - window_ms
     window = [b for b in closed if b.timestamp >= cut]
     if len(window) < 2:
-        window = closed[-WINDOW_HOURS:] if len(closed) >= WINDOW_HOURS else closed
+        window = (
+            closed[-WINDOW_BARS:] if len(closed) >= WINDOW_BARS else closed
+        )
     highs = _pick_two_separated_extremes(window, high=True)
     lows = _pick_two_separated_extremes(window, high=False)
     if highs is None or lows is None:
@@ -78,7 +80,8 @@ def build_batch_from_1h_candles(
     stamp = int(batch_ms if batch_ms is not None else now_ms)
     return {
         "batch_ms": stamp,
-        "window_hours": WINDOW_HOURS,
+        "window_bars": WINDOW_BARS,
+        "window_hours": WINDOW_BARS,
         "window_start_ms": int(window[0].timestamp),
         "window_end_ms": int(window[-1].timestamp),
         "min_candles_between": MIN_CANDLES_BETWEEN_EXTREMES,
@@ -135,10 +138,14 @@ def maybe_append_daily_batch(
     batches = load_batches(raw)
     last_gen = store.get_meta(conn, gen_key)
     last_ms = int(last_gen) if last_gen and str(last_gen).isdigit() else 0
+    last_batch = batches[-1] if batches and isinstance(batches[-1], dict) else None
     needs_schema_refresh = bool(
-        batches
-        and isinstance(batches[-1], dict)
-        and "window_start_ms" not in batches[-1]
+        last_batch
+        and (
+            "window_start_ms" not in last_batch
+            or int(last_batch.get("window_bars") or last_batch.get("window_hours") or 0)
+            != WINDOW_BARS
+        )
     )
     if (
         last_ms > 0

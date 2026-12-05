@@ -3076,19 +3076,19 @@
     const sEnd = chartTimeToSec(last.time);
     let sStart = s1;
     const wStart = Number(batch?.window_start_ms ?? 0);
+    const lookback = Number(batch?.window_bars ?? batch?.window_hours ?? 168);
     if (wStart > 0) {
       sStart = chartTimeToSec(candleTime(wStart, iv));
-    } else if (bars.length >= 48) {
-      sStart = chartTimeToSec(bars[bars.length - 48].time);
+    } else if (bars.length >= lookback) {
+      sStart = chartTimeToSec(bars[bars.length - lookback].time);
     }
     if (!sStart || !sEnd || sStart >= sEnd) return [];
     const pStart = p1 + slope * (sStart - s1);
     const pEnd = p1 + slope * (sEnd - s1);
-    const startTime = candleTime(sStart * 1000, iv);
-    const endTime = candleTime(sEnd * 1000, iv);
+    // Ось графика 1h — уже в chart-time (сек + MSK); не прогонять через candleTime(ms) повторно.
     return [
-      { time: startTime, value: pStart },
-      { time: endTime, value: pEnd },
+      { time: sStart, value: pStart },
+      { time: sEnd, value: pEnd },
     ].filter((p) => p.time && Number.isFinite(p.value));
   }
 
@@ -3097,10 +3097,6 @@
       if (chartInterval !== "60") clearH1TrendLineSeries();
       return;
     }
-    if (h1TrendLoadedFor !== symbol) {
-      clearH1TrendLineSeries();
-      h1TrendLoadedFor = symbol;
-    }
     try {
       const resp = await fetch(
         `/api/em6-bybit/h1-trend-lines/${encodeURIComponent(symbol)}`
@@ -3108,10 +3104,9 @@
       if (!resp.ok || loadSeq !== chartLoadSeq) return;
       const data = await resp.json();
       const batches = data.batches || [];
+      clearH1TrendLineSeries();
+      h1TrendLoadedFor = symbol;
       batches.forEach((batch, idx) => {
-        const bid = String(batch.batch_ms ?? idx);
-        if (h1TrendBatchIds.has(bid)) return;
-        h1TrendBatchIds.add(bid);
         const alpha = Math.max(0.28, 1 - (batches.length - 1 - idx) * 0.07);
         for (const [key, rgb] of [
           ["high_line", "239, 68, 68"],

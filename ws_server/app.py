@@ -167,13 +167,13 @@ async def em6_bybit_h1_trend_lines(symbol: str) -> dict[str, Any]:
     hub: Hub = app.state.hub
     key = (sym, "60")
     candles: list[dict[str, Any]] = list(hub.cache.klines.get(key) or [])
-    if len(candles) < 50:
+    if len(candles) < 180:
         rest: BybitRest | None = getattr(app.state, "bybit_rest", None)
         if rest is None:
             rest = BybitRest()
             await rest.open()
         try:
-            msg = await rest.fetch_klines(sym, "60", limit=100)
+            msg = await rest.fetch_klines(sym, "60", limit=200)
         except Exception as exc:
             raise HTTPException(502, str(exc)) from exc
         fetched = (msg.get("data") or {}).get("candles") or []
