@@ -542,9 +542,8 @@
         if (upnlNode.textContent !== upnlText) upnlNode.textContent = upnlText;
         if (upnlNode.className !== upnlCls) upnlNode.className = upnlCls;
       }
-      patchStrategyStats(data, "nb1");
-      patchStrategyStats(data, "nb2");
     }
+    patchLiveStrategyStatsAll(data);
     const statsEl = document.getElementById("em6b-stats-body");
     if (statsEl && statsEl.dataset.built === "1") {
       patchPerfBlocks(s, statsEl);
@@ -1110,30 +1109,18 @@
       nb1 ? s.nb1_unrealised_pnl : s.nb2_unrealised_pnl,
       trust
     );
-    const openN =
-      openFromTable.n > 0
-        ? openFromTable.n
-        : nb1
-          ? Number(s.nb1_open_trades ?? 0)
-          : Number(s.nb2_open_trades ?? 0);
-    const closedN =
-      closedFromTable != null
-        ? closedFromTable.n
-        : nb1
-          ? Number(s.nb1_closed_trades ?? 0)
-          : Number(s.nb2_closed_trades ?? 0);
-    const upnl =
-      openFromTable.n > 0 || !trust
-        ? openFromTable.upnl
-        : nb1
-          ? Number(s.nb1_unrealised_pnl ?? 0)
-          : Number(s.nb2_unrealised_pnl ?? 0);
-    const pnlClosed =
-      closedFromTable != null
-        ? closedFromTable.pnl
-        : nb1
-          ? Number(s.nb1_pnl_closed ?? 0)
-          : Number(s.nb2_pnl_closed ?? 0);
+    const openN = nb1
+      ? Number(s.nb1_open_trades ?? openFromTable.n ?? 0)
+      : Number(s.nb2_open_trades ?? openFromTable.n ?? 0);
+    const closedN = nb1
+      ? Number(s.nb1_closed_trades ?? closedFromTable?.n ?? 0)
+      : Number(s.nb2_closed_trades ?? closedFromTable?.n ?? 0);
+    const upnl = nb1
+      ? Number(s.nb1_unrealised_pnl ?? 0)
+      : Number(s.nb2_unrealised_pnl ?? 0);
+    const pnlClosed = nb1
+      ? Number(s.nb1_pnl_closed ?? 0)
+      : Number(s.nb2_pnl_closed ?? 0);
     const perf = nb1 ? s.nb1_performance || {} : s.nb2_performance || {};
     const totalPerf = perf.total || {};
     const wr =
@@ -1243,15 +1230,21 @@
     return true;
   }
 
+  function strategyStatsLayoutReady(line) {
+    const el = document.getElementById(strategyStatsBodyId(line));
+    return !!(el && el.dataset.built === "1");
+  }
+
+  function patchLiveStrategyStatsAll(data) {
+    if (!data?.summary) return;
+    if (strategyStatsLayoutReady("nb1")) patchStrategyStats(data, "nb1");
+    if (strategyStatsLayoutReady("nb2")) patchStrategyStats(data, "nb2");
+  }
+
   function summaryLayoutReady() {
     const sum = document.getElementById("em6b-summary");
     const stats = document.getElementById("em6b-stats-body");
-    const nb1 = document.getElementById("em6b-nb1-stats-body");
-    const nb2 = document.getElementById("em6b-nb2-stats-body");
     if (!sum || !stats || sum.dataset.built !== "1" || stats.dataset.built !== "1") {
-      return false;
-    }
-    if (!nb1 || nb1.dataset.built !== "1" || !nb2 || nb2.dataset.built !== "1") {
       return false;
     }
     return (
@@ -1354,6 +1347,11 @@
     const statsEl = document.getElementById("em6b-stats-body");
     if (!el || !statsEl) return;
     if (patchSummaryValues(data)) {
+      const statsEl = document.getElementById("em6b-stats-body");
+      if (statsEl && statsEl.dataset.built === "1") {
+        patchPerfBlocks(data.summary || {}, statsEl);
+      }
+      patchLiveStrategyStatsAll(data);
       return;
     }
     const pnlClosed = Number(s.total_pnl_closed ?? 0);
