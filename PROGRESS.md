@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-05 — fix watch-scan: претенденты снова собираются
+
+- **`EM6_BYBIT_WATCH_ENRICH_RESEARCH=0`** (дефолт): убран тяжёлый research на каждый символ в watch (сканы не зависают часами).
+- Partial re-check с 0 результатов больше не обнуляет кэш списков.
+
 ### 2026-12-05 — НВ3 UI как НВ1 (4 колонки NW/STOCH)
 
 - Снапшот nb3: фаза `nb3_stoch_watch`; колонки **STOCH·▲/▼** как у NB1; CSS сетки на `#em6b-nb3-candidates-grid`.

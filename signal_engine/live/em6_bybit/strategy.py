@@ -2470,6 +2470,21 @@ class Em6BybitStrategy:
         stoch_phase = "nb3_stoch_watch" if line == "nb3" else "stoch_watch"
         bundle = nb1_line_bundle(self, line)
         watch_map = bundle.watch
+        with self._universe_lock:
+            cached_stoch = sum(
+                1
+                for w in watch_map.values()
+                if w.symbol not in self.open_trades
+                and isinstance(w, NwCandidateWatch)
+                and w.phase == stoch_phase
+            )
+        if partial_scope is not None and not watch and cached_stoch > 0:
+            log.warning(
+                "em6 watch list %s: partial scan returned 0 (cached %s); keep list",
+                line,
+                cached_stoch,
+            )
+            return
         built: dict[str, NwCandidateWatch] = {}
         for cand in watch:
             if cand.symbol in self.open_trades:
@@ -2547,6 +2562,17 @@ class Em6BybitStrategy:
             return
         bundle = nb1_line_bundle(self, line)
         triple_map = bundle.triple
+        with self._universe_lock:
+            cached_triple = len(triple_map) - sum(
+                1 for s in triple_map if s in self.open_trades
+            )
+        if partial_scope is not None and not watch and cached_triple > 0:
+            log.warning(
+                "em6 triple-3TF %s: partial scan 0 (cached %s); keep list",
+                line,
+                cached_triple,
+            )
+            return
         built: dict[str, NwCandidateWatch] = {}
         for cand in watch:
             if cand.symbol in self.open_trades:
@@ -2600,6 +2626,17 @@ class Em6BybitStrategy:
             return
         bundle = nb1_line_bundle(self, line)
         quad_map = bundle.quad
+        with self._universe_lock:
+            cached_quad = len(quad_map) - sum(
+                1 for s in quad_map if s in self.open_trades
+            )
+        if partial_scope is not None and not watch and cached_quad > 0:
+            log.warning(
+                "em6 quad-4TF %s: partial scan 0 (cached %s); keep list",
+                line,
+                cached_quad,
+            )
+            return
         built: dict[str, NwCandidateWatch] = {}
         for cand in watch:
             if cand.symbol in self.open_trades:

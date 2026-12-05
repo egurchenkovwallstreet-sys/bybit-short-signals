@@ -135,6 +135,8 @@ EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 2_000)
 EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS = _env_int(
     "EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS", 800
 )
+# Watch-scan: полный research (стох/NW M5…4h на каждый символ) — тяжело; дефолт выкл.
+EM6_BYBIT_WATCH_ENRICH_RESEARCH = _env_int("EM6_BYBIT_WATCH_ENRICH_RESEARCH", 0)
 # NW вход: отсекаем флэт (диапазон high–low и ход NW за последние N закрытых 1h).
 EM6_BYBIT_NW_FLAT_BARS = _env_int("EM6_BYBIT_NW_FLAT_BARS", 24)
 EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 2.8)
@@ -170,6 +172,11 @@ def em6_bybit_use_nw_smoother() -> bool:
         "nw_smooth",
         "nw_smoothers",
     )
+
+
+def em6_bybit_watch_enrich_research() -> bool:
+    """Стох/NW multi-TF на карточке претендента при watch (много REST)."""
+    return int(EM6_BYBIT_WATCH_ENRICH_RESEARCH) > 0
 
 
 def em6_nb2_enabled() -> bool:

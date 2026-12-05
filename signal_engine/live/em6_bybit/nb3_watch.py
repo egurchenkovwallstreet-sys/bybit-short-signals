@@ -91,11 +91,14 @@ def scan_nb3_stoch_watch_universe(
             "expected_side": side,
             "nb3_no_nb1_flat": True,
         }
-        from signal_engine.live.em6_bybit.entry_research import enrich_candidate_entry_filters
+        if config.em6_bybit_watch_enrich_research():
+            from signal_engine.live.em6_bybit.entry_research import (
+                enrich_candidate_entry_filters,
+            )
 
-        filt = enrich_candidate_entry_filters(
-            http, sym, side, filt, now_ms=now_ms
-        )
+            filt = enrich_candidate_entry_filters(
+                http, sym, side, filt, now_ms=now_ms
+            )
         watch.append(
             StochWatchCandidate(
                 symbol=sym,

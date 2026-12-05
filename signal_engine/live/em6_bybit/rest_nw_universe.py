@@ -610,6 +610,15 @@ def scan_stoch_watch_universe(
         enrich_candidate_entry_filters,
     )
 
+    def _watch_filt(
+        sym: str, side: Side, raw: dict[str, Any]
+    ) -> dict[str, Any]:
+        if config.em6_bybit_watch_enrich_research():
+            return enrich_candidate_entry_filters(
+                http, sym, side, raw, now_ms=now_ms
+            )
+        return dict(raw)
+
     watch: list[StochWatchCandidate] = []
     triple_stoch: list[StochWatchCandidate] = []
     quad_stoch: list[StochWatchCandidate] = []
@@ -658,8 +667,7 @@ def scan_stoch_watch_universe(
             if triple_side is not None:
                 d240 = fetch_stoch_d(http, sym, "240", now_ms=now_ms)
                 quad_side = quad_stoch_side(d, d30, d60, d240)
-                triple_filt = enrich_candidate_entry_filters(
-                    http,
+                triple_filt = _watch_filt(
                     sym,
                     triple_side,
                     {
@@ -672,7 +680,6 @@ def scan_stoch_watch_universe(
                         "stoch_ok": True,
                         "watch_mode": "triple_stoch_m15_m30_1h",
                     },
-                    now_ms=now_ms,
                 )
                 triple_stoch.append(
                     StochWatchCandidate(
@@ -683,8 +690,7 @@ def scan_stoch_watch_universe(
                     )
                 )
                 if quad_side is not None:
-                    quad_filt = enrich_candidate_entry_filters(
-                        http,
+                    quad_filt = _watch_filt(
                         sym,
                         quad_side,
                         {
@@ -697,7 +703,6 @@ def scan_stoch_watch_universe(
                             "stoch_ok": True,
                             "watch_mode": "quad_stoch_m15_m30_1h_4h",
                         },
-                        now_ms=now_ms,
                     )
                     quad_stoch.append(
                         StochWatchCandidate(
@@ -718,8 +723,7 @@ def scan_stoch_watch_universe(
         if not ok:
             continue
         stoch = stoch_meta_last_closed(expected, h_list, l_list, c_list, bar_index=i)
-        filt = enrich_candidate_entry_filters(
-            http,
+        filt = _watch_filt(
             sym,
             expected,
             {
@@ -731,7 +735,6 @@ def scan_stoch_watch_universe(
                 "arrow_tf": arrow_iv,
                 "expected_side": expected,
             },
-            now_ms=now_ms,
         )
         cand = StochWatchCandidate(
             symbol=sym,
