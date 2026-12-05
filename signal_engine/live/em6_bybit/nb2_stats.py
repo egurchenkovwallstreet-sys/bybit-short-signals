@@ -69,7 +69,7 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
             }
         )
     broker = Em6BybitBroker()
-    if broker.api_available() and out and any(r.get("pnl_usd") is None for r in out):
+    if broker.api_available() and out:
         stats_since = resolve_stats_since_ms()
         window_ms = max(int(time.time() * 1000) - stats_since, 3_600_000)
         start_ms = int(time.time() * 1000) - window_ms

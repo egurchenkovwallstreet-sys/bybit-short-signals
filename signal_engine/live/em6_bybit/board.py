@@ -746,7 +746,8 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     try:
         hints = [str(r["symbol"]) for r in out["open_trades"]]
         closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=500)
-        out["closed_trades"] = closed[:200]
+        out["closed_trades"] = closed
+        out["nb2_closed_trades"] = []
     except Exception:
         log.exception("em6 bybit merge closed")
     out["summary"]["watch_count"] = len(out.get("candidates") or [])

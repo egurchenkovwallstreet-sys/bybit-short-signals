@@ -796,18 +796,44 @@ def _merge_nb2_closed_into_dashboard(
         return closed
     out = [dict(r) for r in closed]
     if stats_since_ms > 0:
-        # PnL с Bybit уже в closed; журнал NB2 — только метка линии и order id.
-        for row in nb2_rows:
-            for cur in out:
-                if not _journal_matches_exchange(cur, row):
+        used_out: set[int] = set()
+        matched_nb2: set[int] = set()
+        for j_idx, row in enumerate(nb2_rows):
+            best_i: int | None = None
+            best_d: float | None = None
+            for i, cur in enumerate(out):
+                if i in used_out:
                     continue
-                cur["strategy_line"] = "nb2"
-                cur["source"] = cur.get("source") or "bybit"
-                if row.get("entry_order_id") and not cur.get("entry_order_id"):
-                    cur["entry_order_id"] = row["entry_order_id"]
-                if row.get("entry_json") and not cur.get("entry_json"):
-                    cur["entry_json"] = row["entry_json"]
-                break
+                if not _journal_matches_exchange(row, cur):
+                    continue
+                dist = _exchange_match_distance(row, cur)
+                if best_d is None or dist < best_d:
+                    best_d = dist
+                    best_i = i
+            if best_i is None:
+                continue
+            used_out.add(best_i)
+            matched_nb2.add(j_idx)
+            cur = out[best_i]
+            cur["strategy_line"] = "nb2"
+            cur["source"] = "bybit"
+            if row.get("entry_order_id"):
+                cur["entry_order_id"] = row["entry_order_id"]
+            if row.get("entry_json"):
+                cur["entry_json"] = row["entry_json"]
+            if row.get("trade_id") is not None:
+                cur["trade_id"] = row["trade_id"]
+            for meta in ("max_roe", "min_roe"):
+                if row.get(meta) is not None:
+                    cur[meta] = row[meta]
+        for j_idx, row in enumerate(nb2_rows):
+            if j_idx in matched_nb2:
+                continue
+            if str(row.get("source") or "") != "bybit":
+                continue
+            extra = dict(row)
+            extra["strategy_line"] = "nb2"
+            out.append(extra)
         return sort_closed_trades_rows(out)
     by_key: dict[str, dict[str, Any]] = {_closed_key(r): dict(r) for r in closed}
     for row in nb2_rows:
