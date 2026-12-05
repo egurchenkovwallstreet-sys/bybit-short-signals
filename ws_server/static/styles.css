@@ -2325,6 +2325,12 @@ tr.em6b-table-ph td {
   line-height: 1.15;
   margin-top: 4px;
 }
+#view-em6-bybit .em6b-balance-main .value.pos {
+  color: #3dd68c;
+}
+#view-em6-bybit .em6b-balance-main .value.neg {
+  color: #ff5d73;
+}
 #view-em6-bybit .em6b-balance-main .hint {
   display: block;
   margin-top: 8px;

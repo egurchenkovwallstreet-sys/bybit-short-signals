@@ -550,32 +550,42 @@ def moscow_date_key(now_ms: int) -> str:
     return now.strftime("%Y-%m-%d")
 
 
+def _day_realized_pnl_usd(summary: dict[str, Any]) -> float:
+    day = (summary.get("performance") or {}).get("day") or {}
+    if day.get("realized_pnl_usd") is not None:
+        return float(day.get("realized_pnl_usd") or 0)
+    return float(day.get("pnl_usd") or 0)
+
+
 def attach_wallet_equity_day_baseline(
     summary: dict[str, Any],
     equity: float,
     *,
     now_ms: int | None = None,
 ) -> None:
-    """Equity на первом тике календарного дня (МСК) → подсветка баланса в UI."""
+    """Сравнение equity с началом суток МСК (закрытые + ΔuPnL открытых с 00:00)."""
     eq = round(float(equity), 2)
     if eq <= 0:
         return
     now_ms = now_ms or int(time.time() * 1000)
     day_key = moscow_date_key(now_ms)
     meta_key = f"wallet_equity_msk_day_open:{day_key}"
+    unreal_key = f"wallet_unreal_msk_day_open:{day_key}"
+    realized = round(_day_realized_pnl_usd(summary), 2)
+    unreal = round(float(summary.get("total_unrealised_pnl") or 0), 2)
     store = Em6BybitStore()
     conn = store.open()
     try:
-        raw = store.get_meta(conn, meta_key)
-        if raw is None:
-            baseline = eq
-            store.set_meta(conn, meta_key, f"{baseline:.2f}")
-        else:
-            try:
-                baseline = round(float(raw), 2)
-            except (TypeError, ValueError):
-                baseline = eq
-                store.set_meta(conn, meta_key, f"{baseline:.2f}")
+        if store.get_meta(conn, meta_key) is None:
+            store.set_meta(conn, meta_key, f"{eq:.2f}")
+            store.set_meta(conn, unreal_key, f"{unreal:.2f}")
+        elif store.get_meta(conn, unreal_key) is None:
+            store.set_meta(conn, unreal_key, f"{unreal:.2f}")
+        try:
+            u0 = round(float(store.get_meta(conn, unreal_key) or 0), 2)
+        except (TypeError, ValueError):
+            u0 = 0.0
+        baseline = round(eq - realized - (unreal - u0), 2)
         summary["wallet_equity_day_baseline"] = baseline
         summary["wallet_equity_day_delta"] = round(eq - baseline, 2)
     finally:

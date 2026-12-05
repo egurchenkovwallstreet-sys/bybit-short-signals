@@ -24,17 +24,30 @@
     return "flat";
   };
 
-  /** Баланс: зелёный/красный vs equity на начало суток (МСК), не uPnL. */
-  const equityDayHighlightClass = (summary, equity) => {
+  const dayOpenEquityBaseline = (summary, equity) => {
     const s = summary || {};
-    const base = Number(s.wallet_equity_day_baseline ?? 0);
-    if (base > 0) {
-      const delta = Number(s.wallet_equity_day_delta);
-      if (Number.isFinite(delta)) return pnlClass(delta);
-      const eq = Number(equity);
-      if (eq > 0) return pnlClass(eq - base);
+    const eq = Number(equity ?? s.wallet_equity ?? 0);
+    let base = Number(s.wallet_equity_day_baseline ?? 0);
+    if (!(base > 0) && eq > 0) {
+      const day = s.performance?.day || {};
+      const realized = Number(
+        day.realized_pnl_usd ?? day.pnl_usd ?? 0
+      );
+      const unreal = Number(s.total_unrealised_pnl || 0);
+      if (Number.isFinite(realized)) {
+        base = eq - realized;
+      }
     }
-    return "";
+    return { eq, base };
+  };
+
+  /** Баланс: зелёный если выше 00:00 МСК, красный если ниже (не uPnL). */
+  const equityDayHighlightClass = (summary, equity) => {
+    const { eq, base } = dayOpenEquityBaseline(summary, equity);
+    if (!(eq > 0) || !(base > 0)) return "";
+    if (eq > base + 0.004) return "pos";
+    if (eq < base - 0.004) return "neg";
+    return "flat";
   };
 
   const sideLabel = (side) => {
@@ -192,6 +205,11 @@
     const baseline = Number(s.wallet_baseline_usdt ?? 0);
     if (baseline > 0 && s.wallet_equity > 0) {
       s.session_pnl_usd = Math.round((Number(s.wallet_equity) - baseline) * 100) / 100;
+    }
+    const dayBase = Number(s.wallet_equity_day_baseline ?? 0);
+    if (dayBase > 0 && s.wallet_equity > 0) {
+      s.wallet_equity_day_delta =
+        Math.round((Number(s.wallet_equity) - dayBase) * 100) / 100;
     }
   }
 
