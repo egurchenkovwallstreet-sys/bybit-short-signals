@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-05 — НВ2 снова в прод: вход NW M15
+
+- **`EM6_NB2_ENABLED=1`**, **`EM6_NB2_ENTRY_ARROW_INTERVAL=15`**; блок НВ2 на UI (3TF/4TF → стрелка на закрытой M15).
+- На VPS в `.env`: `EM6_NB2_ENABLED=1`, `EM6_NB2_ENTRY_ARROW_INTERVAL=15`.
+
 ### 2026-12-05 — стох-зоны watch/вход: 30/70 → 25/75
 
 - **`EM6_BYBIT_STOCH_LONG_MAX=25`**, **`EM6_BYBIT_STOCH_SHORT_MIN=75`** (дефолт в `config.py`, сортировка претендентов в UI).

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NW · Bybit Demo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261205nb1only">
+  <link rel="stylesheet" href="/static/styles.css?v=20261205nb2m15">
 </head>
 <body>
   <header class="topbar">
@@ -27,7 +27,7 @@
     </p>
 
     <header class="paper-panel em6b-page-header">
-      <h2 class="em6b-page-title">Статистика · Demo (NW)</h2>
+      <h2 class="em6b-page-title">Статистика · Demo (NB1 + NB2)</h2>
       <div id="em6b-summary" class="em6b-summary-layout"></div>
       <section class="em6b-stats-panel em6b-stats-panel--global" id="em6b-stats-panel">
         <h3 class="em6b-stats-heading">Доходность и PnL (суммарно)</h3>
@@ -79,6 +79,32 @@
       </section>
     </section>
 
+    <section class="paper-panel em6b-strategy-stack em6b-strategy-nb2" aria-labelledby="em6b-nb2-heading">
+      <header class="em6b-strategy-head">
+        <h2 id="em6b-nb2-heading">НВ2 · стох 3TF / 4TF · вход NW M15</h2>
+        <p class="quiet em6b-strategy-tagline">Списки M15+M30+1h и +4h; стрелка NW на закрытой M15; выходы как НВ1.</p>
+      </header>
+      <section class="em6b-strategy-stats-wrap">
+        <h3 class="em6b-block-subhead">Доходность и сделки</h3>
+        <div id="em6b-nb2-stats-body" class="em6b-strategy-stats-body"></div>
+      </section>
+      <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-nb2">
+        <h3 class="em6b-block-subhead">Претенденты</h3>
+        <p id="em6b-nb2-title" class="quiet em6b-section-subtitle"></p>
+        <p id="em6b-nb2-status" class="em6b-section-status quiet">—</p>
+        <p class="quiet em6b-section-note">Вход по закрытой <strong>M15</strong> (NW-стрелка) из списков 3TF или 4TF.</p>
+        <div id="em6b-nb2-grid" class="em6b-triple-grid" aria-label="Претенденты НВ2"></div>
+      </section>
+      <section class="em6b-strategy-section em6b-trades-open-zone">
+        <h3 class="em6b-block-subhead">Открытые</h3>
+        <div class="table-wrap paper-scroll em6b-trades-scroll em6b-trades-scroll--open"><table id="em6b-nb2-open" class="paper-table em6b-open-selectable"></table></div>
+      </section>
+      <section class="em6b-strategy-section em6b-trades-closed-zone">
+        <h3 class="em6b-block-subhead">Закрытые</h3>
+        <div class="table-wrap paper-scroll em6b-trades-scroll em6b-trades-scroll--closed"><table id="em6b-nb2-closed" class="paper-table"></table></div>
+      </section>
+    </section>
+
     <section class="paper-panel em6b-chart-panel">
       <div id="em6b-chart-wrap" class="em6b-chart-wrap" hidden>
         <div class="em6b-chart-head">
@@ -103,7 +129,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261203entryv"></script>
-  <script src="/static/em6_bybit.js?v=20261205stoch2575"></script>
+  <script src="/static/em6_bybit.js?v=20261205nb2m15"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>
