@@ -96,6 +96,23 @@ def top_linear_usdt_symbols(
     return [s for _, s in ranked[:limit]]
 
 
+def watch_universe_symbols(
+    http: Any,
+    *,
+    limit: int | None = None,
+    symbols: list[str] | None = None,
+) -> list[str]:
+    """Топ-N по turnover24h с фильтром ликвидности (все линии претендентов)."""
+    if symbols is not None:
+        return symbols
+    lim = limit or config.em6_bybit_nw_universe_top()
+    return top_linear_usdt_symbols(
+        http,
+        limit=lim,
+        min_turnover_usdt=config.em6_bybit_watch_min_turnover_usdt(),
+    )
+
+
 def stoch_d_last_closed_bar(
     closes: list[float],
     highs: list[float],
@@ -335,7 +352,7 @@ def scan_nw_signals(
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
     need = config.em6_bybit_nw_kline_limit()
     out: list[NwSignal] = []
-    for sym in top_linear_usdt_symbols(http, limit=lim):
+    for sym in watch_universe_symbols(http, limit=lim):
         pack = fetch_1h_closes(http, sym, limit=need)
         if pack is None:
             continue
@@ -358,7 +375,7 @@ def scan_nw_arrows(
     htf_iv = config.em6_bybit_htf_interval()
     pending: list[NwArrowSignal] = []
     closed: list[NwArrowSignal] = []
-    for sym in top_linear_usdt_symbols(http, limit=lim):
+    for sym in watch_universe_symbols(http, limit=lim):
         pack = fetch_klines_ohlc(http, sym, interval=entry_iv, limit=need)
         if pack is None:
             continue
@@ -598,11 +615,13 @@ def scan_stoch_watch_universe(
     t0 = _time.time()
     stoch_iv = config.em6_bybit_entry_interval()
     arrow_iv = config.em6_bybit_entry_arrow_interval()
+    min_turn = config.em6_bybit_watch_min_turnover_usdt()
     log.info(
-        "em6 watch scan start: top %s (stoch %s%%D + 4h, arrow tf %s)",
+        "em6 watch scan start: top %s (stoch %s%%D + 4h, arrow tf %s, turnover≥%.0f USDT)",
         lim,
         stoch_iv,
         arrow_iv,
+        min_turn,
     )
     need = config.em6_bybit_nw_kline_limit()
     htf_iv = config.em6_bybit_htf_interval()
@@ -622,7 +641,7 @@ def scan_stoch_watch_universe(
     watch: list[StochWatchCandidate] = []
     triple_stoch: list[StochWatchCandidate] = []
     quad_stoch: list[StochWatchCandidate] = []
-    sym_list = symbols if symbols is not None else top_linear_usdt_symbols(http, limit=lim)
+    sym_list = watch_universe_symbols(http, limit=lim, symbols=symbols)
     if symbols is not None:
         log.info(
             "em6 watch batch: %s symbols (universe top %s)",

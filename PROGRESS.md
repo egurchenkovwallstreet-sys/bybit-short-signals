@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-05 — watch universe: turnover ≥1M, NB3 флэт M15
+
+- **`EM6_BYBIT_WATCH_MIN_TURNOVER_24H=1_000_000`** (Bybit `turnover24h`) для всех претендентов.
+- **NB3:** `em6_entry_flat_blocked` на M15 как NB1.
+
 ### 2026-12-05 — НВ3 UI: шапка + список претендентов
 
 - Карточка «Претенденты NB3» в metrics-band; фикс stabilize: NB1 watch_count больше не затирает nb3_candidates при скане.

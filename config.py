@@ -104,6 +104,8 @@ EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
 EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 0)
 PUMP_SIGNALS_BOARD_ENABLED = _env_int("PUMP_SIGNALS_BOARD_ENABLED", 0)
 EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 500)
+# Watch top-N: только пары с turnover24h (USDT) ≥ порога (Bybit tickers).
+EM6_BYBIT_WATCH_MIN_TURNOVER_24H = _env_float("EM6_BYBIT_WATCH_MIN_TURNOVER_24H", 1_000_000.0)
 EM6_BYBIT_NW_BANDWIDTH = _env_float("EM6_BYBIT_NW_BANDWIDTH", 8.0)
 EM6_BYBIT_NW_MULT = _env_float("EM6_BYBIT_NW_MULT", 3.0)
 EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)
@@ -254,6 +256,10 @@ def em6_bybit_nw_smoother_min_bars() -> int:
 
 def em6_bybit_nw_universe_top() -> int:
     return max(1, int(EM6_BYBIT_NW_UNIVERSE_TOP))
+
+
+def em6_bybit_watch_min_turnover_usdt() -> float:
+    return max(0.0, float(EM6_BYBIT_WATCH_MIN_TURNOVER_24H))
 
 
 def em6_bybit_watch_scan_ms() -> int:
