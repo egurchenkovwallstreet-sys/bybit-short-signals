@@ -1562,6 +1562,9 @@
   let chartViewKey = "";
   let lastCandleBars = [];
   let priceLines = [];
+  let h1TrendLineSeries = [];
+  let h1TrendLoadedFor = "";
+  const h1TrendBatchIds = new Set();
   let lastChartVisualRefresh = 0;
   let nwOverlayFetchedAt = 0;
   let nwOverlayCacheKey = "";
@@ -2899,6 +2902,7 @@
       return;
     }
     el.innerHTML = "";
+    clearH1TrendLineSeries();
     const w = el.clientWidth || el.parentElement?.clientWidth || 640;
     chartApi = window.LightweightCharts.createChart(el, {
       width: w,
@@ -3002,6 +3006,96 @@
       }
     });
     priceLines = [];
+  }
+
+  function clearH1TrendLineSeries() {
+    if (chartApi) {
+      for (const s of h1TrendLineSeries) {
+        try {
+          chartApi.removeSeries(s);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+    }
+    h1TrendLineSeries = [];
+    h1TrendLoadedFor = "";
+    h1TrendBatchIds.clear();
+  }
+
+  function chartTimeToSec(time) {
+    if (time == null) return 0;
+    if (typeof time === "object") {
+      return Math.floor(Date.UTC(time.year, time.month - 1, time.day) / 1000);
+    }
+    return Number(time) || 0;
+  }
+
+  function buildFrozenTrendPoints(line, bars, iv) {
+    const t1 = candleTime(line.t1_ms, iv);
+    const t2 = candleTime(line.t2_ms, iv);
+    const s1 = chartTimeToSec(t1);
+    const s2 = chartTimeToSec(t2);
+    if (!s1 || !s2 || s1 === s2) return [];
+    const p1 = Number(line.p1);
+    const p2 = Number(line.p2);
+    const slope = (p2 - p1) / (s2 - s1);
+    const last = bars[bars.length - 1];
+    const sEnd = chartTimeToSec(last?.time) + 3600 * 72;
+    const pEnd = p1 + slope * (sEnd - s1);
+    const endTime = candleTime(sEnd * 1000, iv);
+    return [
+      { time: t1, value: p1 },
+      { time: t2, value: p2 },
+      { time: endTime, value: pEnd },
+    ].filter((p) => p.time && Number.isFinite(p.value));
+  }
+
+  async function applyH1TrendLines(symbol, bars, loadSeq) {
+    if (chartInterval !== "60" || !chartApi || !bars?.length) {
+      if (chartInterval !== "60") clearH1TrendLineSeries();
+      return;
+    }
+    if (h1TrendLoadedFor !== symbol) {
+      clearH1TrendLineSeries();
+      h1TrendLoadedFor = symbol;
+    }
+    try {
+      const resp = await fetch(
+        `/api/em6-bybit/h1-trend-lines/${encodeURIComponent(symbol)}`
+      );
+      if (!resp.ok || loadSeq !== chartLoadSeq) return;
+      const data = await resp.json();
+      const batches = data.batches || [];
+      batches.forEach((batch, idx) => {
+        const bid = String(batch.batch_ms ?? idx);
+        if (h1TrendBatchIds.has(bid)) return;
+        h1TrendBatchIds.add(bid);
+        const alpha = Math.max(0.28, 1 - (batches.length - 1 - idx) * 0.07);
+        for (const [key, rgb] of [
+          ["high_line", "239, 68, 68"],
+          ["low_line", "34, 197, 94"],
+        ]) {
+          const seg = batch[key];
+          if (!seg) continue;
+          const pts = buildFrozenTrendPoints(seg, bars, "60");
+          if (pts.length < 2) continue;
+          const series = chartApi.addLineSeries({
+            color: `rgba(${rgb}, ${alpha})`,
+            lineWidth: 1,
+            lineStyle: 2,
+            title: "",
+            priceLineVisible: false,
+            lastValueVisible: false,
+            autoscaleInfoProvider: () => null,
+          });
+          series.setData(pts);
+          h1TrendLineSeries.push(series);
+        }
+      });
+    } catch (_) {
+      /* ignore */
+    }
   }
 
   async function fetchNwOverlay(symbol, interval) {
@@ -3370,6 +3464,11 @@
         loadSeq,
         forceRefresh || resetView
       );
+    }
+    if (chartInterval === "60") {
+      void applyH1TrendLines(base.symbol, plotBars, loadSeq);
+    } else {
+      clearH1TrendLineSeries();
     }
   }
 

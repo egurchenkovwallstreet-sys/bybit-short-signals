@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-05 — 1h тренд-линии по 2 экстремумам (48h)
+
+- Новые пачки (max/max + min/min) раз в **24h**, старые **не удаляются**; только TF **1h** на графике НВ.
+- API `GET /api/em6-bybit/h1-trend-lines/{symbol}`, meta в `em6_bybit_meta`.
+
 ### 2026-12-05 — BE+ net ROE 1% → 2%, фикс clamp на бирже
 
 - **`EM6_BYBIT_BE_PLUS_NET_ROE=2`**: пол BE+ считается по фактическому qty/плечу; profit-lock SL на Bybit не ослабляется при откате mark.
