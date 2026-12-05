@@ -90,6 +90,15 @@ def warm_ui_snapshot_cache() -> None:
         pass
 
 
+def _try_refresh_open_locked() -> dict[str, Any] | None:
+    if _ui_payload is None:
+        return None
+    try:
+        return refresh_open_financials_snapshot(_ui_payload)
+    except Exception:
+        return None
+
+
 def snapshot_for_ui(
     engine_cache: dict[str, Any] | None,
     *,
@@ -101,16 +110,10 @@ def snapshot_for_ui(
     src = engine_cache if engine_cache else engine_cache_from_redis()
     now = time.monotonic()
     with _ui_cond:
-        if (
-            refresh_open
-            and not force_refresh
-            and _ui_payload is not None
-            and not _ui_merging
-        ):
-            try:
-                payload = refresh_open_financials_snapshot(_ui_payload)
-            except Exception:
-                payload = None
+        while _ui_merging:
+            _ui_cond.wait(timeout=90.0)
+        if refresh_open and not force_refresh:
+            payload = _try_refresh_open_locked()
             if payload is not None:
                 _ui_payload = payload
                 return copy.deepcopy(payload)
@@ -121,15 +124,6 @@ def snapshot_for_ui(
             and now - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
         ):
             return copy.deepcopy(_ui_payload)
-        while _ui_merging:
-            _ui_cond.wait(timeout=120.0)
-            if (
-                not force_refresh
-                and not refresh_open
-                and _ui_payload is not None
-                and time.monotonic() - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
-            ):
-                return copy.deepcopy(_ui_payload)
         _ui_merging = True
     try:
         if (
