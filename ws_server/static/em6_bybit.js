@@ -194,24 +194,18 @@
     return 0;
   }
 
-  /** Календарные периоды: equity−baseline (суммарно) или realized+ΔuPnL (линии NB). */
+  /** Всегда realized + (текущий uPnL − uPnL@открытие периода); «Всего» — отдельно (сессия). */
   function applyLivePerfFromUnrealOpen(summary, perfKey, unreal, openMap, equity) {
     const perf = summary?.[perfKey];
     if (!perf) return;
     const eq = Number(equity ?? summary.wallet_equity ?? 0);
-    const useEquityBaselines = perfKey === "performance";
     for (const key of ["day", "week", "month"]) {
       const p = perf[key];
       if (!p) continue;
       const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
       const u0 = periodUnrealOpenUsd(summary, p, key, openMap);
-      let live;
-      if (useEquityBaselines && base > 0 && eq > 0) {
-        live = Math.round((eq - base) * 100) / 100;
-      } else {
-        const realized = periodRealizedUsd(p);
-        live = Math.round((realized + Number(unreal) - u0) * 100) / 100;
-      }
+      const realized = periodRealizedUsd(p);
+      const live = Math.round((realized + Number(unreal) - u0) * 100) / 100;
       p.pnl_usd = live;
       const denom = eq - live;
       p.return_pct =
@@ -378,6 +372,7 @@
   /** DOM: баланс, доходность, uPnL — после единого reconcileSummaryFinancials. */
   function patchLiveFinancialsDom(data) {
     if (!data?.summary) return;
+    reconcileSummaryFinancials(data);
     const s = data.summary;
     const el = document.getElementById("em6b-summary");
     const pnlOpen = Number(s.total_unrealised_pnl || 0);

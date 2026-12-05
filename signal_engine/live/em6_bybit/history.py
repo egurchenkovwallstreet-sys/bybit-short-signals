@@ -550,6 +550,45 @@ def moscow_month_open_key(now_ms: int) -> str:
     return moscow_date_key(now_ms)[:7]
 
 
+def ensure_period_equity_snapshots(
+    equity: float,
+    *,
+    now_ms: int | None = None,
+    scope: str = "",
+) -> dict[str, float]:
+    """Equity на старте дня/недели/месяца (МСК); не пересчитывается каждый merge."""
+    eq = round(float(equity), 2)
+    if eq <= 0:
+        return {"day": 0.0, "week": 0.0, "month": 0.0}
+    now_ms = now_ms or int(time.time() * 1000)
+    scope_mid = f"_{scope}" if scope else ""
+    keys = {
+        "day": f"wallet_equity_msk_day_open{scope_mid}:{moscow_date_key(now_ms)}",
+        "week": f"wallet_equity_msk_week_open{scope_mid}:{moscow_week_open_key(now_ms)}",
+        "month": f"wallet_equity_msk_month_open{scope_mid}:{moscow_month_open_key(now_ms)}",
+    }
+    store = Em6BybitStore()
+    conn = store.open()
+    out: dict[str, float] = {}
+    try:
+        for name, key in keys.items():
+            raw = store.get_meta(conn, key)
+            if raw is None:
+                store.set_meta(conn, key, f"{eq:.2f}")
+                conn.commit()
+                out[name] = eq
+            else:
+                try:
+                    out[name] = round(float(raw), 2)
+                except (TypeError, ValueError):
+                    store.set_meta(conn, key, f"{eq:.2f}")
+                    conn.commit()
+                    out[name] = eq
+        return out
+    finally:
+        conn.close()
+
+
 def ensure_period_unreal_snapshots(
     unreal: float,
     *,
@@ -607,20 +646,14 @@ def attach_wallet_equity_period_baselines(
     *,
     now_ms: int | None = None,
 ) -> None:
-    """Equity на старте дня/недели/месяца МСК → живой PnL и % в UI."""
+    """Зафиксированный equity на старте периода (meta), не «eq − realized» каждый тик."""
     eq = round(float(equity), 2)
     if eq <= 0:
         return
     now_ms = now_ms or int(time.time() * 1000)
-    unreal = round(float(summary.get("total_unrealised_pnl") or 0), 2)
-    period_u0 = ensure_period_unreal_snapshots(unreal, now_ms=now_ms)
-    perf = summary.get("performance") or {}
+    period_eq = ensure_period_equity_snapshots(eq, now_ms=now_ms)
     for name in ("day", "week", "month"):
-        block = perf.get(name) or {}
-        realized = round(float(block.get("realized_pnl_usd") or 0), 2)
-        u0 = round(float(period_u0.get(name, unreal)), 2)
-        base = round(eq - realized - (unreal - u0), 2)
-        summary[f"wallet_equity_{name}_baseline"] = base
+        summary[f"wallet_equity_{name}_baseline"] = period_eq.get(name, eq)
     day_base = float(summary.get("wallet_equity_day_baseline") or eq)
     summary["wallet_equity_day_delta"] = round(eq - day_base, 2)
 
