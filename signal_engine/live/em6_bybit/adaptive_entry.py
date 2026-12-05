@@ -99,7 +99,7 @@ class PreEntryWatch:
         return now_ms < self.cooldown_until_ms
 
     def start_cooldown(self, now_ms: int) -> None:
-        self.cooldown_until_ms = now_ms + config.EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS
+        self.cooldown_until_ms = now_ms + config.em6_bybit_initial_stop_cooldown_ms()
         self.reset()
 
     def tick(self, now_ms: int, stretch_pct: float) -> bool:

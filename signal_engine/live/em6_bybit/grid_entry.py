@@ -196,7 +196,7 @@ class CandidateWatch:
         return False
 
     def start_cooldown(self, now_ms: int) -> None:
-        self.cooldown_until_ms = now_ms + config.EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS
+        self.cooldown_until_ms = now_ms + config.em6_bybit_initial_stop_cooldown_ms()
         self.phase = "cooldown"
         self.armed_entry_band_lo = None
 

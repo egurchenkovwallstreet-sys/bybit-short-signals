@@ -137,6 +137,7 @@ class Em6BybitStrategy:
     _nb2_entry_scan_running: bool = False
     _last_entry_fill_sync_ms: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb2: dict[str, int] = field(default_factory=dict)
+    _hard_stop_reentry_until: dict[str, int] = field(default_factory=dict)
     _open_exec_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _last_universe_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
     _triple_stoch_watch: dict[str, NwCandidateWatch] = field(default_factory=dict)
@@ -1845,13 +1846,85 @@ class Em6BybitStrategy:
             )
 
     def _is_initial_stop_close(self, live: LiveOpen | None, row: dict[str, Any]) -> bool:
-        arm = config.em6_bybit_trail_be_arm_roe()
+        arm = config.em6_bybit_be_plus_arm_roe()
         if live is not None:
             return self._max_roe(live) + 1e-6 < arm
         max_roe = row.get("max_roe")
         if max_roe is None:
             return False
         return float(max_roe) + 1e-6 < arm
+
+    def _is_hard_stop_loss_close(
+        self,
+        live: LiveOpen | None,
+        row: dict[str, Any],
+        *,
+        pnl: float | None,
+        roe_val: float | None,
+        margin: float,
+    ) -> bool:
+        """Убыток по −30% ROE: пик < +10% BE+ и просадка близка к hard stop."""
+        if pnl is None or pnl >= -0.01:
+            return False
+        max_roe = self._max_roe(live) if live else float(row.get("max_roe") or 0)
+        if max_roe + 1e-6 >= config.em6_bybit_be_plus_arm_roe():
+            return False
+        hard = config.em6_bybit_hard_stop_roe()
+        roe = roe_val
+        if roe is None and margin > 0:
+            roe = pnl / margin * 100.0
+        if roe is not None and roe <= -hard + 5.0:
+            return True
+        min_roe = float(row.get("min_roe") or 0)
+        if live:
+            _, trough = excursion_roe_for_display(
+                side=live.side,
+                entry=live.entry_price,
+                best=live.best_price,
+                worst=live.worst_price,
+                leverage=live.leverage,
+                current_roe=roe,
+            )
+            min_roe = min(min_roe, trough)
+        return min_roe <= -hard + 8.0
+
+    def _hard_stop_reentry_blocked(self, symbol: str, now_ms: int) -> bool:
+        until = self._hard_stop_reentry_until.get(symbol, 0)
+        if now_ms < until:
+            return True
+        w = self._watch.get(symbol)
+        if w is not None and now_ms < int(getattr(w, "cooldown_until_ms", 0) or 0):
+            return True
+        return False
+
+    def _apply_hard_stop_reentry_cooldown(
+        self, symbol: str, now_ms: int, side: str
+    ) -> None:
+        ms = config.em6_bybit_initial_stop_cooldown_ms()
+        if ms <= 0:
+            return
+        self._hard_stop_reentry_until[symbol] = now_ms + ms
+        w = self._watch.get(symbol)
+        if isinstance(w, NwCandidateWatch):
+            w.start_cooldown(now_ms, ms)
+        elif config.em6_bybit_use_nw_entry():
+            self._watch[symbol] = NwCandidateWatch(
+                symbol=symbol,
+                side=side,
+                since_ms=now_ms,
+                signal_bar_ts=0,
+                cross="",
+                cooldown_until_ms=now_ms + ms,
+            )
+        else:
+            cw = self._watch.get(symbol)
+            if isinstance(cw, CandidateWatch):
+                cw.start_cooldown(now_ms)
+        log.info(
+            "em6 bybit: %s hard stop loss — no entries %.1f min",
+            symbol,
+            ms / 60_000.0,
+        )
 
     def _finalize_closed(self, symbol: str, row: dict[str, Any], *, reason: str) -> None:
         if self.broker.configured():
@@ -1871,27 +1944,6 @@ class Em6BybitStrategy:
                 log.exception("em6 bybit: finalize exchange guard")
         live = self.open_trades.pop(symbol, None)
         now = int(time.time() * 1000)
-        if reason == "trailing_stop" and self._is_initial_stop_close(live, row):
-            side = live.side if live else "short"
-            if config.em6_bybit_use_nw_entry():
-                w = self._watch.setdefault(
-                    symbol,
-                    NwCandidateWatch(
-                        symbol=symbol,
-                        side=side,
-                        since_ms=now,
-                        signal_bar_ts=0,
-                        cross="",
-                    ),
-                )
-                w.start_cooldown(now, config.EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS)
-            else:
-                w = self._watch.setdefault(
-                    symbol,
-                    CandidateWatch(symbol=symbol, side=side, since_ms=now),
-                )
-                w.start_cooldown(now)
-            log.info("em6 bybit: %s initial stop — pause 15s", symbol)
         opened_at = int(live.opened_at if live else row.get("opened_at") or 0)
         entry_p = float(live.entry_price if live else row.get("entry_price") or 0)
         exit_p = entry_p
@@ -1927,6 +1979,11 @@ class Em6BybitStrategy:
         roe_val: float | None = None
         if pnl is not None and margin > 0:
             roe_val = pnl / margin * 100.0
+        if self._is_hard_stop_loss_close(
+            live, row, pnl=pnl, roe_val=roe_val, margin=margin
+        ):
+            side_s = str(live.side if live else row.get("side") or "short")
+            self._apply_hard_stop_reentry_cooldown(symbol, now, side_s)
         if live and live.entry_json:
             sb = int((live.entry_json or {}).get("signal_bar_ts") or 0)
             if sb > 0:
@@ -2228,6 +2285,13 @@ class Em6BybitStrategy:
         )
         if now_ms > bar_close_ms + max_age:
             return
+        if self._hard_stop_reentry_blocked(sig.symbol, now_ms):
+            log.info(
+                "em6 bybit skip open %s: hard-stop reentry cooldown",
+                sig.symbol,
+            )
+            self._acted_signal_bar[sig.symbol] = sig.bar_ts
+            return
         if self._acted_signal_bar.get(sig.symbol) == sig.bar_ts:
             return
         st = states.setdefault(sig.symbol, SymbolState(sig.symbol))
@@ -2513,6 +2577,13 @@ class Em6BybitStrategy:
         bar_ms = config.em6_nb2_arrow_bar_ms()
         bar_close_ms = int(sig.bar_ts) + bar_ms
         if now_ms > bar_close_ms + config.em6_bybit_smoother_signal_max_age_ms():
+            return
+        if self._hard_stop_reentry_blocked(sig.symbol, now_ms):
+            log.info(
+                "em6 bybit NB2 skip open %s: hard-stop reentry cooldown",
+                sig.symbol,
+            )
+            self._acted_signal_bar_nb2[sig.symbol] = sig.bar_ts
             return
         if self._acted_signal_bar_nb2.get(sig.symbol) == sig.bar_ts:
             return
@@ -2927,6 +2998,12 @@ class Em6BybitStrategy:
     ) -> None:
         price = float(state.last_price or 0)
         if price <= 0:
+            return
+        if self._hard_stop_reentry_blocked(symbol, now_ms):
+            log.info(
+                "em6 bybit skip open %s: hard-stop reentry cooldown",
+                symbol,
+            )
             return
         with self._open_exec_lock:
             if symbol in self.open_trades:

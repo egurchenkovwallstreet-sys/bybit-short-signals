@@ -193,6 +193,10 @@ def em6_bybit_hard_stop_roe() -> float:
     return abs(float(EM6_BYBIT_HARD_STOP_ROE))
 
 
+def em6_bybit_initial_stop_cooldown_ms() -> int:
+    return max(0, int(EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS))
+
+
 def em6_bybit_stats_journal_only() -> bool:
     return int(EM6_BYBIT_STATS_JOURNAL_ONLY) != 0
 
@@ -398,7 +402,10 @@ EM6_BYBIT_ADAPT_IDLE_MS = _env_int("EM6_BYBIT_ADAPT_IDLE_MS", 300_000)
 EM6_BYBIT_ADAPT_RAISE_IF_COINS = _env_int("EM6_BYBIT_ADAPT_RAISE_IF_COINS", 5)
 EM6_BYBIT_WATCH_SAMPLE_MS = _env_int("EM6_BYBIT_WATCH_SAMPLE_MS", 10_000)
 EM6_BYBIT_WATCH_STABLE_MS = _env_int("EM6_BYBIT_WATCH_STABLE_MS", 20_000)
-EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS = _env_int("EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS", 15_000)
+# После −30% ROE (без +10%): не входить в символ столько мс (дефолт 30 мин).
+EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS = _env_int(
+    "EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS", 30 * 60 * 1000
+)
 # SL/трейл: повтор set_trading_stop + опрос позиции, пока биржа не подтвердит (round = 1 API + poll).
 EM6_BYBIT_STOP_SET_MAX_ROUNDS = _env_int("EM6_BYBIT_STOP_SET_MAX_ROUNDS", 60)
 EM6_BYBIT_STOP_SET_OPEN_MAX_ROUNDS = _env_int("EM6_BYBIT_STOP_SET_OPEN_MAX_ROUNDS", 400)
