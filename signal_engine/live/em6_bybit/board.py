@@ -231,18 +231,31 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
         sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open), 2
     )
     wallet_bal = float(summ.get("wallet_usdt") or 0)
+    u_nb1 = float(summ.get("nb1_unrealised_pnl") or 0)
+    u_nb2 = float(summ.get("nb2_unrealised_pnl") or 0)
+    equity = float(summ.get("wallet_equity") or 0)
+    if equity <= 0:
+        equity = round(wallet_bal + u_nb1 + u_nb2, 2)
+    p0_nb1 = ensure_period_unreal_snapshots(u_nb1, scope="nb1")
+    summ["nb1_period_unreal_open"] = p0_nb1
     summ["nb1_performance"] = performance_periods(
         nb1_closed,
         wallet_usdt=wallet_bal,
-        unrealized=float(summ.get("nb1_unrealised_pnl") or 0),
+        unrealized=u_nb1,
         stats_epoch_ms=resolve_stats_since_ms(),
+        wallet_equity_usd=equity,
+        period_unreal_open=p0_nb1,
     )
     if nb2_live:
+        p0_nb2 = ensure_period_unreal_snapshots(u_nb2, scope="nb2")
+        summ["nb2_period_unreal_open"] = p0_nb2
         summ["nb2_performance"] = performance_periods(
             nb2_for_stats,
             wallet_usdt=wallet_bal,
-            unrealized=float(summ.get("nb2_unrealised_pnl") or 0),
+            unrealized=u_nb2,
             stats_epoch_ms=resolve_nb2_stats_since_ms(),
+            wallet_equity_usd=equity,
+            period_unreal_open=p0_nb2,
         )
     else:
         summ.pop("nb2_performance", None)

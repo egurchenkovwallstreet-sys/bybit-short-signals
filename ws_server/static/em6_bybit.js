@@ -174,22 +174,52 @@
     };
   }
 
-  /** Та же формула, что history.performance_periods: realized + (uPnL − uPnL@открытие периода). */
+  function periodRealizedUsd(p) {
+    if (!p) return 0;
+    let r = Number(p.realized_pnl_usd);
+    if (Number.isFinite(r)) return r;
+    const pnl = Number(p.pnl_usd ?? 0);
+    const udel = Number(p.unrealised_pnl_usd ?? 0);
+    return Math.round((pnl - udel) * 100) / 100;
+  }
+
+  function periodUnrealOpenUsd(summary, p, key, openMap) {
+    const opens = openMap && typeof openMap === "object" ? openMap : {};
+    if (opens[key] != null && opens[key] !== "") return Number(opens[key]);
+    if (p?.unreal_open_usd != null && p.unreal_open_usd !== "") {
+      return Number(p.unreal_open_usd);
+    }
+    const top = summary?.period_unreal_open;
+    if (top && top[key] != null) return Number(top[key]);
+    return 0;
+  }
+
+  /** Календарные периоды: equity−baseline (суммарно) или realized+ΔuPnL (линии NB). */
   function applyLivePerfFromUnrealOpen(summary, perfKey, unreal, openMap, equity) {
     const perf = summary?.[perfKey];
     if (!perf) return;
     const eq = Number(equity ?? summary.wallet_equity ?? 0);
-    const opens = openMap && typeof openMap === "object" ? openMap : {};
+    const useEquityBaselines = perfKey === "performance";
     for (const key of ["day", "week", "month"]) {
       const p = perf[key];
       if (!p) continue;
-      const realized = Number(p.realized_pnl_usd ?? 0);
-      const u0 = Number(opens[key] ?? 0);
-      const live = Math.round((realized + Number(unreal) - u0) * 100) / 100;
-      p.pnl_usd = live;
       const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
+      const u0 = periodUnrealOpenUsd(summary, p, key, openMap);
+      let live;
+      if (useEquityBaselines && base > 0 && eq > 0) {
+        live = Math.round((eq - base) * 100) / 100;
+      } else {
+        const realized = periodRealizedUsd(p);
+        live = Math.round((realized + Number(unreal) - u0) * 100) / 100;
+      }
+      p.pnl_usd = live;
+      const denom = eq - live;
       p.return_pct =
-        base > 0 ? Math.round((10000 * live) / base) / 100 : eq > 0 ? Math.round((10000 * live) / (eq - live)) / 100 : 0;
+        denom > 0.01
+          ? Math.round((10000 * live) / denom) / 100
+          : base > 0
+            ? Math.round((10000 * live) / base) / 100
+            : 0;
       p.unrealised_pnl_usd = Math.round((Number(unreal) - u0) * 100) / 100;
     }
   }
