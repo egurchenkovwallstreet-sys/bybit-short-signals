@@ -605,8 +605,16 @@ class Em6BybitStrategy:
                 else "nb1"
             ),
         )
-        self._try_relink_e6b_order(self.open_trades[sym])
-        self._ensure_open_fill_time(self.open_trades[sym])
+        live = self.open_trades[sym]
+        if (
+            live.be_plus_armed
+            and config.em6_bybit_use_nw_smoother()
+            and float(row.get("max_roe") or 0) + 1e-6
+            < config.em6_bybit_trail_be_arm_roe()
+        ):
+            self._clear_local_trail_state_for_be_plus_hold(live)
+        self._try_relink_e6b_order(live)
+        self._ensure_open_fill_time(live)
 
     def _entry_fee(self, entry: float, qty: float) -> float:
         return qty * entry * config.PAPER_FEE_RATE_TAKER
@@ -1179,6 +1187,36 @@ class Em6BybitStrategy:
             entry_fee=fee,
         )
 
+    @staticmethod
+    def _nw_in_be_plus_hold_zone(live: LiveOpen, max_roe: float) -> bool:
+        """После +10% ROE и до +20%: только фикс. BE+ net, без биржевого trailing."""
+        if not config.em6_bybit_use_nw_smoother():
+            return False
+        if not live.be_plus_armed:
+            return False
+        return max_roe + 1e-6 < config.em6_bybit_trail_be_arm_roe()
+
+    def _exchange_sl_weaker_than_be_plus_floor(
+        self,
+        live: LiveOpen,
+        ex_sl: float,
+        floor: float,
+        tol: float,
+    ) -> bool:
+        if ex_sl <= 0:
+            return True
+        if live.side == "long" and floor > live.entry_price:
+            return ex_sl < floor - tol
+        if live.side == "short" and floor < live.entry_price:
+            return ex_sl > floor + tol
+        return abs(ex_sl - floor) > tol
+
+    def _clear_local_trail_state_for_be_plus_hold(self, live: LiveOpen) -> None:
+        live.profit_lock_armed = False
+        live.locked_trail_gap_roe = 0.0
+        live.last_trail_roe_pct = 0.0
+        live.stoch_trail_armed = False
+
     def _stop_until_exchange_confirmed(
         self, symbol: str, label: str, send: Any
     ) -> dict[str, Any]:
@@ -1199,8 +1237,26 @@ class Em6BybitStrategy:
         ref_price: float,
         trail_gap: float,
         *,
+        max_roe: float | None = None,
         max_rounds: int | None = None,
     ) -> dict[str, Any]:
+        mr = float(max_roe if max_roe is not None else self._max_roe(live))
+        if self._nw_in_be_plus_hold_zone(live, mr):
+            floor = live.be_plus_stop_price or self._be_plus_floor_price(live)
+            log.warning(
+                "em6 bybit %s: block trail %.0f%% in BE+ hold (max %.2f%%) → fixed SL",
+                live.symbol,
+                trail_gap,
+                mr,
+            )
+            return self.broker.set_stop_loss(
+                live.symbol,
+                floor,
+                side=live.side,
+                ref_price=ref_price,
+                entry_price=live.entry_price,
+                max_rounds=max_rounds,
+            )
         floor = live.be_plus_stop_price if live.be_plus_armed else None
         return self.broker.set_trailing_stop_roe(
             live.symbol,
@@ -1270,16 +1326,25 @@ class Em6BybitStrategy:
                 return
             live.be_plus_armed = True
             live.be_plus_stop_price = floor
-            live.stop_price = new_stop
-            live.last_exchange_stop = live.stop_price
+            if config.em6_bybit_use_nw_smoother():
+                self._clear_local_trail_state_for_be_plus_hold(live)
+                live.stop_price = floor
+                live.last_exchange_stop = floor
+            else:
+                live.stop_price = new_stop
+                live.last_exchange_stop = live.stop_price
+            upd: dict[str, Any] = {
+                "stop_price": live.stop_price,
+                "last_exchange_stop": live.last_exchange_stop,
+                "max_roe": max_roe,
+            }
+            if config.em6_bybit_use_nw_smoother():
+                upd["profit_lock_armed"] = 0
+                upd["locked_stop_roe"] = 0.0
             self.store.update_open(
                 self._conn,
                 live.id,
-                {
-                    "stop_price": live.stop_price,
-                    "last_exchange_stop": live.stop_price,
-                    "max_roe": max_roe,
-                },
+                upd,
             )
             self._patch_entry_json(
                 live,
@@ -1335,14 +1400,13 @@ class Em6BybitStrategy:
         entry = float(live.entry_price)
         ref = ref_price if ref_price > 0 else float(pos.get("mark_price") or entry)
         tol = max(entry * 0.00015, 1e-8)
-        needs = ex_tr > 0
-        if not needs:
-            if live.side == "short" and floor < entry:
-                needs = ex_sl <= 0 or ex_sl > floor + tol
-            elif live.side == "long" and floor > entry:
-                needs = ex_sl <= 0 or ex_sl < floor - tol
-            else:
-                needs = ex_sl <= 0
+        needs = (
+            ex_tr > 0
+            or live.profit_lock_armed
+            or (live.locked_trail_gap_roe or 0) > 0.05
+            or live.stoch_trail_armed
+            or self._exchange_sl_weaker_than_be_plus_floor(live, ex_sl, floor, tol)
+        )
         if not needs:
             return
         try:
@@ -1361,8 +1425,7 @@ class Em6BybitStrategy:
                 return
             live.stop_price = floor
             live.last_exchange_stop = floor
-            live.locked_trail_gap_roe = 0.0
-            live.last_trail_roe_pct = 0.0
+            self._clear_local_trail_state_for_be_plus_hold(live)
             self.store.update_open(
                 self._conn,
                 live.id,
@@ -1370,6 +1433,7 @@ class Em6BybitStrategy:
                     "stop_price": floor,
                     "last_exchange_stop": floor,
                     "locked_stop_roe": 0.0,
+                    "profit_lock_armed": 0,
                 },
             )
         except Exception:
@@ -1387,10 +1451,7 @@ class Em6BybitStrategy:
         """M15: противоположная стох-зона — trail 10% ROE при любой фазе сделки."""
         if not config.em6_bybit_use_nw_smoother():
             return
-        if (
-            live.be_plus_armed
-            and max_roe + 1e-6 < config.em6_bybit_trail_be_arm_roe()
-        ):
+        if self._nw_in_be_plus_hold_zone(live, max_roe):
             return
         ej = self._parse_entry_json({"entry_json": live.entry_json})
         if ej.get("nw_exit_stoch_trail_set"):
@@ -1424,9 +1485,13 @@ class Em6BybitStrategy:
             resp = self._stop_until_exchange_confirmed(
                 live.symbol,
                 "stoch trail",
-                lambda: self._set_exchange_trailing(live, ref, target_gap),
+                lambda: self._set_exchange_trailing(
+                    live, ref, target_gap, max_roe=max_roe
+                ),
             )
             if not stop_command_ok(resp):
+                return
+            if self._nw_in_be_plus_hold_zone(live, max_roe):
                 return
             live.stoch_trail_armed = True
             live.locked_trail_gap_roe = target_gap
@@ -1532,9 +1597,15 @@ class Em6BybitStrategy:
                 resp = self._stop_until_exchange_confirmed(
                     live.symbol,
                     f"trail step {step}",
-                    lambda: self._set_exchange_trailing(live, ref, target_gap),
+                    lambda: self._set_exchange_trailing(
+                        live, ref, target_gap, max_roe=max_roe
+                    ),
                 )
                 if not stop_command_ok(resp):
+                    return
+                if config.em6_bybit_use_nw_smoother() and self._nw_in_be_plus_hold_zone(
+                    live, max_roe
+                ):
                     return
                 prev = live.last_trail_roe_pct if live.last_trail_roe_pct > 0 else initial
                 live.trail_ladder_step = step
