@@ -155,13 +155,21 @@
   function reconcileSummaryFinancials(data) {
     if (!data?.summary) return;
     const s = data.summary;
-    const opens =
+    const rowN =
       (data.open_trades?.length || 0) + (data.nb2_open_trades?.length || 0);
-    if (opens > 0) {
-      const u = sumOpenUnrealisedFromRows(data);
+    const openCount =
+      Number(s.open_trades) ||
+      Number(s.nb1_open_trades ?? 0) + Number(s.nb2_open_trades ?? 0) ||
+      rowN;
+    const u = sumOpenUnrealisedFromRows(data);
+    if (rowN > 0) {
       s.total_unrealised_pnl = u.total;
       s.nb1_unrealised_pnl = u.nb1;
       s.nb2_unrealised_pnl = u.nb2;
+    } else if (openCount === 0) {
+      s.total_unrealised_pnl = 0;
+      s.nb1_unrealised_pnl = 0;
+      s.nb2_unrealised_pnl = 0;
     }
     const walletUsdt = Number(s.wallet_usdt ?? 0);
     const unreal = Number(s.total_unrealised_pnl || 0);
@@ -172,6 +180,93 @@
     if (baseline > 0 && s.wallet_equity > 0) {
       s.session_pnl_usd = Math.round((Number(s.wallet_equity) - baseline) * 100) / 100;
     }
+  }
+
+  /** Mark / uPnL / ROE в открытых таблицах — те же числа, что в summary. */
+  function patchOpenTableLiveCols(table, rows) {
+    if (!table) return;
+    const bySym = new Map();
+    for (const r of rows || []) {
+      if (r?.symbol) bySym.set(String(r.symbol), r);
+    }
+    for (const tr of table.querySelectorAll("tbody tr.em6b-open-row")) {
+      const r = bySym.get(tr.getAttribute("data-symbol") || "");
+      if (!r) continue;
+      const cells = tr.children;
+      if (cells.length < 6) continue;
+      const markText = fmtEntryPrice(r.mark_price);
+      if (cells[3].textContent !== markText) cells[3].textContent = markText;
+      const upnl = r.unrealised_pnl;
+      const upnlText = `$${num(upnl)}`;
+      const upnlCls = pnlClass(upnl);
+      if (cells[4].textContent !== upnlText) cells[4].textContent = upnlText;
+      if (cells[4].className !== upnlCls) cells[4].className = upnlCls;
+      const roe = r.roe_pct;
+      const roeText = pct(roe);
+      const roeCls = pnlClass(roe);
+      if (cells[5].textContent !== roeText) cells[5].textContent = roeText;
+      if (cells[5].className !== roeCls) cells[5].className = roeCls;
+    }
+  }
+
+  /** Баланс, общий/NB1/NB2 uPnL и строки таблиц — один синхронный проход DOM. */
+  function patchLiveFinancialsUnified(data) {
+    if (!data) return;
+    reconcileSummaryFinancials(data);
+    const s = data.summary || {};
+    const el = document.getElementById("em6b-summary");
+    const pnlOpen = Number(s.total_unrealised_pnl || 0);
+    const walletUsdt = Number(s.wallet_usdt ?? 0);
+    let equity =
+      Number(s.wallet_equity ?? 0) > 0
+        ? Number(s.wallet_equity)
+        : walletUsdt + pnlOpen;
+    if (el && summaryLayoutReady()) {
+      const equityCls = `value em6b-patch-equity ${pnlClass(pnlOpen)}`;
+      const eqNode = el.querySelector(".em6b-patch-equity");
+      if (eqNode) {
+        const eqText = equity > 0 ? `$${num(equity)}` : "—";
+        if (eqNode.textContent !== eqText) eqNode.textContent = eqText;
+        if (eqNode.className !== equityCls) eqNode.className = equityCls;
+      }
+      const hintEl = el.querySelector(".em6b-balance-hint");
+      if (hintEl) {
+        const statsSrc =
+          s.closed_stats_source === "bybit"
+            ? "закрытые: Bybit PnL"
+            : s.closed_stats_source === "journal_bybit"
+              ? "закрытые: журнал + Bybit PnL"
+              : s.closed_stats_source === "journal"
+                ? "закрытые: журнал NW"
+                : "закрытые: нет данных API";
+        const src =
+          s.data_source === "bybit" || s.data_source === "bybit_wallet"
+            ? `Bybit Demo · ${statsSrc}`
+            : "локальный журнал";
+        const walletHint =
+          walletUsdt > 0
+            ? `кошелёк $${num(walletUsdt)} · uPnL <span class="${pnlClass(pnlOpen)}">${
+                pnlOpen >= 0 ? "+" : ""
+              }$${num(pnlOpen)}</span>`
+            : "";
+        const hintHtml = `${walletHint ? `${walletHint} · ` : ""}${src || " "}`;
+        if (hintEl.innerHTML !== hintHtml) hintEl.innerHTML = hintHtml;
+      }
+      const upnlNode = el.querySelector(".em6b-patch-upnl");
+      if (upnlNode) {
+        const upnlText = `$${num(pnlOpen)}`;
+        const upnlCls = `value em6b-patch-upnl ${pnlClass(pnlOpen)}`;
+        if (upnlNode.textContent !== upnlText) upnlNode.textContent = upnlText;
+        if (upnlNode.className !== upnlCls) upnlNode.className = upnlCls;
+      }
+      patchStrategyStats(data, "nb1");
+      patchStrategyStats(data, "nb2");
+    }
+    patchOpenTableLiveCols(document.getElementById("em6b-open"), data.open_trades);
+    patchOpenTableLiveCols(
+      document.getElementById("em6b-nb2-open"),
+      data.nb2_open_trades
+    );
   }
 
   function stabilizeBoardSnapshot(incoming) {
@@ -843,54 +938,17 @@
     const statsEl = document.getElementById("em6b-stats-body");
     if (!el || !statsEl || !summaryLayoutReady()) return false;
     const pnlClosed = Number(s.total_pnl_closed ?? 0);
-    const pnlOpen = Number(s.total_unrealised_pnl || 0);
-    const walletUsdt = Number(s.wallet_usdt ?? 0);
-    let equity =
-      Number(s.wallet_equity ?? 0) > 0
-        ? Number(s.wallet_equity)
-        : walletUsdt + pnlOpen;
     const setVal = (sel, text, cls) => {
       const n = el.querySelector(sel);
       if (!n) return;
       if (n.textContent !== text) n.textContent = text;
       if (cls != null) n.className = cls ? `value ${cls}` : "value";
     };
-    const equityCls = `value em6b-patch-equity ${pnlClass(pnlOpen)}`;
-    const eqNode = el.querySelector(".em6b-patch-equity");
-    if (eqNode) {
-      const eqText = equity > 0 ? `$${num(equity)}` : "—";
-      if (eqNode.textContent !== eqText) eqNode.textContent = eqText;
-      if (eqNode.className !== equityCls) eqNode.className = equityCls;
-    }
     setVal(
       ".em6b-patch-avail",
       Number(s.wallet_available ?? 0) > 0 ? `$${num(s.wallet_available)}` : "—",
       null
     );
-    const hintEl = el.querySelector(".em6b-balance-hint");
-    if (hintEl) {
-      const statsSrc =
-        s.closed_stats_source === "bybit"
-          ? "закрытые: Bybit PnL"
-          : s.closed_stats_source === "journal_bybit"
-            ? "закрытые: журнал + Bybit PnL"
-            : s.closed_stats_source === "journal"
-              ? "закрытые: журнал NW"
-              : "закрытые: нет данных API";
-      const src =
-        s.data_source === "bybit" || s.data_source === "bybit_wallet"
-          ? `Bybit Demo · ${statsSrc}`
-          : "локальный журнал";
-      const walletHint =
-        walletUsdt > 0
-          ? `кошелёк $${num(walletUsdt)} · uPnL <span class="${pnlClass(pnlOpen)}">${
-              pnlOpen >= 0 ? "+" : ""
-            }$${num(pnlOpen)}</span>`
-          : "";
-      const hintHtml = `${walletHint ? `${walletHint} · ` : ""}${src || " "}`;
-      if (hintEl.innerHTML !== hintHtml) hintEl.innerHTML = hintHtml;
-    }
-    setVal(".em6b-patch-upnl", `$${num(pnlOpen)}`, pnlClass(pnlOpen));
     setVal(".em6b-patch-pnl-closed", `$${num(pnlClosed)}`, pnlClass(pnlClosed));
     setVal(
       ".em6b-patch-pnl-nb1",
@@ -960,8 +1018,6 @@
       }
     }
     patchExtendedStatsTable(statsEl, perf);
-    patchStrategyStats(data, "nb1");
-    patchStrategyStats(data, "nb2");
     return true;
   }
 
@@ -3517,6 +3573,7 @@
       renderCandidates(data);
       renderNb2Panels(data);
       renderTables(data);
+      patchLiveFinancialsUnified(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();
       if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
