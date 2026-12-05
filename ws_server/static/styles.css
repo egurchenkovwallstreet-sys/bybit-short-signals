@@ -3340,6 +3340,11 @@ tr.em6b-table-ph td {
   #view-em6-bybit .table-wrap.em6b-trades-scroll {
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-x: contain;
+    max-width: 100%;
+  }
+
+  #view-em6-bybit .em6b-stats-table {
+    min-width: 34rem;
   }
 
   #view-em6-bybit .em6b-trades-scroll {
