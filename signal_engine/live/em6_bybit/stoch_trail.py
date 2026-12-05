@@ -12,7 +12,7 @@ from signal_engine.swing_highs import closed_bars
 
 
 def stoch_extreme_cross_for_trail(side: str, k_prev: float | None, k_now: float | None) -> bool:
-    """Противоположная зона входа: long → верх (≥70), short → низ (≤30)."""
+    """Противоположная зона входа: long → верх (short_min), short → низ (long_max)."""
     if k_prev is None or k_now is None:
         return False
     hi = config.em6_bybit_stoch_short_min()
