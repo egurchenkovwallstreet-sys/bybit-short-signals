@@ -1,4 +1,4 @@
-"""NW smoother: entry scan triggered right after each entry_arrow bar close (default M3)."""
+"""NW smoother: entry scan triggered right after each entry_arrow bar close (default M5)."""
 
 from __future__ import annotations
 
@@ -14,24 +14,24 @@ class TestEm6EntryArrowSchedule(unittest.TestCase):
         return int(dt.timestamp() * 1000)
 
     def test_too_soon_after_close_returns_none(self) -> None:
-        # 10:00:01 — бар 09:57–10:00 только что закрылся (M3)
+        # 10:00:01 — бар 09:55–10:00 только что закрылся (M5)
         self.assertIsNone(smoother_entry_arrow_bar_open_ms(self._ms(10, 0, 1)))
 
     def test_after_settle_returns_last_closed_open_ms(self) -> None:
         t = self._ms(10, 0, 3)
         bar_open = smoother_entry_arrow_bar_open_ms(t)
-        self.assertEqual(bar_open, self._ms(9, 57, 0))
+        self.assertEqual(bar_open, self._ms(9, 55, 0))
 
     def test_mid_bar_same_key(self) -> None:
         a = smoother_entry_arrow_bar_open_ms(self._ms(10, 2, 0))
         b = smoother_entry_arrow_bar_open_ms(self._ms(10, 2, 30))
-        self.assertEqual(a, self._ms(9, 57, 0))
+        self.assertEqual(a, self._ms(9, 55, 0))
         self.assertEqual(b, a)
 
     def test_next_bar_boundary(self) -> None:
         self.assertEqual(
-            smoother_entry_arrow_bar_open_ms(self._ms(10, 6, 3)),
-            self._ms(10, 3, 0),
+            smoother_entry_arrow_bar_open_ms(self._ms(10, 5, 3)),
+            self._ms(10, 0, 0),
         )
 
 

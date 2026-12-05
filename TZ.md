@@ -21,13 +21,13 @@
 - Кошелёк Demo, претенденты (watch), блоки кандидатов (NW/стох, 3TF стох), открытые и закрытые сделки.
 - Подсказка стопа `stop_hint` (в т.ч. **BE+**), стадия трейла с биржи где возможно.
 - График **5m** с линией входа (время/цена: биржа + журнал, при расхождении — правила в `entry_time.py` / `history.py`).
-- Подписи: **%D M15 · вход M3** (настраивается `EM6_BYBIT_ENTRY_ARROW_INTERVAL`; на графике также **5m** и старше).
+- Подписи: **%D M15 · вход M5** (настраивается `EM6_BYBIT_ENTRY_ARROW_INTERVAL`; на графике также **3m** и старше).
 
 ## Режимы `EM6_BYBIT_ENTRY_MODE`
 
 | Режим | Суть |
 |--------|------|
-| **`nw_smoother`** (prod) | Watch M15+4H → вход по стрелке NW на закрытой **M3** (entry_arrow) |
+| **`nw_smoother`** (prod) | Watch M15+4H → вход по стрелке NW на закрытой **M5** (entry_arrow) |
 | **`nw_envelope`** | Пересечение конверта NW на **1h** (legacy, один скан раз в 5 мин) |
 | **`ema60`** | Legacy, не использовать в prod |
 
@@ -50,7 +50,7 @@
 
 ## 3. Вход (лёгкий скан)
 
-- После закрытия **entry_arrow** (по умолчанию **M3**, ~2 с пауза): поток **`em6-entry-scan`**, **`scan_stoch_entries_for_watch`**.
+- После закрытия **entry_arrow** (по умолчанию **M5**, ~2 с пауза): поток **`em6-entry-scan`**, **`scan_stoch_entries_for_watch`**.
 - Только символы из watch; M15/4H не перекачиваются — из `entry_filters`.
 - Стрелка NW на **последней закрытой** свече entry_arrow в сторону претендента → рынок.
 - Сигнал не старше **`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`** (9 мин).
@@ -99,7 +99,7 @@
 
 | Список | Хранилище | orderLinkId | Вход | Статистика в UI |
 |--------|-----------|-------------|------|-----------------|
-| **NB1** | `em6_bybit_trades` (без `e6b2-*`) | `e6b-{symbol}-…` | Watch M15 %D + 4H NW → стрелка NW на **M3** | `open_trades` / `closed_trades`, `nb1_performance`, `nb1_*` в summary |
+| **NB1** | `em6_bybit_trades` (без `e6b2-*`) | `e6b-{symbol}-…` | Watch M15 %D + 4H NW → стрелка NW на **M5** | `open_trades` / `closed_trades`, `nb1_performance`, `nb1_*` в summary |
 | **NB2** | `nb2_trades` | `e6b2-{symbol}-…` | **3TF / 4TF** стох (см. §3.1) → NW **M15** | `nb2_open_trades` / `nb2_closed_trades`, `nb2_performance`, `nb2_*` |
 
 В каждой строке (открытой и закрытой) ведём и отдаём в snapshot:
