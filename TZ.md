@@ -43,7 +43,7 @@
 ## 2. Watch (тяжёлый скан)
 
 - Поток **`em6-watch-scan`**: полный топ-N каждые **`EM6_BYBIT_WATCH_SCAN_MS`** (5 мин).
-- **Universe watch:** топ **`EM6_BYBIT_NW_UNIVERSE_TOP`** (500) по `turnover24h`, только пары с оборотом **≥ `EM6_BYBIT_WATCH_MIN_TURNOVER_24H`** (дефолт **1_000_000 USDT**) — **NB1/NB2/NB3**.
+- **Universe watch:** один проход **`scan_unified_watch_universe`** по топ **`EM6_BYBIT_NW_UNIVERSE_TOP`** (500), `turnover24h ≥ 1M` → списки **NB1 / 3TF / 4TF / NB3** (общие M15+флэт; M3/M5 только при M15 в зоне NB3).
 - **`scan_stoch_watch_universe`**: на символ — **сначала** отсев **флэта** на M15 (~48h, диапазон ≤6% → монета **нигде** не претендент); затем M15 %D (**long ≤25 / short ≥75**, `EM6_BYBIT_STOCH_*`) + 4H для основного watch; блоки 3TF/4TF — только если **не** флэт.
 - Список не обнулять на каждом проходе: снять только если на полном скане условия не выполнены (`_apply_stoch_watch_list`).
 - После рестарта (деплой): восстановление из SQLite meta `nw_watch_snapshot_v1`; watch-scan **сначала** перепроверяет кэшированных претендентов, затем полный топ-N.

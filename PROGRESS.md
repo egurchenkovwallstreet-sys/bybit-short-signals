@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-05 — unified watch top-500 (NB1+NB3 one pass)
+
+- `unified_watch.py`: общий скан вместо двух циклов по 500.
+
 ### 2026-12-05 — NB3 watch async + UI open PnL during scan
 
 - Скан NB3 в фоне (не блокирует watch_scan ~7 мин); не сбрасывать список при пустом скане; меньше REST на символ; UI не держит open_trades на watch-scan.

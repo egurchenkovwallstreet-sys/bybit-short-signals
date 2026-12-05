@@ -74,6 +74,7 @@ from signal_engine.live.em6_bybit.rest_nw_universe import (
     scan_stoch_watch_universe,
     top_linear_usdt_symbols,
 )
+from signal_engine.live.em6_bybit.unified_watch import scan_unified_watch_universe
 from signal_engine.live.em6_bybit.stoch_trail import m15_stoch_cross_event
 from signal_engine.live.em6_bybit.store import Em6BybitStore
 from signal_engine.paper.ema60_stretch_detect import evaluate_ema60_stretch
@@ -158,7 +159,6 @@ class Em6BybitStrategy:
     _nb3_entry_scan_running: bool = False
     _entry_scan_bar_ms_nb3: int = -1
     _nb3_entry_queue: dict[str, Nb3QueueState] = field(default_factory=dict)
-    _nb3_watch_scan_running: bool = False
     _last_entry_fill_sync_ms: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb2: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb3: dict[str, int] = field(default_factory=dict)
@@ -3057,57 +3057,6 @@ class Em6BybitStrategy:
             name="em6-nb3-entry-scan",
         ).start()
 
-    def _schedule_nb3_watch_scan(
-        self,
-        states: dict[str, SymbolState],
-        now_ms: int,
-        *,
-        symbols: list[str] | None,
-        partial_scope: set[str] | None,
-    ) -> None:
-        with self._universe_lock:
-            if self._nb3_watch_scan_running:
-                log.info("em6 nb3 watch scan already running, skip duplicate")
-                return
-            self._nb3_watch_scan_running = True
-
-        def _worker() -> None:
-            try:
-                from signal_engine.live.em6_bybit.nb3_watch import (
-                    scan_nb3_stoch_watch_universe,
-                )
-
-                http = self._em6_async_http()
-                nb3_watch = scan_nb3_stoch_watch_universe(
-                    http,
-                    now_ms=now_ms,
-                    symbols=symbols,
-                )
-                self._apply_stoch_watch_list(
-                    nb3_watch, now_ms, partial_scope=partial_scope, line="nb3"
-                )
-                self._apply_triple_stoch_list(
-                    [], now_ms, partial_scope=partial_scope, line="nb3"
-                )
-                self._apply_quad_stoch_list(
-                    [], now_ms, partial_scope=partial_scope, line="nb3"
-                )
-                try:
-                    self._nb3_refresh_entry_queues(http, now_ms)
-                except Exception:
-                    log.exception("em6 nb3 entry queue refresh")
-            except Exception:
-                log.exception("em6 nb3 watch scan (async)")
-            finally:
-                with self._universe_lock:
-                    self._nb3_watch_scan_running = False
-
-        threading.Thread(
-            target=_worker,
-            daemon=True,
-            name="em6-nb3-watch-scan",
-        ).start()
-
     def _refresh_universe_nw(
         self,
         states: dict[str, SymbolState],
@@ -3125,11 +3074,16 @@ class Em6BybitStrategy:
         )
         try:
             if config.em6_bybit_use_nw_smoother():
-                watch, triple_stoch, quad_stoch = scan_stoch_watch_universe(
+                unified = scan_unified_watch_universe(
                     client,
                     now_ms=now_ms,
                     symbols=symbols,
+                    include_nb3=config.em6_nb3_enabled(),
                 )
+                watch = unified.nb1_watch
+                triple_stoch = unified.triple_stoch
+                quad_stoch = unified.quad_stoch
+                nb3_from_scan = unified.nb3_watch
             else:
                 watch = None
                 triple_stoch = []
@@ -3148,9 +3102,19 @@ class Em6BybitStrategy:
                 quad_stoch, now_ms, partial_scope=scope, line="nb1"
             )
             if config.em6_nb3_enabled():
-                self._schedule_nb3_watch_scan(
-                    states, now_ms, symbols=symbols, partial_scope=scope
+                self._apply_stoch_watch_list(
+                    nb3_from_scan, now_ms, partial_scope=scope, line="nb3"
                 )
+                self._apply_triple_stoch_list(
+                    [], now_ms, partial_scope=scope, line="nb3"
+                )
+                self._apply_quad_stoch_list(
+                    [], now_ms, partial_scope=scope, line="nb3"
+                )
+                try:
+                    self._nb3_refresh_entry_queues(client, now_ms)
+                except Exception:
+                    log.exception("em6 nb3 entry queue refresh")
             if scope is None and self._conn is not None:
                 self._persist_watch_snapshot(now_ms)
             return
@@ -4123,8 +4087,6 @@ class Em6BybitStrategy:
         by_column: dict[str, list[dict]] = {}
         with self._universe_lock:
             scan_in_progress = (
-                self._nb3_watch_scan_running
-                or
                 self._universe_scan_running
                 or self._entry_scan_running
                 or self._nb2_entry_scan_running
@@ -4379,7 +4341,7 @@ class Em6BybitStrategy:
                 "watch_scan_in_progress": self._universe_scan_running,
                 "entry_scan_in_progress": self._entry_scan_running,
                 "nb2_entry_scan_in_progress": self._nb2_entry_scan_running,
-                "nb3_watch_scan_in_progress": self._nb3_watch_scan_running,
+                "nb3_watch_scan_in_progress": False,
                 "nb3_entry_scan_in_progress": self._nb3_entry_scan_running,
                 "watch_list_stale": watch_stale,
                 "watch_scan_progress": {

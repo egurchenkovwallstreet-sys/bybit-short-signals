@@ -617,175 +617,18 @@ def scan_stoch_watch_universe(
     list[StochWatchCandidate],
     list[StochWatchCandidate],
 ]:
-    """Топ-N: watch (M15+4H), 3TF и 4TF (стох на всех TF в одной зоне)."""
-    import time as _time
+    """Топ-N: watch (M15+4H), 3TF и 4TF — через unified scan (без NB3)."""
+    from signal_engine.live.em6_bybit.unified_watch import scan_unified_watch_universe
 
-    lim = symbol_limit or config.em6_bybit_nw_universe_top()
-    t0 = _time.time()
-    stoch_iv = config.em6_bybit_entry_interval()
-    arrow_iv = config.em6_bybit_entry_arrow_interval()
-    min_turn = config.em6_bybit_watch_min_turnover_usdt()
-    log.info(
-        "em6 watch scan start: top %s (stoch %s%%D + 4h, arrow tf %s, turnover≥%.0f USDT)",
-        lim,
-        stoch_iv,
-        arrow_iv,
-        min_turn,
+    res = scan_unified_watch_universe(
+        http,
+        now_ms=now_ms,
+        symbol_limit=symbol_limit,
+        symbols=symbols,
+        include_nb3=False,
+        on_nb1_found=on_found,
     )
-    need = config.em6_bybit_nw_kline_limit()
-    htf_iv = config.em6_bybit_htf_interval()
-    from signal_engine.live.em6_bybit.entry_research import (
-        enrich_candidate_entry_filters,
-    )
-
-    def _watch_filt(
-        sym: str, side: Side, raw: dict[str, Any]
-    ) -> dict[str, Any]:
-        if config.em6_bybit_watch_enrich_research():
-            return enrich_candidate_entry_filters(
-                http, sym, side, raw, now_ms=now_ms
-            )
-        return dict(raw)
-
-    watch: list[StochWatchCandidate] = []
-    triple_stoch: list[StochWatchCandidate] = []
-    quad_stoch: list[StochWatchCandidate] = []
-    sym_list = watch_universe_symbols(http, limit=lim, symbols=symbols)
-    if symbols is not None:
-        log.info(
-            "em6 watch batch: %s symbols (universe top %s)",
-            len(sym_list),
-            lim,
-        )
-    for sym in sym_list:
-        pack = fetch_klines_ohlc(http, sym, interval=stoch_iv, limit=need)
-        if pack is None:
-            continue
-        closes, stamps, highs, lows = pack
-        bars = [
-            Bar(stamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
-            for i in range(len(closes))
-        ]
-        closed = closed_bars(bars, stoch_iv, now_ms)
-        if len(closed) < config.em6_bybit_stoch_k_len():
-            continue
-        h_list = [b.high for b in closed]
-        l_list = [b.low for b in closed]
-        c_list = [b.close for b in closed]
-        i = len(c_list) - 1
-        flat_block, flat_meta = em6_entry_flat_blocked(
-            h_list, l_list, i, interval=stoch_iv
-        )
-        if flat_block:
-            log.debug(
-                "em6 flat skip %s: range %.2f%% <= %.2f%%",
-                sym,
-                flat_meta.get("flat_range_pct"),
-                flat_meta.get("flat_max_range_pct"),
-            )
-            continue
-        d = stochastic_d_smoothed(h_list, l_list, c_list, i)
-        d30: float | None = None
-        d60: float | None = None
-        d240: float | None = None
-        if stoch_watch_side(d) is not None:
-            d30 = fetch_stoch_d(http, sym, "30", now_ms=now_ms)
-            d60 = fetch_stoch_d(http, sym, "60", now_ms=now_ms)
-            triple_side = triple_stoch_side(d, d30, d60)
-            if triple_side is not None:
-                d240 = fetch_stoch_d(http, sym, "240", now_ms=now_ms)
-                quad_side = quad_stoch_side(d, d30, d60, d240)
-                triple_filt = _watch_filt(
-                    sym,
-                    triple_side,
-                    {
-                        "triple_stoch_mtf": True,
-                        "stoch_d_m15": round(float(d), 2) if d is not None else None,
-                        "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
-                        "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
-                        "stoch_d_240": round(float(d240), 2) if d240 is not None else None,
-                        "stoch_d": round(float(d), 2) if d is not None else None,
-                        "stoch_ok": True,
-                        "watch_mode": "triple_stoch_m15_m30_1h",
-                    },
-                )
-                triple_stoch.append(
-                    StochWatchCandidate(
-                        symbol=sym,
-                        side=triple_side,
-                        close=float(c_list[i]),
-                        entry_filters=triple_filt,
-                    )
-                )
-                if quad_side is not None:
-                    quad_filt = _watch_filt(
-                        sym,
-                        quad_side,
-                        {
-                            "quad_stoch_mtf": True,
-                            "stoch_d_m15": round(float(d), 2) if d is not None else None,
-                            "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
-                            "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
-                            "stoch_d_240": round(float(d240), 2) if d240 is not None else None,
-                            "stoch_d": round(float(d), 2) if d is not None else None,
-                            "stoch_ok": True,
-                            "watch_mode": "quad_stoch_m15_m30_1h_4h",
-                        },
-                    )
-                    quad_stoch.append(
-                        StochWatchCandidate(
-                            symbol=sym,
-                            side=quad_side,
-                            close=float(c_list[i]),
-                            entry_filters=quad_filt,
-                        )
-                    )
-        expected = stoch_watch_side(d)
-        if expected is None:
-            continue
-        pack_htf = fetch_klines_ohlc(http, sym, interval=htf_iv, limit=need)
-        if pack_htf is None:
-            continue
-        htf_closes, htf_stamps, _, _ = pack_htf
-        ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, expected)
-        if not ok:
-            continue
-        stoch = stoch_meta_last_closed(expected, h_list, l_list, c_list, bar_index=i)
-        filt = _watch_filt(
-            sym,
-            expected,
-            {
-                **stoch,
-                **hmeta,
-                **flat_meta,
-                "signal_tf": stoch_iv,
-                "watch_mode": "stoch_m15_d",
-                "arrow_tf": arrow_iv,
-                "expected_side": expected,
-            },
-        )
-        cand = StochWatchCandidate(
-            symbol=sym,
-            side=expected,
-            close=float(c_list[i]),
-            entry_filters=filt,
-        )
-        watch.append(cand)
-        if on_found is not None:
-            try:
-                on_found(cand)
-            except Exception:
-                log.exception("em6 watch on_found %s", sym)
-    elapsed = _time.time() - t0
-    log.info(
-        "em6 watch scan done: %s watch + %s 3TF + %s 4TF (universe %s) in %.1fs",
-        len(watch),
-        len(triple_stoch),
-        len(quad_stoch),
-        lim,
-        elapsed,
-    )
-    return watch, triple_stoch, quad_stoch
+    return res.nb1_watch, res.triple_stoch, res.quad_stoch
 
 
 def scan_stoch_entries_for_watch(
