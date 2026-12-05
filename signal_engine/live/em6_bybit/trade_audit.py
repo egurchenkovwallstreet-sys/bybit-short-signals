@@ -72,9 +72,9 @@ def build_entry_reason(
             or ej.get("nb2_entry_arrow_interval")
             or config.em6_nb2_entry_arrow_interval()
         )
-        d = filt.get("stoch_d")
-        d_s = f" M15 %D={d}" if d is not None else ""
-        return f"NB2 · тот же watch{d_s} · NW {iv}m {arrow} · {side_ch}"
+        tier = filt.get("nb2_tier") or snap.get("candidate", {}).get("nb2_tier")
+        tier_lbl = "4TF" if int(tier or 0) == 4 else "3TF"
+        return f"NB2 · {tier_lbl} стох · NW {iv}m {arrow} · {side_ch}"
     d = filt.get("stoch_d")
     d_s = f"M15 %D={d}" if d is not None else "M15 стох"
     htf = "4H совп." if filt.get("htf_ok") else "4H —"
