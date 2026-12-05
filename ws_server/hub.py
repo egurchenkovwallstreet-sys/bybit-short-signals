@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
 import time
 from typing import Any
 
 import config
+from signal_engine.live.em6_bybit.board import refresh_open_financials_snapshot
 from ws_server.cache import MarketCache
 from ws_server.em6_bybit import Em6BybitCache, snapshot_for_ui
 from ws_server.paper import PaperCache
@@ -65,6 +67,7 @@ class Hub:
         self._stats_cache: dict[str, Any] | None = None
         self._stats_at = 0.0
         self._last_em6_push = 0.0
+        self._last_em6_open_refresh = 0.0
 
     def load_demo(self) -> None:
         columns = demo_board()
@@ -300,13 +303,17 @@ class Hub:
             em6_payload: dict[str, Any] | None = None
             if em6_dirty or em6_tick:
                 cache = self.em6_bybit.view()
-                refresh = em6_dirty
-                live_open = em6_tick
-                em6_payload = await asyncio.to_thread(
-                    lambda c=cache, r=refresh, lo=live_open: snapshot_for_ui(
-                        c, force_refresh=r, refresh_open=lo and not r
+                if cache:
+                    em6_payload = copy.deepcopy(cache)
+                    if em6_tick and now - self._last_em6_open_refresh >= 0.5:
+                        self._last_em6_open_refresh = now
+                        em6_payload = await asyncio.to_thread(
+                            refresh_open_financials_snapshot, em6_payload
+                        )
+                else:
+                    em6_payload = await asyncio.to_thread(
+                        snapshot_for_ui, None, force_refresh=True
                     )
-                )
                 self._last_em6_push = now
             pump_sig = (
                 self.cache.view_pump_signals_board() if pump_signals_push else None

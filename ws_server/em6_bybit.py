@@ -16,11 +16,68 @@ from signal_engine.live.em6_bybit.board import (
 )
 
 _UI_SNAPSHOT_TTL_SEC = 0.75
+_UI_FULL_MERGE_MIN_SEC = 90.0
+_UI_OPEN_REFRESH_MIN_SEC = 0.45
 _ui_lock = threading.Lock()
 _ui_cond = threading.Condition(_ui_lock)
 _ui_payload: dict[str, Any] | None = None
 _ui_payload_at: float = 0.0
 _ui_merging = False
+_last_full_merge_at: float = 0.0
+_last_open_refresh_at: float = 0.0
+
+_ENGINE_LIST_KEYS = (
+    "candidates",
+    "candidate_columns",
+    "triple_stoch_candidates",
+    "triple_stoch_columns",
+    "quad_stoch_candidates",
+    "quad_stoch_columns",
+    "nb2_candidates",
+    "nb2_columns",
+    "nb3_candidates",
+    "nb3_candidate_columns",
+    "open_trades",
+    "nb2_open_trades",
+    "nb3_open_trades",
+)
+
+_WALLET_SUMMARY_KEYS = frozenset(
+    {
+        "wallet_usdt",
+        "wallet_equity",
+        "wallet_available",
+        "total_unrealised_pnl",
+        "nb1_unrealised_pnl",
+        "nb2_unrealised_pnl",
+        "nb3_unrealised_pnl",
+        "wallet_equity_day_delta",
+        "wallet_equity_day_baseline",
+        "closed_stats_source",
+        "performance",
+        "nb1_performance",
+        "nb2_performance",
+        "nb1_period_unreal_open",
+        "nb2_period_unreal_open",
+        "session_pnl_usd",
+        "exchange_open_positions",
+    }
+)
+
+
+def overlay_engine_lists(base: dict[str, Any], src: dict[str, Any] | None) -> dict[str, Any]:
+    """Списки и флаги движка — из Redis; закрытые и performance оставляем из UI-кэша."""
+    if not src:
+        return base
+    out = copy.deepcopy(base)
+    for key in _ENGINE_LIST_KEYS:
+        if key in src and isinstance(src[key], list):
+            out[key] = list(src[key])
+    bs = out.setdefault("summary", {})
+    for key, val in (src.get("summary") or {}).items():
+        if key not in _WALLET_SUMMARY_KEYS:
+            bs[key] = val
+    return out
 
 
 class Em6BybitCache:
@@ -90,54 +147,57 @@ def warm_ui_snapshot_cache() -> None:
         pass
 
 
-def _try_refresh_open_locked() -> dict[str, Any] | None:
-    if _ui_payload is None:
-        return None
-    try:
-        return refresh_open_financials_snapshot(_ui_payload)
-    except Exception:
-        return None
-
-
 def snapshot_for_ui(
     engine_cache: dict[str, Any] | None,
     *,
     force_refresh: bool = False,
     refresh_open: bool = False,
 ) -> dict[str, Any]:
-    """Тяжёлый merge с Bybit — кэш + singleflight; refresh_open — только uPnL/позиции."""
+    """Кэш UI: тяжёлый merge редко; live_open и WS — быстрый refresh позиций."""
     global _ui_merging, _ui_payload, _ui_payload_at
+    global _last_full_merge_at, _last_open_refresh_at
     src = engine_cache if engine_cache else engine_cache_from_redis()
     now = time.monotonic()
     with _ui_cond:
-        while _ui_merging:
-            _ui_cond.wait(timeout=90.0)
-        if refresh_open and not force_refresh:
-            payload = _try_refresh_open_locked()
-            if payload is not None:
-                _ui_payload = payload
-                return copy.deepcopy(payload)
-        if (
+        if _ui_merging and _ui_payload is not None:
+            return copy.deepcopy(overlay_engine_lists(_ui_payload, src))
+        if refresh_open and not force_refresh and _ui_payload is not None:
+            if now - _last_open_refresh_at >= _UI_OPEN_REFRESH_MIN_SEC:
+                base = overlay_engine_lists(_ui_payload, src)
+                _ui_merging = True
+            else:
+                merged = overlay_engine_lists(_ui_payload, src)
+                return copy.deepcopy(merged)
+        elif (
             not force_refresh
             and not refresh_open
             and _ui_payload is not None
             and now - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
         ):
-            return copy.deepcopy(_ui_payload)
-        _ui_merging = True
-    try:
-        if (
-            refresh_open
-            and not force_refresh
+            merged = overlay_engine_lists(_ui_payload, src)
+            return copy.deepcopy(merged)
+        elif (
+            not force_refresh
+            and not refresh_open
             and _ui_payload is not None
+            and now - _last_full_merge_at < _UI_FULL_MERGE_MIN_SEC
         ):
-            payload = refresh_open_financials_snapshot(_ui_payload)
+            merged = overlay_engine_lists(_ui_payload, src)
+            return copy.deepcopy(merged)
+        else:
+            _ui_merging = True
+    try:
+        if refresh_open and not force_refresh and _ui_payload is not None:
+            base = overlay_engine_lists(_ui_payload, src)
+            payload = refresh_open_financials_snapshot(base)
+            _last_open_refresh_at = time.monotonic()
         else:
             payload = merge_public_snapshot(src)
+            _last_full_merge_at = time.monotonic()
     finally:
         with _ui_cond:
             _ui_payload = payload
             _ui_payload_at = time.monotonic()
             _ui_merging = False
             _ui_cond.notify_all()
-    return payload
+    return copy.deepcopy(payload)

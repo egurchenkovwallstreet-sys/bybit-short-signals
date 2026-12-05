@@ -817,7 +817,7 @@ def _patch_open_rows_unreal_from_exchange(
     out: dict[str, Any], by_sym: dict[str, dict[str, Any]]
 ) -> None:
     """Обновить mark/uPnL/ROE в open_trades без journal merge."""
-    for key in ("open_trades", "nb2_open_trades"):
+    for key in ("open_trades", "nb2_open_trades", "nb3_open_trades"):
         for row in out.get(key) or []:
             sym = str(row.get("symbol") or "")
             pos = by_sym.get(sym)
@@ -844,15 +844,19 @@ def _patch_open_rows_unreal_from_exchange(
 def _sync_unreal_summary_from_open_lists(out: dict[str, Any]) -> None:
     nb1 = list(out.get("open_trades") or [])
     nb2 = list(out.get("nb2_open_trades") or [])
+    nb3 = list(out.get("nb3_open_trades") or [])
     u_nb1 = round(sum(float(r.get("unrealised_pnl") or 0) for r in nb1), 2)
     u_nb2 = round(sum(float(r.get("unrealised_pnl") or 0) for r in nb2), 2)
+    u_nb3 = round(sum(float(r.get("unrealised_pnl") or 0) for r in nb3), 2)
     summ = out.setdefault("summary", {})
     summ["nb1_unrealised_pnl"] = u_nb1
     summ["nb2_unrealised_pnl"] = u_nb2
+    summ["nb3_unrealised_pnl"] = u_nb3
     summ["nb1_open_trades"] = len(nb1)
     summ["nb2_open_trades"] = len(nb2)
-    summ["total_unrealised_pnl"] = round(u_nb1 + u_nb2, 2)
-    summ["open_trades"] = len(nb1) + len(nb2)
+    summ["nb3_open_trades"] = len(nb3)
+    summ["total_unrealised_pnl"] = round(u_nb1 + u_nb2 + u_nb3, 2)
+    summ["open_trades"] = len(nb1) + len(nb2) + len(nb3)
 
 
 def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
