@@ -34,6 +34,12 @@ async def _lifespan(app: FastAPI):
     import asyncio
 
     task = asyncio.create_task(hub.run())
+
+    async def _warm_em6_ui_snapshot() -> None:
+        await asyncio.sleep(1.0)
+        await asyncio.to_thread(em6_bybit_db.warm_ui_snapshot_cache)
+
+    asyncio.create_task(_warm_em6_ui_snapshot())
     try:
         yield
     finally:

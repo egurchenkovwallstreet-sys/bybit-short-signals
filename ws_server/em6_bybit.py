@@ -78,6 +78,14 @@ def engine_cache_from_redis() -> dict[str, Any] | None:
         return None
 
 
+def warm_ui_snapshot_cache() -> None:
+    """Фоновый прогрев после рестарта ws-server (первый клиент не ждёт ~30s merge)."""
+    try:
+        snapshot_for_ui(engine_cache_from_redis())
+    except Exception:
+        pass
+
+
 def snapshot_for_ui(engine_cache: dict[str, Any] | None) -> dict[str, Any]:
     """Тяжёлый merge с Bybit — кэш + singleflight, иначе UI висит на «подключение…»."""
     global _ui_merging, _ui_payload, _ui_payload_at
