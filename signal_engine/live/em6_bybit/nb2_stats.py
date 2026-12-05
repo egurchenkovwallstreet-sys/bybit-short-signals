@@ -16,6 +16,109 @@ from signal_engine.live.em6_bybit.history import (
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
+from signal_engine.live.em6_bybit.store import Em6BybitStore
+
+_NB2_STATS_META = "nb2_stats_since_ms"
+
+
+def resolve_nb2_stats_since_ms() -> int:
+    """Граница статистики NB2 (отдельно от NB1). Без meta — как глобальный stats_since."""
+    try:
+        store = Em6BybitStore()
+        conn = store.open()
+        try:
+            raw = store.get_meta(conn, _NB2_STATS_META)
+            if raw:
+                return int(raw)
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    return resolve_stats_since_ms()
+
+
+def record_nb2_stats_reset(conn, reset_ms: int) -> int:
+    """Обнуление статистики NB2: в учёт только closed_at >= reset_ms."""
+    t = int(reset_ms)
+    store = Em6BybitStore()
+    store.set_meta(conn, _NB2_STATS_META, str(t))
+    conn.commit()
+    return t
+
+
+def purge_nb2_period_unreal_meta(conn) -> int:
+    store = Em6BybitStore()
+    rows = conn.execute(
+        "SELECT key FROM em6_bybit_meta WHERE key LIKE 'wallet_unreal_msk_%_nb2:%'"
+    ).fetchall()
+    n = 0
+    for (key,) in rows:
+        conn.execute("DELETE FROM em6_bybit_meta WHERE key=?", (key,))
+        n += 1
+    if n:
+        conn.commit()
+    return n
+
+
+def filter_nb2_closed_for_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    since = resolve_nb2_stats_since_ms()
+    if since <= 0:
+        return list(rows)
+    return [
+        r for r in rows if int(r.get("closed_at") or 0) >= since
+    ]
+
+
+def last_nb2_closed_journal_row() -> dict[str, Any] | None:
+    try:
+        store = Nb2Store()
+        conn = store.open()
+        try:
+            row = conn.execute(
+                """
+                SELECT * FROM nb2_trades
+                WHERE status='closed' AND COALESCE(closed_at, 0) > 0
+                ORDER BY closed_at DESC
+                LIMIT 1
+                """
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return None
+        return dict(row)
+    except Exception:
+        return None
+
+
+def reset_nb2_stats_to_last_closed(*, now_ms: int | None = None) -> dict[str, Any]:
+    """В статистике NB2 остаётся только последняя закрытая сделка журнала."""
+    import time
+
+    from signal_engine.live.em6_bybit.history import ensure_period_unreal_snapshots
+
+    last = last_nb2_closed_journal_row()
+    if not last:
+        return {"ok": False, "error": "no_nb2_closed"}
+    closed_at = int(last.get("closed_at") or 0)
+    if closed_at <= 0:
+        return {"ok": False, "error": "invalid_closed_at"}
+    store = Em6BybitStore()
+    conn = store.open()
+    try:
+        record_nb2_stats_reset(conn, closed_at)
+        purge_nb2_period_unreal_meta(conn)
+    finally:
+        conn.close()
+    now_ms = now_ms or int(time.time() * 1000)
+    ensure_period_unreal_snapshots(0.0, now_ms=now_ms, scope="nb2")
+    return {
+        "ok": True,
+        "nb2_stats_since_ms": closed_at,
+        "symbol": str(last.get("symbol") or ""),
+        "pnl_usd": last.get("pnl_usd"),
+        "closed_at": closed_at,
+    }
 
 
 def _nb2_opened_ms(row: dict[str, Any]) -> int:
@@ -70,7 +173,7 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
         )
     broker = Em6BybitBroker()
     if broker.api_available() and out:
-        stats_since = resolve_stats_since_ms()
+        stats_since = resolve_nb2_stats_since_ms()
         window_ms = max(int(time.time() * 1000) - stats_since, 3_600_000)
         start_ms = int(time.time() * 1000) - window_ms
         if stats_since > start_ms:
@@ -94,10 +197,11 @@ def nb2_closed_rows(*, limit: int = 200) -> list[dict[str, Any]]:
         except Exception:
             pass
     out.sort(key=lambda r: int(r.get("closed_at") or 0), reverse=True)
+    out = filter_nb2_closed_for_stats(out)
     return out[:limit]
 
 
 def nb2_summary_stats(closed: list[dict[str, Any]]) -> dict[str, Any]:
-    s = summary_from_closed(closed)
+    s = summary_from_closed(filter_nb2_closed_for_stats(closed))
     s["label"] = "NB2"
     return s

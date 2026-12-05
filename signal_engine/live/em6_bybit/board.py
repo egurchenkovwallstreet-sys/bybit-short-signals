@@ -202,8 +202,14 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
             str(r.get("symbol") or ""),
         )
     )
+    from signal_engine.live.em6_bybit.nb2_stats import (
+        filter_nb2_closed_for_stats,
+        resolve_nb2_stats_since_ms,
+    )
+
+    nb2_for_stats = filter_nb2_closed_for_stats(nb2_closed) if nb2_live else []
     data["closed_trades"] = nb1_closed[:200]
-    data["nb2_closed_trades"] = nb2_closed[:200] if nb2_live else []
+    data["nb2_closed_trades"] = nb2_for_stats[:200] if nb2_live else []
     if not nb2_live:
         data["nb2_candidates"] = []
         data["nb2_columns"] = []
@@ -213,7 +219,7 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     summ["nb1_open_trades"] = len(nb1_open)
     summ["nb2_open_trades"] = len(nb2_open) if nb2_live else 0
     nb1_stats = summary_from_closed(nb1_closed)
-    nb2_stats = nb2_summary_stats(nb2_closed) if nb2_live else {}
+    nb2_stats = nb2_summary_stats(nb2_for_stats) if nb2_live else {}
     summ["nb1_closed_trades"] = nb1_stats.get("closed_trades")
     summ["nb2_closed_trades"] = nb2_stats.get("closed_trades")
     summ["nb1_pnl_closed"] = nb1_stats.get("total_pnl_closed")
@@ -233,10 +239,10 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     )
     if nb2_live:
         summ["nb2_performance"] = performance_periods(
-            nb2_closed,
+            nb2_for_stats,
             wallet_usdt=wallet_bal,
             unrealized=float(summ.get("nb2_unrealised_pnl") or 0),
-            stats_epoch_ms=resolve_stats_since_ms(),
+            stats_epoch_ms=resolve_nb2_stats_since_ms(),
         )
     else:
         summ.pop("nb2_performance", None)

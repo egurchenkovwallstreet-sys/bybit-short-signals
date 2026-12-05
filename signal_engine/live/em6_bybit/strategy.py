@@ -40,7 +40,11 @@ from signal_engine.live.em6_bybit.nb2_entry import (
     nb2_entry_snapshot,
     scan_nb2_arrow_entries,
 )
-from signal_engine.live.em6_bybit.nb2_stats import nb2_summary_stats
+from signal_engine.live.em6_bybit.nb2_stats import (
+    filter_nb2_closed_for_stats,
+    nb2_summary_stats,
+    resolve_nb2_stats_since_ms,
+)
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
 from signal_engine.live.em6_bybit.rest_nw_universe import (
     StochWatchCandidate,
@@ -3375,7 +3379,10 @@ class Em6BybitStrategy:
         unreal_nb2 = sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open_rows)
 
         closed_nb1 = [r for r in closed if not _row_is_nb2(r)]
-        closed_nb2 = [r for r in closed if _row_is_nb2(r)] if config.em6_nb2_enabled() else []
+        closed_nb2_raw = (
+            [r for r in closed if _row_is_nb2(r)] if config.em6_nb2_enabled() else []
+        )
+        closed_nb2 = filter_nb2_closed_for_stats(closed_nb2_raw)
         closed_stats = summary_from_closed(closed_nb1)
         nb2_stats = nb2_summary_stats(closed_nb2) if config.em6_nb2_enabled() else {}
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
@@ -3420,7 +3427,7 @@ class Em6BybitStrategy:
                 wallet_usdt=wallet_bal,
                 unrealized=unreal_nb2,
                 now_ms=now_ms,
-                stats_epoch_ms=resolve_stats_since_ms(),
+                stats_epoch_ms=resolve_nb2_stats_since_ms(),
                 wallet_equity_usd=equity,
                 period_unreal_open=period_u0_nb2,
             )

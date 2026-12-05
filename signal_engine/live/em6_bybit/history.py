@@ -894,9 +894,12 @@ def _merge_nb2_closed_into_dashboard(
     except Exception:
         log.exception("em6 bybit: nb2 closed for dashboard")
         return closed
-    if stats_since_ms > 0:
+    from signal_engine.live.em6_bybit.nb2_stats import resolve_nb2_stats_since_ms
+
+    nb2_since = resolve_nb2_stats_since_ms()
+    if nb2_since > 0:
         nb2_rows = [
-            r for r in nb2_rows if int(r.get("closed_at") or 0) >= stats_since_ms
+            r for r in nb2_rows if int(r.get("closed_at") or 0) >= nb2_since
         ]
     if not nb2_rows:
         return closed
