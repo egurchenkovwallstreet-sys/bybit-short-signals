@@ -550,15 +550,30 @@ class Em6BybitBroker:
                 log.warning("set_leverage %s: %s", symbol, exc)
 
     def clamp_stop_for_exchange(
-        self, symbol: str, side: str, stop_price: float, ref_price: float
+        self,
+        symbol: str,
+        side: str,
+        stop_price: float,
+        ref_price: float,
+        *,
+        entry_price: float = 0.0,
     ) -> float:
-        """Bybit: SL лонга строго ниже LastPrice, шорта — выше."""
+        """Bybit: SL у рынка; пол безубытка (+1% net) не ослаблять при откате цены."""
         if ref_price <= 0:
             return stop_price
         _, tick = self._instrument(symbol)
         buffer = tick * 2
+        entry = float(entry_price or 0)
         if side == "long":
+            if entry > 0 and stop_price > entry:
+                if ref_price < stop_price:
+                    return stop_price
+                return min(stop_price, ref_price - buffer)
             return min(stop_price, ref_price - buffer)
+        if entry > 0 and stop_price < entry:
+            if stop_price <= ref_price:
+                return stop_price
+            return max(stop_price, ref_price + buffer)
         return max(stop_price, ref_price + buffer)
 
     def open_market_fixed_notional(
@@ -835,6 +850,7 @@ class Em6BybitBroker:
         side: str,
         trail_roe_pct: float | None = None,
         floor_stop_price: float | None = None,
+        floor_entry_price: float | None = None,
         max_rounds: int | None = None,
     ) -> dict[str, Any]:
         dist = trailing_stop_distance_price(ref_price, trail_roe_pct)
@@ -845,7 +861,11 @@ class Em6BybitBroker:
         expected_floor: float | None = None
         if floor_stop_price is not None and floor_stop_price > 0:
             floor = self.clamp_stop_for_exchange(
-                symbol, side, floor_stop_price, ref_price
+                symbol,
+                side,
+                floor_stop_price,
+                ref_price,
+                entry_price=float(floor_entry_price or 0),
             )
             sl = self.format_price(symbol, floor)
             expected_floor = float(sl)
@@ -899,7 +919,9 @@ class Em6BybitBroker:
         qty_s = self.format_qty(symbol, qty)
         if not qty_s:
             raise ValueError("qty too small")
-        stop_price = self.clamp_stop_for_exchange(symbol, side, stop_price, ref_price)
+        stop_price = self.clamp_stop_for_exchange(
+            symbol, side, stop_price, ref_price, entry_price=ref_price
+        )
         stop_s = self.format_price(symbol, stop_price)
         order_side = "Buy" if side == "long" else "Sell"
         self.set_leverage(symbol)
@@ -922,9 +944,12 @@ class Em6BybitBroker:
         *,
         side: str,
         ref_price: float,
+        entry_price: float = 0.0,
         max_rounds: int | None = None,
     ) -> dict[str, Any]:
-        stop_price = self.clamp_stop_for_exchange(symbol, side, stop_price, ref_price)
+        stop_price = self.clamp_stop_for_exchange(
+            symbol, side, stop_price, ref_price, entry_price=entry_price
+        )
         stop_s = self.format_price(symbol, stop_price)
         expected = float(stop_s)
         _, tick = self._instrument(symbol)

@@ -1172,6 +1172,7 @@ class Em6BybitStrategy:
             side=live.side,
             trail_roe_pct=trail_gap,
             floor_stop_price=floor,
+            floor_entry_price=live.entry_price if floor else None,
             max_rounds=max_rounds,
         )
 
@@ -1198,7 +1199,11 @@ class Em6BybitStrategy:
                     live.symbol,
                     "BE+ SL",
                     lambda: self.broker.set_stop_loss(
-                        live.symbol, floor, side=live.side, ref_price=ref
+                        live.symbol,
+                        floor,
+                        side=live.side,
+                        ref_price=ref,
+                        entry_price=live.entry_price,
                     ),
                 )
                 new_stop = floor
@@ -1258,6 +1263,68 @@ class Em6BybitStrategy:
         except Exception:
             log.exception("em6 bybit be+ %s", live.symbol)
 
+    def _enforce_be_plus_exchange_stop(
+        self,
+        live: LiveOpen,
+        *,
+        exchange_pos: dict[str, Any] | None,
+        ref_price: float,
+        max_roe: float,
+    ) -> None:
+        """Между +10% и +20% ROE: на бирже только фикс. BE+ (+1% net), без трейла."""
+        if not config.em6_bybit_use_nw_smoother():
+            return
+        if not live.be_plus_armed or live.be_plus_stop_price <= 0:
+            return
+        if max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
+            return
+        pos = exchange_pos or {}
+        ex_sl = float(pos.get("stop_loss") or 0)
+        ex_tr = float(pos.get("trailing_stop") or 0)
+        floor = float(live.be_plus_stop_price)
+        entry = float(live.entry_price)
+        ref = ref_price if ref_price > 0 else float(pos.get("mark_price") or entry)
+        tol = max(entry * 0.00015, 1e-8)
+        needs = ex_tr > 0
+        if not needs:
+            if live.side == "short" and floor < entry:
+                needs = ex_sl <= 0 or ex_sl > floor + tol
+            elif live.side == "long" and floor > entry:
+                needs = ex_sl <= 0 or ex_sl < floor - tol
+            else:
+                needs = ex_sl <= 0
+        if not needs:
+            return
+        try:
+            resp = self._stop_until_exchange_confirmed(
+                live.symbol,
+                "BE+ hold",
+                lambda: self.broker.set_stop_loss(
+                    live.symbol,
+                    floor,
+                    side=live.side,
+                    ref_price=ref,
+                    entry_price=entry,
+                ),
+            )
+            if not stop_command_ok(resp):
+                return
+            live.stop_price = floor
+            live.last_exchange_stop = floor
+            live.locked_trail_gap_roe = 0.0
+            live.last_trail_roe_pct = 0.0
+            self.store.update_open(
+                self._conn,
+                live.id,
+                {
+                    "stop_price": floor,
+                    "last_exchange_stop": floor,
+                    "locked_stop_roe": 0.0,
+                },
+            )
+        except Exception:
+            log.exception("em6 bybit be+ hold %s", live.symbol)
+
     def _maybe_stoch_trail_tighten(
         self,
         live: LiveOpen,
@@ -1269,6 +1336,11 @@ class Em6BybitStrategy:
     ) -> None:
         """M15: противоположная стох-зона — trail 10% ROE при любой фазе сделки."""
         if not config.em6_bybit_use_nw_smoother():
+            return
+        if (
+            live.be_plus_armed
+            and max_roe + 1e-6 < config.em6_bybit_trail_be_arm_roe()
+        ):
             return
         ej = self._parse_entry_json({"entry_json": live.entry_json})
         if ej.get("nw_exit_stoch_trail_set"):
@@ -1505,7 +1577,11 @@ class Em6BybitStrategy:
                 live.symbol,
                 "hard SL",
                 lambda: self.broker.set_stop_loss(
-                    live.symbol, target, side=live.side, ref_price=mark
+                    live.symbol,
+                    target,
+                    side=live.side,
+                    ref_price=mark,
+                    entry_price=live.entry_price,
                 ),
             )
             if not stop_command_ok(resp):
@@ -1619,6 +1695,12 @@ class Em6BybitStrategy:
         self._maybe_be_plus_arm(
             live,
             state,
+            ref_price=ref_tick,
+            max_roe=max_roe,
+        )
+        self._enforce_be_plus_exchange_stop(
+            live,
+            exchange_pos=exchange_pos,
             ref_price=ref_tick,
             max_roe=max_roe,
         )
@@ -2809,6 +2891,7 @@ class Em6BybitStrategy:
                         stop,
                         side=side,
                         ref_price=price,
+                        entry_price=price,
                         max_rounds=open_rounds,
                     ),
                 )
