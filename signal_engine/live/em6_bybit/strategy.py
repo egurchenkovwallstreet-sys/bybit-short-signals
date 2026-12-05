@@ -3362,14 +3362,16 @@ class Em6BybitStrategy:
         nb2_stats = nb2_summary_stats(closed_nb2) if config.em6_nb2_enabled() else {}
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
         equity = wallet_bal + unrealized_total
-        closed_all_lines = closed_nb1 + closed_nb2
+        nb2_on = config.em6_nb2_enabled()
+        closed_all_lines = closed_nb1 + (closed_nb2 if nb2_on else [])
+        unreal_for_global = unrealized_total if nb2_on else unreal_nb1
         closed_from_exchange = any(
             str(r.get("source") or "") == "bybit" for r in closed_all_lines
         )
         perf = performance_periods(
             closed_all_lines,
             wallet_usdt=wallet_bal,
-            unrealized=unrealized_total,
+            unrealized=unreal_for_global,
             now_ms=now_ms,
             stats_epoch_ms=resolve_stats_since_ms(),
             wallet_baseline_usd=resolve_wallet_baseline_usd(),
@@ -3393,12 +3395,12 @@ class Em6BybitStrategy:
             if config.em6_nb2_enabled()
             else {}
         )
-        n_closed = int(closed_stats["closed_trades"]) + int(
-            nb2_stats.get("closed_trades") or 0
+        n_closed = int(closed_stats["closed_trades"]) + (
+            int(nb2_stats.get("closed_trades") or 0) if nb2_on else 0
         )
         total_pnl_closed = round(
             float(closed_stats.get("total_pnl_closed") or 0)
-            + float(nb2_stats.get("total_pnl_closed") or 0),
+            + (float(nb2_stats.get("total_pnl_closed") or 0) if nb2_on else 0),
             2,
         )
         baseline_usd = resolve_wallet_baseline_usd()

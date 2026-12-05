@@ -156,20 +156,31 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     )
     nb1_open: list[dict[str, Any]] = []
     nb2_open: list[dict[str, Any]] = []
+    nb2_live = config.em6_nb2_enabled()
     for r in all_open:
-        (nb2_open if row_is_nb2_trade(r) else nb1_open).append(r)
+        if row_is_nb2_trade(r):
+            if nb2_live:
+                nb2_open.append(r)
+            continue
+        nb1_open.append(r)
     data["open_trades"] = nb1_open
-    data["nb2_open_trades"] = nb2_open
+    data["nb2_open_trades"] = nb2_open if nb2_live else []
 
     closed_map: dict[str, dict[str, Any]] = {}
     for r in list(data.get("closed_trades") or []) + list(
         data.get("nb2_closed_trades") or []
     ):
+        if not nb2_live and row_is_nb2_trade(r):
+            continue
         closed_map[_closed_key(r)] = r
     nb1_closed: list[dict[str, Any]] = []
     nb2_closed: list[dict[str, Any]] = []
     for r in closed_map.values():
-        (nb2_closed if row_is_nb2_trade(r) else nb1_closed).append(r)
+        if row_is_nb2_trade(r):
+            if nb2_live:
+                nb2_closed.append(r)
+        else:
+            nb1_closed.append(r)
     nb1_closed.sort(
         key=lambda r: (
             -(int(r.get("closed_at") or 0)),
@@ -183,14 +194,17 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
         )
     )
     data["closed_trades"] = nb1_closed[:200]
-    data["nb2_closed_trades"] = nb2_closed[:200]
+    data["nb2_closed_trades"] = nb2_closed[:200] if nb2_live else []
+    if not nb2_live:
+        data["nb2_candidates"] = []
+        data["nb2_columns"] = []
 
     summ = data.setdefault("summary", {})
+    summ["nb2_enabled"] = nb2_live
     summ["nb1_open_trades"] = len(nb1_open)
-    summ["nb2_open_trades"] = len(nb2_open)
-    summ["open_trades"] = len(all_open)
+    summ["nb2_open_trades"] = len(nb2_open) if nb2_live else 0
     nb1_stats = summary_from_closed(nb1_closed)
-    nb2_stats = nb2_summary_stats(nb2_closed) if config.em6_nb2_enabled() else {}
+    nb2_stats = nb2_summary_stats(nb2_closed) if nb2_live else {}
     summ["nb1_closed_trades"] = nb1_stats.get("closed_trades")
     summ["nb2_closed_trades"] = nb2_stats.get("closed_trades")
     summ["nb1_pnl_closed"] = nb1_stats.get("total_pnl_closed")
@@ -201,11 +215,6 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     summ["nb2_unrealised_pnl"] = round(
         sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open), 2
     )
-    summ["total_unrealised_pnl"] = round(
-        float(summ.get("nb1_unrealised_pnl") or 0)
-        + float(summ.get("nb2_unrealised_pnl") or 0),
-        2,
-    )
     wallet_bal = float(summ.get("wallet_usdt") or 0)
     summ["nb1_performance"] = performance_periods(
         nb1_closed,
@@ -213,18 +222,31 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
         unrealized=float(summ.get("nb1_unrealised_pnl") or 0),
         stats_epoch_ms=resolve_stats_since_ms(),
     )
-    if config.em6_nb2_enabled():
+    if nb2_live:
         summ["nb2_performance"] = performance_periods(
             nb2_closed,
             wallet_usdt=wallet_bal,
             unrealized=float(summ.get("nb2_unrealised_pnl") or 0),
             stats_epoch_ms=resolve_stats_since_ms(),
         )
-    combined = nb1_closed + nb2_closed
+    else:
+        summ.pop("nb2_performance", None)
+        summ["nb2_open_trades"] = 0
+        summ["nb2_closed_trades"] = 0
+        summ["nb2_pnl_closed"] = 0
+        summ["nb2_unrealised_pnl"] = 0
+    combined = nb1_closed + (nb2_closed if nb2_live else [])
     summ.update(summary_from_closed(combined))
     summ["closed_trades"] = len(combined)
     summ["total_pnl_closed"] = round(
-        float(summ.get("nb1_pnl_closed") or 0) + float(summ.get("nb2_pnl_closed") or 0),
+        float(summ.get("nb1_pnl_closed") or 0)
+        + (float(summ.get("nb2_pnl_closed") or 0) if nb2_live else 0),
+        2,
+    )
+    summ["open_trades"] = len(nb1_open) + (len(nb2_open) if nb2_live else 0)
+    summ["total_unrealised_pnl"] = round(
+        float(summ.get("nb1_unrealised_pnl") or 0)
+        + (float(summ.get("nb2_unrealised_pnl") or 0) if nb2_live else 0),
         2,
     )
 

@@ -114,7 +114,7 @@ EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
 EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
 # NB2: претенденты 3TF/4TF (стох M15+M30+1h [+4h]); вход NW на отдельном TF (дефолт M5).
-EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 1)
+EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 0)
 EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "15")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
