@@ -2798,6 +2798,7 @@ class Em6BybitStrategy:
     ) -> None:
         def _worker() -> None:
             from signal_engine.live.em6_bybit.entry_research import (
+                ENTRY_RESEARCH_SCHEMA_VERSION,
                 STOCH_INTERVALS,
                 build_entry_research,
             )
@@ -2815,15 +2816,30 @@ class Em6BybitStrategy:
                 try:
                     self.store.insert_entry_research(conn, trade_id, row)
                     ej_patch = dict(entry_json)
+                    ctx = row.get("context_json") or {}
                     stoch_zones = {
                         iv: (row.get("stoch_by_tf") or {}).get(iv, {}).get("zone")
                         for iv in STOCH_INTERVALS
                     }
+                    nw_last_sides = {
+                        iv: (ctx.get("nw_by_tf") or {})
+                        .get(iv, {})
+                        .get("last_arrow_side")
+                        for iv in STOCH_INTERVALS
+                    }
                     ej_patch["entry_research"] = {
+                        "schema_version": ENTRY_RESEARCH_SCHEMA_VERSION,
                         "captured_at": row["captured_at"],
                         "ms_after_arrow_close": row.get("ms_after_arrow_close"),
                         "entry_arrow_bar_ts": row.get("entry_arrow_bar_ts"),
                         "stoch_zones": stoch_zones,
+                        "nw_last_sides": nw_last_sides,
+                        "btc_ret_last_bar": (ctx.get("btc") or {}).get(
+                            "ret_last_bar_by_tf"
+                        ),
+                        "symbol_returns": ctx.get("symbol_returns"),
+                        "exchange": ctx.get("exchange"),
+                        "alt_market": ctx.get("alt_market"),
                         "arrow_counts": {
                             iv: len((row.get("arrows_by_tf") or {}).get(iv) or [])
                             for iv in STOCH_INTERVALS

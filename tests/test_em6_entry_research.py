@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import unittest
 
-from signal_engine.live.em6_bybit.entry_research import _stoch_zone_label
+from signal_engine.live.em6_bybit.entry_research import (
+    ENTRY_RESEARCH_SCHEMA_VERSION,
+    STOCH_INTERVALS,
+    _pct_return,
+    _stoch_zone_label,
+    research_tf_intervals,
+)
 
 
 class TestEm6EntryResearch(unittest.TestCase):
@@ -17,6 +23,16 @@ class TestEm6EntryResearch(unittest.TestCase):
         self.assertEqual(_stoch_zone_label(75.0), "short")
         self.assertEqual(_stoch_zone_label(85.0), "short")
         self.assertEqual(_stoch_zone_label(None), "unknown")
+
+    def test_research_intervals_include_m5(self) -> None:
+        tfs = research_tf_intervals()
+        self.assertEqual(tfs, STOCH_INTERVALS)
+        self.assertIn("5", tfs)
+        self.assertEqual(ENTRY_RESEARCH_SCHEMA_VERSION, 2)
+
+    def test_pct_return(self) -> None:
+        self.assertAlmostEqual(_pct_return([100.0, 110.0], 1), 10.0)
+        self.assertIsNone(_pct_return([100.0], 1))
 
 
 if __name__ == "__main__":

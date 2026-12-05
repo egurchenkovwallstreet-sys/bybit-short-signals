@@ -606,6 +606,10 @@ def scan_stoch_watch_universe(
     )
     need = config.em6_bybit_nw_kline_limit()
     htf_iv = config.em6_bybit_htf_interval()
+    from signal_engine.live.em6_bybit.entry_research import (
+        enrich_candidate_entry_filters,
+    )
+
     watch: list[StochWatchCandidate] = []
     triple_stoch: list[StochWatchCandidate] = []
     quad_stoch: list[StochWatchCandidate] = []
@@ -654,39 +658,53 @@ def scan_stoch_watch_universe(
             if triple_side is not None:
                 d240 = fetch_stoch_d(http, sym, "240", now_ms=now_ms)
                 quad_side = quad_stoch_side(d, d30, d60, d240)
+                triple_filt = enrich_candidate_entry_filters(
+                    http,
+                    sym,
+                    triple_side,
+                    {
+                        "triple_stoch_mtf": True,
+                        "stoch_d_m15": round(float(d), 2) if d is not None else None,
+                        "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+                        "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
+                        "stoch_d_240": round(float(d240), 2) if d240 is not None else None,
+                        "stoch_d": round(float(d), 2) if d is not None else None,
+                        "stoch_ok": True,
+                        "watch_mode": "triple_stoch_m15_m30_1h",
+                    },
+                    now_ms=now_ms,
+                )
                 triple_stoch.append(
                     StochWatchCandidate(
                         symbol=sym,
                         side=triple_side,
                         close=float(c_list[i]),
-                        entry_filters={
-                            "triple_stoch_mtf": True,
+                        entry_filters=triple_filt,
+                    )
+                )
+                if quad_side is not None:
+                    quad_filt = enrich_candidate_entry_filters(
+                        http,
+                        sym,
+                        quad_side,
+                        {
+                            "quad_stoch_mtf": True,
                             "stoch_d_m15": round(float(d), 2) if d is not None else None,
                             "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
                             "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
                             "stoch_d_240": round(float(d240), 2) if d240 is not None else None,
                             "stoch_d": round(float(d), 2) if d is not None else None,
                             "stoch_ok": True,
-                            "watch_mode": "triple_stoch_m15_m30_1h",
+                            "watch_mode": "quad_stoch_m15_m30_1h_4h",
                         },
+                        now_ms=now_ms,
                     )
-                )
-                if quad_side is not None:
                     quad_stoch.append(
                         StochWatchCandidate(
                             symbol=sym,
                             side=quad_side,
                             close=float(c_list[i]),
-                            entry_filters={
-                                "quad_stoch_mtf": True,
-                                "stoch_d_m15": round(float(d), 2) if d is not None else None,
-                                "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
-                                "stoch_d_60": round(float(d60), 2) if d60 is not None else None,
-                                "stoch_d_240": round(float(d240), 2) if d240 is not None else None,
-                                "stoch_d": round(float(d), 2) if d is not None else None,
-                                "stoch_ok": True,
-                                "watch_mode": "quad_stoch_m15_m30_1h_4h",
-                            },
+                            entry_filters=quad_filt,
                         )
                     )
         expected = stoch_watch_side(d)
@@ -700,15 +718,21 @@ def scan_stoch_watch_universe(
         if not ok:
             continue
         stoch = stoch_meta_last_closed(expected, h_list, l_list, c_list, bar_index=i)
-        filt = {
-            **stoch,
-            **hmeta,
-            **flat_meta,
-            "signal_tf": stoch_iv,
-            "watch_mode": "stoch_m15_d",
-            "arrow_tf": arrow_iv,
-            "expected_side": expected,
-        }
+        filt = enrich_candidate_entry_filters(
+            http,
+            sym,
+            expected,
+            {
+                **stoch,
+                **hmeta,
+                **flat_meta,
+                "signal_tf": stoch_iv,
+                "watch_mode": "stoch_m15_d",
+                "arrow_tf": arrow_iv,
+                "expected_side": expected,
+            },
+            now_ms=now_ms,
+        )
         cand = StochWatchCandidate(
             symbol=sym,
             side=expected,

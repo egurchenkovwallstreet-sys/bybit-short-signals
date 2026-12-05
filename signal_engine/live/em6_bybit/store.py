@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS em6_bybit_entry_research (
     ms_after_arrow_close INTEGER,
     stoch_json TEXT NOT NULL,
     arrows_json TEXT NOT NULL,
+    context_json TEXT,
     entry_json TEXT,
     FOREIGN KEY (trade_id) REFERENCES em6_bybit_trades(id)
 );
@@ -116,6 +117,14 @@ class Em6BybitStore:
         from signal_engine.live.em6_bybit.nb2_store import ensure_nb2_tables
 
         ensure_nb2_tables(conn)
+        er_cols = {
+            r[1] for r in conn.execute("PRAGMA table_info(em6_bybit_entry_research)")
+        }
+        if er_cols and "context_json" not in er_cols:
+            conn.execute(
+                "ALTER TABLE em6_bybit_entry_research ADD COLUMN context_json TEXT"
+            )
+            conn.commit()
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS em6_bybit_entry_research (
@@ -129,6 +138,7 @@ class Em6BybitStore:
                 ms_after_arrow_close INTEGER,
                 stoch_json TEXT NOT NULL,
                 arrows_json TEXT NOT NULL,
+                context_json TEXT,
                 entry_json TEXT
             );
             CREATE INDEX IF NOT EXISTS em6_bybit_entry_research_opened
@@ -695,8 +705,8 @@ class Em6BybitStore:
             INSERT INTO em6_bybit_entry_research(
                 trade_id, symbol, side, opened_at, captured_at,
                 entry_arrow_bar_ts, entry_arrow_close_ms, ms_after_arrow_close,
-                stoch_json, arrows_json, entry_json
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                stoch_json, arrows_json, context_json, entry_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(trade_id) DO UPDATE SET
                 captured_at=excluded.captured_at,
                 entry_arrow_bar_ts=excluded.entry_arrow_bar_ts,
@@ -704,6 +714,7 @@ class Em6BybitStore:
                 ms_after_arrow_close=excluded.ms_after_arrow_close,
                 stoch_json=excluded.stoch_json,
                 arrows_json=excluded.arrows_json,
+                context_json=excluded.context_json,
                 entry_json=excluded.entry_json
             """,
             (
@@ -717,6 +728,7 @@ class Em6BybitStore:
                 row.get("ms_after_arrow_close"),
                 json.dumps(row.get("stoch_by_tf") or {}, ensure_ascii=False),
                 json.dumps(row.get("arrows_by_tf") or {}, ensure_ascii=False),
+                json.dumps(row.get("context_json") or {}, ensure_ascii=False),
                 json.dumps(row.get("entry_json") or {}, ensure_ascii=False),
             ),
         )
@@ -735,7 +747,7 @@ class Em6BybitStore:
         out: list[dict[str, Any]] = []
         for r in rows:
             d = dict(r)
-            for key in ("stoch_json", "arrows_json", "entry_json"):
+            for key in ("stoch_json", "arrows_json", "context_json", "entry_json"):
                 raw = d.get(key)
                 if isinstance(raw, str) and raw:
                     try:

@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-05 — сбор входа NB1 v2 (стох/NW M5…4h, BTC, биржа)
+
+- **`entry_research.py`**: схема **v2** — стох + NW на **M5/M15/M30/1h/4h** у монеты и BTC, доходности, OI/объём/taker, альт-breadth; колонка **`context_json`** в `em6_bybit_entry_research`.
+- **Претенденты**: `research_tf_stoch` / `research_tf_nw` в `entry_filters` при watch-scan.
+
 ### 2026-12-05 — 1h тренд-линии по 2 экстремумам (48h)
 
 - Новые пачки (max/max + min/min) раз в **24h**, старые **не удаляются**; только TF **1h** на графике НВ.
