@@ -178,21 +178,63 @@
   }
 
   /** Один блок: uPnL строк ↔ equity ↔ карточки (после stabilize списков). */
-  function recomputeLivePerformance(summary) {
-    const perf = summary?.performance;
-    const equity = Number(summary?.wallet_equity ?? 0);
-    const unreal = Number(summary?.total_unrealised_pnl || 0);
+  function applyLivePerfFromBaselines(summary, perfKey, equity) {
+    const perf = summary?.[perfKey];
     if (!perf || !(equity > 0)) return;
     for (const key of ["day", "week", "month"]) {
       const p = perf[key];
-      if (!p || p.unreal_open_usd === undefined) continue;
-      const realized = Number(p.realized_pnl_usd ?? 0);
-      const u0 = Number(p.unreal_open_usd ?? 0);
-      const live = Math.round((realized + unreal - u0) * 100) / 100;
+      const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
+      if (!p || !(base > 0)) continue;
+      const live = Math.round((equity - base) * 100) / 100;
       p.pnl_usd = live;
-      p.unrealised_pnl_usd = Math.round((unreal - u0) * 100) / 100;
-      const base = equity - live;
-      p.return_pct = base > 1e-6 ? Math.round((10000 * live) / base) / 100 : 0;
+      p.return_pct = Math.round((10000 * live) / base) / 100;
+      p.unrealised_pnl_usd = Math.round(
+        (Number(summary.total_unrealised_pnl || 0) -
+          Number((summary.period_unreal_open || {})[key] ?? 0)) *
+          100
+      ) / 100;
+    }
+  }
+
+  function applyLivePerfFromUnrealOpen(summary, perfKey, unreal, openMap, equity) {
+    const perf = summary?.[perfKey];
+    if (!perf) return;
+    const eq = Number(equity ?? summary.wallet_equity ?? 0);
+    const opens = openMap && typeof openMap === "object" ? openMap : {};
+    for (const key of ["day", "week", "month"]) {
+      const p = perf[key];
+      if (!p) continue;
+      const realized = Number(p.realized_pnl_usd ?? 0);
+      const u0 = Number(opens[key] ?? 0);
+      const live = Math.round((realized + Number(unreal) - u0) * 100) / 100;
+      p.pnl_usd = live;
+      const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
+      p.return_pct =
+        base > 0 ? Math.round((10000 * live) / base) / 100 : eq > 0 ? Math.round((10000 * live) / (eq - live)) / 100 : 0;
+      p.unrealised_pnl_usd = Math.round((Number(unreal) - u0) * 100) / 100;
+    }
+  }
+
+  function recomputeLivePerformance(summary) {
+    if (!summary) return;
+    const equity = Number(summary.wallet_equity ?? 0);
+    if (!(equity > 0)) return;
+    applyLivePerfFromBaselines(summary, "performance", equity);
+    applyLivePerfFromUnrealOpen(
+      summary,
+      "nb1_performance",
+      Number(summary.nb1_unrealised_pnl ?? 0),
+      summary.nb1_period_unreal_open,
+      equity
+    );
+    if (summary.nb2_enabled !== false) {
+      applyLivePerfFromUnrealOpen(
+        summary,
+        "nb2_performance",
+        Number(summary.nb2_unrealised_pnl ?? 0),
+        summary.nb2_period_unreal_open,
+        equity
+      );
     }
   }
 
@@ -252,10 +294,28 @@
     if (baseline > 0 && s.wallet_equity > 0) {
       s.session_pnl_usd = Math.round((Number(s.wallet_equity) - baseline) * 100) / 100;
     }
-    const dayBase = Number(s.wallet_equity_day_baseline ?? 0);
-    if (dayBase > 0 && s.wallet_equity > 0) {
+    if (Number(s.wallet_equity_day_baseline) > 0 && s.wallet_equity > 0) {
       s.wallet_equity_day_delta =
-        Math.round((Number(s.wallet_equity) - dayBase) * 100) / 100;
+        Math.round(
+          (Number(s.wallet_equity) - Number(s.wallet_equity_day_baseline)) * 100
+        ) / 100;
+    }
+    if (
+      s.performance &&
+      !(Number(s.wallet_equity_week_baseline) > 0) &&
+      Number(s.wallet_equity) > 0
+    ) {
+      const u0w = Number(s.performance.week?.unreal_open_usd ?? 0);
+      const rw = Number(s.performance.week?.realized_pnl_usd ?? 0);
+      s.wallet_equity_week_baseline = Math.round(
+        (Number(s.wallet_equity) - rw - (unreal - u0w)) * 100
+      ) / 100;
+      s.wallet_equity_month_baseline = Math.round(
+        (Number(s.wallet_equity) -
+          Number(s.performance.month?.realized_pnl_usd ?? 0) -
+          (unreal - Number(s.performance.month?.unreal_open_usd ?? 0))) *
+          100
+      ) / 100;
     }
     recomputeLivePerformance(s);
   }

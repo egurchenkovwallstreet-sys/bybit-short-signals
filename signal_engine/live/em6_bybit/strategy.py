@@ -3387,6 +3387,7 @@ class Em6BybitStrategy:
             str(r.get("source") or "") == "bybit" for r in closed_all_lines
         )
         period_u0 = ensure_period_unreal_snapshots(unreal_for_global, now_ms=now_ms)
+        snap_period_unreal_open = period_u0
         perf = performance_periods(
             closed_all_lines,
             wallet_usdt=wallet_bal,
@@ -3397,24 +3398,32 @@ class Em6BybitStrategy:
             wallet_equity_usd=equity,
             period_unreal_open=period_u0,
         )
+        period_u0_nb1 = ensure_period_unreal_snapshots(
+            unreal_nb1, now_ms=now_ms, scope="nb1"
+        )
         perf_nb1 = performance_periods(
             closed_nb1,
             wallet_usdt=wallet_bal,
             unrealized=unreal_nb1,
             now_ms=now_ms,
             stats_epoch_ms=resolve_stats_since_ms(),
+            wallet_equity_usd=equity,
+            period_unreal_open=period_u0_nb1,
         )
-        perf_nb2 = (
-            performance_periods(
+        perf_nb2 = {}
+        if config.em6_nb2_enabled():
+            period_u0_nb2 = ensure_period_unreal_snapshots(
+                unreal_nb2, now_ms=now_ms, scope="nb2"
+            )
+            perf_nb2 = performance_periods(
                 closed_nb2,
                 wallet_usdt=wallet_bal,
                 unrealized=unreal_nb2,
                 now_ms=now_ms,
                 stats_epoch_ms=resolve_stats_since_ms(),
+                wallet_equity_usd=equity,
+                period_unreal_open=period_u0_nb2,
             )
-            if config.em6_nb2_enabled()
-            else {}
-        )
         n_closed = int(closed_stats["closed_trades"]) + (
             int(nb2_stats.get("closed_trades") or 0) if nb2_on else 0
         )
@@ -3636,6 +3645,7 @@ class Em6BybitStrategy:
                 ),
                 "wallet_available": round(wallet.get("available", 0), 2),
                 "performance": perf,
+                "period_unreal_open": snap_period_unreal_open,
                 "margin_usd": config.em6_bybit_margin_usd(),
                 "leverage": config.em6_bybit_leverage(),
                 "notional_usd": round(
@@ -3658,7 +3668,11 @@ class Em6BybitStrategy:
                 "nb1_unrealised_pnl": round(unreal_nb1, 2),
                 "nb2_unrealised_pnl": round(unreal_nb2, 2),
                 "nb1_performance": perf_nb1,
+                "nb1_period_unreal_open": period_u0_nb1,
                 "nb2_performance": perf_nb2,
+                "nb2_period_unreal_open": period_u0_nb2
+                if config.em6_nb2_enabled()
+                else None,
                 "nb2_enabled": config.em6_nb2_enabled(),
                 "nb2_entry_arrow_interval": config.em6_nb2_entry_arrow_interval()
                 if config.em6_nb2_enabled()

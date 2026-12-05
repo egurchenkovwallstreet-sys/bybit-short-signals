@@ -83,6 +83,7 @@ def _attach_wallet_and_performance(
         summary["wallet_baseline_usdt"] = round(float(baseline), 2)
     try:
         period_u0 = ensure_period_unreal_snapshots(unreal)
+        summary["period_unreal_open"] = period_u0
         summary["performance"] = performance_periods(
             closed,
             wallet_usdt=wallet_bal,

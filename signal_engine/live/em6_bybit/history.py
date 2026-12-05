@@ -554,14 +554,16 @@ def ensure_period_unreal_snapshots(
     unreal: float,
     *,
     now_ms: int | None = None,
+    scope: str = "",
 ) -> dict[str, float]:
     """uPnL на старте дня/недели/месяца (МСК) для живой доходности периода."""
     u = round(float(unreal), 2)
     now_ms = now_ms or int(time.time() * 1000)
+    scope_mid = f"_{scope}" if scope else ""
     keys = {
-        "day": f"wallet_unreal_msk_day_open:{moscow_date_key(now_ms)}",
-        "week": f"wallet_unreal_msk_week_open:{moscow_week_open_key(now_ms)}",
-        "month": f"wallet_unreal_msk_month_open:{moscow_month_open_key(now_ms)}",
+        "day": f"wallet_unreal_msk_day_open{scope_mid}:{moscow_date_key(now_ms)}",
+        "week": f"wallet_unreal_msk_week_open{scope_mid}:{moscow_week_open_key(now_ms)}",
+        "month": f"wallet_unreal_msk_month_open{scope_mid}:{moscow_month_open_key(now_ms)}",
     }
     store = Em6BybitStore()
     conn = store.open()
@@ -599,39 +601,32 @@ def _day_realized_pnl_usd(summary: dict[str, Any]) -> float:
     return float(day.get("pnl_usd") or 0)
 
 
-def attach_wallet_equity_day_baseline(
+def attach_wallet_equity_period_baselines(
     summary: dict[str, Any],
     equity: float,
     *,
     now_ms: int | None = None,
 ) -> None:
-    """Сравнение equity с началом суток МСК (закрытые + ΔuPnL открытых с 00:00)."""
+    """Equity на старте дня/недели/месяца МСК → живой PnL и % в UI."""
     eq = round(float(equity), 2)
     if eq <= 0:
         return
     now_ms = now_ms or int(time.time() * 1000)
-    day_key = moscow_date_key(now_ms)
-    meta_key = f"wallet_equity_msk_day_open:{day_key}"
-    unreal_key = f"wallet_unreal_msk_day_open:{day_key}"
-    realized = round(_day_realized_pnl_usd(summary), 2)
     unreal = round(float(summary.get("total_unrealised_pnl") or 0), 2)
-    store = Em6BybitStore()
-    conn = store.open()
-    try:
-        if store.get_meta(conn, meta_key) is None:
-            store.set_meta(conn, meta_key, f"{eq:.2f}")
-            store.set_meta(conn, unreal_key, f"{unreal:.2f}")
-        elif store.get_meta(conn, unreal_key) is None:
-            store.set_meta(conn, unreal_key, f"{unreal:.2f}")
-        try:
-            u0 = round(float(store.get_meta(conn, unreal_key) or 0), 2)
-        except (TypeError, ValueError):
-            u0 = 0.0
-        baseline = round(eq - realized - (unreal - u0), 2)
-        summary["wallet_equity_day_baseline"] = baseline
-        summary["wallet_equity_day_delta"] = round(eq - baseline, 2)
-    finally:
-        conn.close()
+    period_u0 = ensure_period_unreal_snapshots(unreal, now_ms=now_ms)
+    perf = summary.get("performance") or {}
+    for name in ("day", "week", "month"):
+        block = perf.get(name) or {}
+        realized = round(float(block.get("realized_pnl_usd") or 0), 2)
+        u0 = round(float(period_u0.get(name, unreal)), 2)
+        base = round(eq - realized - (unreal - u0), 2)
+        summary[f"wallet_equity_{name}_baseline"] = base
+    day_base = float(summary.get("wallet_equity_day_baseline") or eq)
+    summary["wallet_equity_day_delta"] = round(eq - day_base, 2)
+
+
+# alias для старых импортов
+attach_wallet_equity_day_baseline = attach_wallet_equity_period_baselines
 
 
 def _moscow_period_starts_ms(now_ms: int) -> tuple[int, int, int]:
