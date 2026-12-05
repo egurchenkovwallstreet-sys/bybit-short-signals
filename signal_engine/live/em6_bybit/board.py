@@ -201,6 +201,11 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     summ["nb2_unrealised_pnl"] = round(
         sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open), 2
     )
+    summ["total_unrealised_pnl"] = round(
+        float(summ.get("nb1_unrealised_pnl") or 0)
+        + float(summ.get("nb2_unrealised_pnl") or 0),
+        2,
+    )
     wallet_bal = float(summ.get("wallet_usdt") or 0)
     summ["nb1_performance"] = performance_periods(
         nb1_closed,
@@ -742,6 +747,9 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     out["summary"]["closed_stats_source"] = closed_stats_source_from_rows(
         combined_closed
     )
+    summ = out["summary"]
+    unreal = float(summ.get("total_unrealised_pnl") or 0)
+    summ["wallet_equity"] = wallet_equity_usdt(wallet_bal, unreal, wallet)
     _attach_wallet_and_performance(out["summary"], combined_closed, wallet=w)
     return out
 

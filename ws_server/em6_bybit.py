@@ -37,10 +37,6 @@ class Em6BybitCache:
                     "quad_stoch_columns",
                     "nb2_candidates",
                     "nb2_columns",
-                    "nb2_open_trades",
-                    "nb2_closed_trades",
-                    "open_trades",
-                    "closed_trades",
                 ):
                     if not (merged.get(key) or []) and (prev.get(key) or []):
                         merged[key] = prev[key]
