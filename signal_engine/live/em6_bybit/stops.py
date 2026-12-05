@@ -1,4 +1,4 @@
-"""EMA6 Bybit: NW smoother — вход SL −30%; +10% SL +1%; max +20% trail 15%; stoch → trail 10%."""
+"""EMA6 Bybit: NW smoother — вход SL −30%; +10% SL +2% net; max +20% trail 15%; stoch → trail 10%."""
 
 from __future__ import annotations
 
@@ -161,13 +161,15 @@ def em6_bybit_be_plus_stop_price(
     entry: float,
     margin: float,
     *,
+    qty: float = 0.0,
+    leverage: int | None = None,
     entry_fee: float = 0.0,
     funding_paid: float = 0.0,
     net_roe: float | None = None,
 ) -> float:
-    """SL: нетто ROE = be_plus_net (по умолчанию +1%) после комиссии."""
+    """SL: нетто ROE = be_plus_net (по умолчанию +2%) после комиссий; плечо — факт с биржи."""
     target = net_roe if net_roe is not None else config.em6_bybit_be_plus_net_roe()
-    lev = config.em6_bybit_leverage()
+    lev = effective_leverage_for_stop(margin, qty, entry, leverage)
     if side == "long":
         return net_roe_stop_price_long(
             entry, margin, target, lev, entry_fee, funding_paid

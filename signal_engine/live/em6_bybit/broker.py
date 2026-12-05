@@ -560,7 +560,7 @@ class Em6BybitBroker:
         *,
         entry_price: float = 0.0,
     ) -> float:
-        """Bybit: SL у рынка; пол безубытка (+1% net) не ослаблять при откате цены."""
+        """Bybit: SL относительно mark; пол BE+ (profit-lock) не ослаблять при откате."""
         if ref_price <= 0:
             return stop_price
         _, tick = self._instrument(symbol)
@@ -568,14 +568,10 @@ class Em6BybitBroker:
         entry = float(entry_price or 0)
         if side == "long":
             if entry > 0 and stop_price > entry:
-                if ref_price < stop_price:
-                    return stop_price
-                return min(stop_price, ref_price - buffer)
-            return min(stop_price, ref_price - buffer)
-        if entry > 0 and stop_price < entry:
-            if stop_price <= ref_price:
                 return stop_price
-            return max(stop_price, ref_price + buffer)
+            return min(stop_price, ref_price - buffer)
+        if entry > 0 and 0 < stop_price < entry:
+            return stop_price
         return max(stop_price, ref_price + buffer)
 
     def open_market_fixed_notional(

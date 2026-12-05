@@ -30,7 +30,7 @@ class TestEm6BybitStopRule(unittest.TestCase):
             trailing_active=False,
             be_armed=True,
         )
-        self.assertEqual(t, "Безубыток +1%")
+        self.assertEqual(t, "Безубыток +2%")
 
     def test_peak_before_be_not_labeled_be_plus(self) -> None:
         t = em6_bybit_stop_rule_text(

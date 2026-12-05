@@ -1167,6 +1167,8 @@ class Em6BybitStrategy:
             live.side,
             live.entry_price,
             live.margin,
+            qty=live.qty,
+            leverage=live.leverage,
             entry_fee=fee,
         )
 
@@ -1211,7 +1213,7 @@ class Em6BybitStrategy:
         ref_price: float,
         max_roe: float,
     ) -> None:
-        """max ROE ≥10%: SL-пол + trailing (нетто +1% ROE, не хуже)."""
+        """max ROE ≥10%: SL-пол + trailing (нетто BE+ ROE, не хуже)."""
         if live.be_plus_armed:
             return
         if max_roe + 1e-6 < config.em6_bybit_be_plus_arm_roe():
@@ -1298,7 +1300,7 @@ class Em6BybitStrategy:
         ref_price: float,
         max_roe: float,
     ) -> None:
-        """Между +10% и +20% ROE: на бирже только фикс. BE+ (+1% net), без трейла."""
+        """Между +10% и +20% ROE: на бирже только фикс. BE+ net, без трейла."""
         if not config.em6_bybit_use_nw_smoother():
             return
         if not live.be_plus_armed or live.be_plus_stop_price <= 0:
@@ -1309,6 +1311,20 @@ class Em6BybitStrategy:
         ex_sl = float(pos.get("stop_loss") or 0)
         ex_tr = float(pos.get("trailing_stop") or 0)
         floor = float(live.be_plus_stop_price)
+        new_floor = self._be_plus_floor_price(live)
+        if live.side == "long":
+            floor = max(floor, new_floor)
+        else:
+            floor = min(floor, new_floor)
+        if abs(floor - live.be_plus_stop_price) > max(live.entry_price * 1e-8, 1e-12):
+            live.be_plus_stop_price = floor
+            self._patch_entry_json(
+                live,
+                {
+                    "be_plus_stop_price": floor,
+                    "be_plus_net_roe": config.em6_bybit_be_plus_net_roe(),
+                },
+            )
         entry = float(live.entry_price)
         ref = ref_price if ref_price > 0 else float(pos.get("mark_price") or entry)
         tol = max(entry * 0.00015, 1e-8)
