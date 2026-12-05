@@ -45,3 +45,13 @@ def nb2_entry_arrow_bar_open_ms(now_ms: int) -> int | None:
 
 # Совместимость
 nb2_entry_m3_bar_open_ms = nb2_entry_arrow_bar_open_ms
+
+
+def nb3_entry_arrow_bar_open_ms(now_ms: int) -> int | None:
+    """Закрытая свеча входа NB3 (EM6_NB3_ENTRY_ARROW_INTERVAL, дефолт M3)."""
+    bar_ms = config.em6_nb3_arrow_bar_ms()
+    boundary = (now_ms // bar_ms) * bar_ms
+    age = now_ms - boundary
+    if age < config.em6_bybit_entry_m5_settle_ms():
+        return None
+    return boundary - bar_ms

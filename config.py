@@ -124,6 +124,7 @@ EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 1)
 EM6_NB3_TRADING = _env_int("EM6_NB3_TRADING", 0)
 EM6_NB3_STOCH_LONG_MAX = _env_float("EM6_NB3_STOCH_LONG_MAX", 20.0)
 EM6_NB3_STOCH_SHORT_MIN = _env_float("EM6_NB3_STOCH_SHORT_MIN", 80.0)
+EM6_NB3_ENTRY_ARROW_INTERVAL = _env("EM6_NB3_ENTRY_ARROW_INTERVAL", "3")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
@@ -201,6 +202,21 @@ def em6_nb3_stoch_long_max() -> float:
 
 def em6_nb3_stoch_short_min() -> float:
     return float(EM6_NB3_STOCH_SHORT_MIN)
+
+
+def em6_nb3_entry_arrow_interval() -> str:
+    iv = str(EM6_NB3_ENTRY_ARROW_INTERVAL or "3").strip()
+    return iv if iv in ("3", "5", "15", "30") else "3"
+
+
+def em6_nb3_arrow_bar_ms() -> int:
+    step = {
+        "3": 180_000,
+        "5": 300_000,
+        "15": 900_000,
+        "30": 1_800_000,
+    }
+    return step.get(em6_nb3_entry_arrow_interval(), 180_000)
 
 
 def em6_nb2_entry_arrow_interval() -> str:

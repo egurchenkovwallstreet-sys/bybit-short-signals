@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-05 — NB3 вход: M3→очередь, M5 exit + NW M3
+
+- FSM `nb3_entry.py`; скан на M3 (`EM6_NB3_ENTRY_ARROW_INTERVAL`); выход как NB1/NB2.
+
 ### 2026-12-05 — watch universe: turnover ≥1M, NB3 флэт M15
 
 - **`EM6_BYBIT_WATCH_MIN_TURNOVER_24H=1_000_000`** (Bybit `turnover24h`) для всех претендентов.

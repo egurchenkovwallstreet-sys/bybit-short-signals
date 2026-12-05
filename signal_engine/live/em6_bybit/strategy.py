@@ -35,7 +35,16 @@ from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
 from signal_engine.live.em6_bybit.em6_scan_schedule import (
     entry_scan_slot_key,
     nb2_entry_arrow_bar_open_ms,
+    nb3_entry_arrow_bar_open_ms,
     smoother_entry_m5_bar_open_ms,
+)
+from signal_engine.live.em6_bybit.nb3_entry import (
+    Nb3QueueState,
+    fetch_nb3_stoch_bars,
+    nb3_entry_candidates,
+    nb3_entry_snapshot,
+    scan_nb3_arrow_entries,
+    update_nb3_queue_state,
 )
 from signal_engine.live.em6_bybit.nb2_entry import (
     nb2_entry_snapshot,
@@ -145,6 +154,10 @@ class Em6BybitStrategy:
     _entry_scan_bar_ms: int = -1
     _last_nb2_entry_bar_ms: int = -1
     _nb2_entry_scan_running: bool = False
+    _last_nb3_entry_bar_ms: int = -1
+    _nb3_entry_scan_running: bool = False
+    _entry_scan_bar_ms_nb3: int = -1
+    _nb3_entry_queue: dict[str, Nb3QueueState] = field(default_factory=dict)
     _last_entry_fill_sync_ms: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb2: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb3: dict[str, int] = field(default_factory=dict)
@@ -2871,6 +2884,177 @@ class Em6BybitStrategy:
             name="em6-nb2-entry-scan",
         ).start()
 
+    def _nb3_entry_symbols(self) -> set[str]:
+        skip = set(self.open_trades.keys())
+        out = {s for s in self._watch_nb3 if s not in skip}
+        out |= {s for s in self._nb3_entry_queue if s not in skip}
+        return out
+
+    def _nb3_refresh_entry_queues(self, http: Any, now_ms: int) -> None:
+        if not config.em6_nb3_enabled():
+            return
+        long_max = config.em6_nb3_stoch_long_max()
+        short_min = config.em6_nb3_stoch_short_min()
+        for sym in self._nb3_entry_symbols():
+            bars = fetch_nb3_stoch_bars(http, sym, now_ms=now_ms)
+            if bars is None:
+                continue
+            prev = self._nb3_entry_queue.get(sym)
+            new_st = update_nb3_queue_state(
+                prev,
+                bars,
+                long_max=long_max,
+                short_min=short_min,
+                now_ms=now_ms,
+            )
+            if new_st.phase == "none":
+                if sym in self._nb3_entry_queue:
+                    self._nb3_entry_queue.pop(sym, None)
+                continue
+            old_phase = prev.phase if prev else "none"
+            self._nb3_entry_queue[sym] = new_st
+            if new_st.phase != old_phase:
+                log.info(
+                    "em6 nb3 queue %s %s → %s side=%s",
+                    sym,
+                    old_phase,
+                    new_st.phase,
+                    new_st.side,
+                )
+
+    def _handle_nb3_closed_arrow(
+        self,
+        states: dict[str, SymbolState],
+        sig: Any,
+        now_ms: int,
+        *,
+        watch: NwCandidateWatch | None,
+        queue: Nb3QueueState,
+    ) -> None:
+        from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal
+
+        if not isinstance(sig, NwArrowSignal) or sig.pending:
+            return
+        if sig.symbol in self.open_trades:
+            return
+        if queue.phase != "await_arrow" or not queue.side:
+            return
+        if sig.side != queue.side:
+            return
+        if self._symbol_open_on_exchange(sig.symbol):
+            log.warning(
+                "em6 bybit NB3 skip arrow %s: exchange position exists, not in journal",
+                sig.symbol,
+            )
+            self._acted_signal_bar_nb3[sig.symbol] = sig.bar_ts
+            return
+        bars_ago = (sig.entry_filters or {}).get("entry_arrow_bars_ago")
+        if bars_ago is not None and int(bars_ago) != 0:
+            return
+        bar_ms = config.em6_nb3_arrow_bar_ms()
+        bar_close_ms = int(sig.bar_ts) + bar_ms
+        if now_ms > bar_close_ms + config.em6_bybit_smoother_signal_max_age_ms():
+            return
+        if self._hard_stop_reentry_blocked(sig.symbol, now_ms):
+            log.info(
+                "em6 bybit NB3 skip open %s: hard-stop reentry cooldown",
+                sig.symbol,
+            )
+            self._acted_signal_bar_nb3[sig.symbol] = sig.bar_ts
+            return
+        if self._acted_signal_bar_nb3.get(sig.symbol) == sig.bar_ts:
+            return
+        st = states.setdefault(sig.symbol, SymbolState(sig.symbol))
+        if not st.last_price or st.last_price <= 0:
+            st.last_price = sig.close
+        if self._open_count() >= config.em6_bybit_max_open_trades():
+            return
+        ej = sig.to_entry_json()
+        ej["strategy_line"] = "nb3"
+        ej["nb3_entry_arrow_interval"] = config.em6_nb3_entry_arrow_interval()
+        ej["nb3_entry_snapshot"] = nb3_entry_snapshot(watch, queue, sig)
+        self._acted_signal_bar_nb3[sig.symbol] = sig.bar_ts
+        self._nb3_entry_queue.pop(sig.symbol, None)
+        self._execute_open(
+            sig.symbol,
+            st,
+            sig.side,
+            now_ms,
+            0.0,
+            entry_json=ej,
+            nw_arrow=True,
+            trade_line="nb3",
+        )
+
+    def _nb3_entry_scan_worker(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        try:
+            for _ in range(90):
+                with self._universe_lock:
+                    if not self._entry_scan_running:
+                        break
+                time.sleep(0.5)
+            else:
+                log.warning("em6 bybit NB3 entry scan: NB1 scan still running, skip bar")
+                return
+            http = self._em6_async_http()
+            self._nb3_refresh_entry_queues(http, now_ms)
+            watch_map = {
+                w.symbol: w
+                for w in self._watch_nb3.values()
+                if isinstance(w, NwCandidateWatch)
+            }
+            with self._universe_lock:
+                queue_snap = dict(self._nb3_entry_queue)
+            candidates = nb3_entry_candidates(queue_snap, watch_map)
+            if not candidates:
+                return
+            entries = scan_nb3_arrow_entries(http, now_ms=now_ms, candidates=candidates)
+            for sig in entries:
+                if sig.symbol in self.open_trades:
+                    continue
+                qst = queue_snap.get(sig.symbol)
+                if qst is None or qst.phase != "await_arrow":
+                    continue
+                w = watch_map.get(sig.symbol)
+                with self._pending_entry_lock:
+                    self._pending_entry_arrows.append(
+                        ("nb3", sig, now_ms, w, qst),
+                    )
+        except Exception:
+            log.exception("em6 bybit NB3 entry scan")
+        finally:
+            with self._universe_lock:
+                self._nb3_entry_scan_running = False
+                if self._entry_scan_bar_ms_nb3 >= 0:
+                    self._last_nb3_entry_bar_ms = self._entry_scan_bar_ms_nb3
+                    self._entry_scan_bar_ms_nb3 = -1
+
+    def _schedule_nb3_entry_scan_if_slot(
+        self, states: dict[str, SymbolState], now_ms: int
+    ) -> None:
+        if not config.em6_nb3_enabled() or not self.broker.configured():
+            return
+        bar_open = nb3_entry_arrow_bar_open_ms(now_ms)
+        if bar_open is None or bar_open == self._last_nb3_entry_bar_ms:
+            return
+        with self._universe_lock:
+            if (
+                self._nb3_entry_scan_running
+                or self._entry_scan_running
+                or self._nb2_entry_scan_running
+            ):
+                return
+            self._nb3_entry_scan_running = True
+            self._entry_scan_bar_ms_nb3 = bar_open
+        threading.Thread(
+            target=self._nb3_entry_scan_worker,
+            args=(states, now_ms),
+            daemon=True,
+            name="em6-nb3-entry-scan",
+        ).start()
+
     def _refresh_universe_nw(
         self,
         states: dict[str, SymbolState],
@@ -2929,6 +3113,10 @@ class Em6BybitStrategy:
                 self._apply_quad_stoch_list(
                     [], now_ms, partial_scope=scope, line="nb3"
                 )
+                try:
+                    self._nb3_refresh_entry_queues(client, now_ms)
+                except Exception:
+                    log.exception("em6 nb3 entry queue refresh")
             if scope is None and self._conn is not None:
                 self._persist_watch_snapshot(now_ms)
             return
@@ -3086,19 +3274,15 @@ class Em6BybitStrategy:
     ) -> None:
         try:
             http = self._em6_async_http()
-            for ln in ("nb1", "nb3"):
-                if ln == "nb3" and not config.em6_nb3_trading_enabled():
-                    continue
-                watch = self._stoch_watch_for_entry_scan(ln)  # type: ignore[arg-type]
-                entries = scan_stoch_entries_for_watch(
-                    http,
-                    now_ms=now_ms,
-                    watch=watch,
-                    use_watch_stoch_prefill=(ln == "nb3"),
-                )
-                for sig in entries:
-                    with self._pending_entry_lock:
-                        self._pending_entry_arrows.append((ln, sig, now_ms))
+            watch = self._stoch_watch_for_entry_scan("nb1")  # type: ignore[arg-type]
+            entries = scan_stoch_entries_for_watch(
+                http,
+                now_ms=now_ms,
+                watch=watch,
+            )
+            for sig in entries:
+                with self._pending_entry_lock:
+                    self._pending_entry_arrows.append(("nb1", sig, now_ms))
         except Exception:
             log.exception("em6 bybit entry scan (async)")
         finally:
@@ -3177,9 +3361,15 @@ class Em6BybitStrategy:
             self._pending_entry_arrows.clear()
         for item in batch:
             kind = item[0]
-            if kind in ("nb1", "nb3"):
+            if kind == "nb1":
                 _, sig, ts = item
-                self._handle_closed_arrow(states, sig, ts, trade_line=kind)
+                self._handle_closed_arrow(states, sig, ts, trade_line="nb1")
+            elif kind == "nb3":
+                _, sig, ts, w, qst = item
+                if config.em6_nb3_trading_enabled():
+                    self._handle_nb3_closed_arrow(
+                        states, sig, ts, watch=w, queue=qst
+                    )
             elif kind == "nb2":
                 _, sig, ts, watch = item
                 self._handle_nb2_closed_arrow(states, sig, ts, watch=watch)
@@ -3417,7 +3607,7 @@ class Em6BybitStrategy:
             )
         elif trade_line == "nb3":
             entry_json["entry_mode"] = (
-                f"nb3_watch_m{config.em6_bybit_entry_arrow_interval()}"
+                f"nb3_m3m5_exit_m{config.em6_nb3_entry_arrow_interval()}"
             )
         from signal_engine.live.em6_bybit.trade_audit import build_entry_reason
 
@@ -3654,6 +3844,7 @@ class Em6BybitStrategy:
             self._schedule_watch_scan_if_slot(states, now_ms)
             self._schedule_entry_scan_if_slot(states, now_ms)
             self._schedule_nb2_entry_scan_if_slot(states, now_ms)
+            self._schedule_nb3_entry_scan_if_slot(states, now_ms)
         elif config.em6_bybit_use_nw_entry():
             self._schedule_universe_scan(states, now_ms)
         elif self._last_universe_ms < 0 or now_ms - self._last_universe_ms >= config.EM6_BYBIT_UNIVERSE_SCAN_MS:
