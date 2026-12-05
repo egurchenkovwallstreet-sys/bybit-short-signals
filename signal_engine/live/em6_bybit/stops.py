@@ -48,6 +48,20 @@ def em6_bybit_next_trail_milestone(
     return None
 
 
+def effective_leverage_for_stop(
+    margin: float,
+    qty: float,
+    entry: float,
+    leverage: int | None = None,
+) -> int:
+    """Плечо для ROE/SL: факт qty×entry/маржа (биржа), не только конфиг."""
+    if leverage is not None and int(leverage) > 0:
+        return int(leverage)
+    if margin > 0 and qty > 0 and entry > 0:
+        return max(1, int(round(qty * entry / margin)))
+    return int(config.em6_bybit_leverage())
+
+
 def hard_stop_price(
     side: str,
     entry: float,
@@ -55,11 +69,12 @@ def hard_stop_price(
     qty: float,
     *,
     stop_roe: float | None = None,
+    leverage: int | None = None,
 ) -> float:
-    """Фиксированный SL по ROE (отрицательный), например −50%."""
+    """Фиксированный SL по net ROE % от фактической маржи (напр. −30%)."""
     roe = -(abs(stop_roe if stop_roe is not None else config.em6_bybit_hard_stop_roe()))
     fee = qty * entry * config.PAPER_FEE_RATE_TAKER
-    lev = config.em6_bybit_leverage()
+    lev = effective_leverage_for_stop(margin, qty, entry, leverage)
     if side == "long":
         if margin > 0:
             return net_roe_stop_price_long(entry, margin, roe, lev, fee, 0.0)

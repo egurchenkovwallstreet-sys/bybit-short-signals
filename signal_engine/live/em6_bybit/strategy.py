@@ -269,15 +269,46 @@ class Em6BybitStrategy:
             saved_at_ms=now_ms,
         )
 
+    def _facts_from_exchange_pos(
+        self, pos: dict[str, Any]
+    ) -> tuple[float, float, int, float]:
+        entry = float(pos.get("avg_price") or 0)
+        qty = float(pos.get("size") or 0)
+        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
+        im = float(pos.get("position_im") or 0)
+        margin = im if im > 0 else (qty * entry / lev if lev and entry > 0 else 0.0)
+        if margin > 0 and qty > 0 and entry > 0:
+            eff = max(1, int(round(qty * entry / margin)))
+            if abs(eff - lev) > 1:
+                lev = eff
+        return qty, margin, lev, entry
+
+    def _sync_live_from_exchange_pos(
+        self, live: LiveOpen, pos: dict[str, Any] | None
+    ) -> None:
+        if not pos:
+            return
+        qty, margin, lev, entry = self._facts_from_exchange_pos(pos)
+        if entry > 0:
+            live.entry_price = entry
+        if qty > 0:
+            live.qty = qty
+        if margin > 0:
+            live.margin = margin
+        if lev > 0:
+            live.leverage = lev
+
     def _stop_for_exchange_pos(self, pos: dict[str, Any]) -> float:
         side = str(pos["side"])
-        entry = float(pos["avg_price"])
-        qty = float(pos["size"])
-        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
-        margin = qty * entry / lev if lev else 0.0
+        qty, margin, lev, entry = self._facts_from_exchange_pos(pos)
         if config.em6_bybit_use_nw_smoother():
             return hard_stop_price(
-                side, entry, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
+                side,
+                entry,
+                margin,
+                qty,
+                stop_roe=config.em6_bybit_hard_stop_roe(),
+                leverage=lev,
             )
         return self._compute_stop_for(side, entry, entry, margin, qty)
 
@@ -302,8 +333,7 @@ class Em6BybitStrategy:
         qty = float(pos["size"] or 0)
         if entry <= 0 or qty <= 0:
             return False
-        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
-        margin = float(pos.get("position_im") or 0) or (qty * entry / lev if lev else 0.0)
+        _, margin, lev, _ = self._facts_from_exchange_pos(pos)
         stop = self._stop_for_exchange_pos(pos)
         fill_ms = self.broker.entry_fill_ms_for_link(sym, link) or ex_ms
         ej = {
@@ -366,10 +396,7 @@ class Em6BybitStrategy:
         if self._conn is None:
             return
         side = str(pos["side"])
-        entry = float(pos["avg_price"])
-        qty = float(pos["size"])
-        lev = int(pos.get("leverage") or config.em6_bybit_leverage())
-        margin = qty * entry / lev if lev else 0.0
+        qty, margin, lev, entry = self._facts_from_exchange_pos(pos)
         stop = self._stop_for_exchange_pos(pos)
         exchange_ms = int(pos.get("open_time_ms") or 0)
         sync_ms = int(time.time() * 1000)
@@ -1539,15 +1566,13 @@ class Em6BybitStrategy:
             live.margin,
             live.qty,
             stop_roe=config.em6_bybit_hard_stop_roe(),
+            leverage=live.leverage,
         )
 
     def _ensure_nw_hard_stop(
         self, live: LiveOpen, exchange_pos: dict[str, Any] | None
     ) -> None:
         if not config.em6_bybit_use_nw_smoother():
-            return
-        ej = self._parse_entry_json({"entry_json": live.entry_json})
-        if ej.get("nw_exit_hard_sl_set"):
             return
         if live.be_plus_armed:
             return
@@ -1560,16 +1585,11 @@ class Em6BybitStrategy:
             return
         ex_sl = float((exchange_pos or {}).get("stop_loss") or 0)
         ref = max(live.entry_price, 1e-12)
-        tol = ref * 0.0002
-        needs = False
-        if live.side == "long":
-            needs = ex_sl <= 0 or ex_sl < target - tol
-        else:
-            needs = ex_sl <= 0 or ex_sl > target + tol
+        tol = max(ref * 0.0002, 1e-8)
+        needs = ex_sl <= 0 or abs(ex_sl - target) > tol
         if not needs:
             live.last_exchange_stop = ex_sl
-            if ex_sl > 0:
-                self._patch_entry_json(live, {"nw_exit_hard_sl_set": True})
+            self._patch_entry_json(live, {"nw_exit_hard_sl_set": True})
             return
         mark = float((exchange_pos or {}).get("mark_price") or live.entry_price)
         try:
@@ -1634,6 +1654,7 @@ class Em6BybitStrategy:
         state: SymbolState | None,
         exchange_pos: dict[str, Any] | None = None,
     ) -> None:
+        self._sync_live_from_exchange_pos(live, exchange_pos)
         mark = float(exchange_pos["mark_price"]) if exchange_pos else 0.0
         if state is not None and state.last_price:
             last = float(state.last_price)
@@ -2875,12 +2896,25 @@ class Em6BybitStrategy:
             log.warning("em6 bybit open %s: %s", symbol, resp)
             return
 
+        ex_pos = self.broker.position_by_symbol(symbol)
+        if ex_pos:
+            qty, margin, lev, fill_entry = self._facts_from_exchange_pos(ex_pos)
+            if fill_entry > 0:
+                price = fill_entry
+        else:
+            lev = config.em6_bybit_leverage()
+
         last_exchange_stop = 0.0
         entry_json = dict(entry_json or {})
         open_rounds = config.em6_bybit_stop_set_open_max_rounds()
         if config.em6_bybit_use_nw_smoother():
             stop = hard_stop_price(
-                side, price, margin, qty, stop_roe=config.em6_bybit_hard_stop_roe()
+                side,
+                price,
+                margin,
+                qty,
+                stop_roe=config.em6_bybit_hard_stop_roe(),
+                leverage=lev,
             )
             try:
                 sl_resp = self._stop_until_exchange_confirmed(

@@ -494,13 +494,17 @@ def reconcile_journal_with_exchange(
         entry = float(bro_pos["avg_price"])
         qty = float(bro_pos["size"])
         lev = int(float(bro_pos["leverage"]))
-        margin = qty * entry / lev if lev else float(config.em6_bybit_margin_usd())
+        im = float(bro_pos.get("position_im") or 0)
+        margin = im if im > 0 else (
+            qty * entry / lev if lev else float(config.em6_bybit_margin_usd())
+        )
         stop = hard_stop_price(
             bro_pos["side"],
             entry,
             margin,
             qty,
             stop_roe=config.em6_bybit_hard_stop_roe(),
+            leverage=lev,
         )
         store.reopen_from_exchange(
             conn, int(keep["id"]), pos=bro_pos, stop_price=stop
