@@ -80,6 +80,7 @@
 
   function rowLooksNb2(r) {
     if (!r) return false;
+    if (String(r.strategy_line || "") === "nb1") return false;
     if (String(r.strategy_line || "") === "nb2") return true;
     if (String(r.source || "") === "nb2_journal") return true;
     if (String(r.entry_order_id || "").startsWith("e6b2-")) return true;
@@ -155,6 +156,98 @@
       return true;
     }
     return false;
+  }
+
+  function syncedClosedRowsForUi(rows) {
+    const out = [];
+    for (const r of rows || []) {
+      if (r.pnl_usd == null || r.pnl_usd === "") continue;
+      if (String(r.exit_reason || "").endsWith("_await_exchange")) continue;
+      out.push(r);
+    }
+    return out;
+  }
+
+  function lineClosedStatsFromRows(rows) {
+    const synced = syncedClosedRowsForUi(rows);
+    const pnl =
+      Math.round(
+        synced.reduce((a, r) => a + (Number(r.pnl_usd) || 0), 0) * 100
+      ) / 100;
+    const wins = synced.filter((r) => Number(r.pnl_usd) > 0).length;
+    const grossWin = synced
+      .filter((r) => Number(r.pnl_usd) > 0)
+      .reduce((a, r) => a + Number(r.pnl_usd), 0);
+    const grossLoss = synced
+      .filter((r) => Number(r.pnl_usd) < 0)
+      .reduce((a, r) => a - Number(r.pnl_usd), 0);
+    let pf = "—";
+    if (grossLoss > 1e-9) pf = (grossWin / grossLoss).toFixed(2);
+    else if (grossWin > 0) pf = "∞";
+    return {
+      pnl,
+      n: synced.length,
+      winRate: synced.length ? Math.round((1000 * wins) / synced.length) / 10 : 0,
+      pf,
+    };
+  }
+
+  function lineOpenStatsFromRows(rows, summaryUpnl, trustSummary) {
+    const n = (rows || []).length;
+    if (!n) {
+      return {
+        n: 0,
+        upnl: Math.round((Number(summaryUpnl) || 0) * 100) / 100,
+      };
+    }
+    if (trustSummary) {
+      return {
+        n,
+        upnl: Math.round((Number(summaryUpnl) || 0) * 100) / 100,
+      };
+    }
+    const upnl =
+      Math.round(
+        (rows || []).reduce(
+          (a, r) => a + (Number(r.unrealised_pnl) || 0),
+          0
+        ) * 100
+      ) / 100;
+    return { n, upnl };
+  }
+
+  function reconcileLineCardStats(data) {
+    if (!data?.summary) return;
+    const s = data.summary;
+    const trust = !!data._financialsTrustSummaryUnreal;
+    const nb1c = lineClosedStatsFromRows(data.closed_trades);
+    if (Array.isArray(data.closed_trades)) {
+      s.nb1_pnl_closed = nb1c.pnl;
+      s.nb1_closed_trades = nb1c.n;
+    }
+    const nb2c = lineClosedStatsFromRows(data.nb2_closed_trades);
+    if (Array.isArray(data.nb2_closed_trades)) {
+      s.nb2_pnl_closed = nb2c.pnl;
+      s.nb2_closed_trades = nb2c.n;
+    }
+    const nb1o = lineOpenStatsFromRows(
+      data.open_trades,
+      s.nb1_unrealised_pnl,
+      trust
+    );
+    if (nb1o.n > 0 || !trust) {
+      s.nb1_open_trades = nb1o.n;
+      if (!trust || nb1o.n > 0) s.nb1_unrealised_pnl = nb1o.upnl;
+    }
+    const nb2o = lineOpenStatsFromRows(
+      data.nb2_open_trades,
+      s.nb2_unrealised_pnl,
+      trust
+    );
+    if (nb2o.n > 0 || !trust) {
+      s.nb2_open_trades = nb2o.n;
+      if (!trust || nb2o.n > 0) s.nb2_unrealised_pnl = nb2o.upnl;
+    }
   }
 
   function sumOpenUnrealisedFromRows(data) {
@@ -371,6 +464,7 @@
           100
       ) / 100;
     }
+    reconcileLineCardStats(data);
     recomputeLivePerformance(s);
   }
 
@@ -1002,20 +1096,50 @@
     return line === "nb2" ? "em6b-nb2-stats-body" : "em6b-nb1-stats-body";
   }
 
-  function strategyStatsMeta(s, line) {
+  function strategyStatsMeta(s, line, data) {
     const nb1 = line === "nb1";
-    const openN = nb1 ? Number(s.nb1_open_trades ?? 0) : Number(s.nb2_open_trades ?? 0);
-    const closedN = nb1
-      ? Number(s.nb1_closed_trades ?? 0)
-      : Number(s.nb2_closed_trades ?? 0);
-    const upnl = nb1 ? Number(s.nb1_unrealised_pnl ?? 0) : Number(s.nb2_unrealised_pnl ?? 0);
-    const pnlClosed = nb1
-      ? Number(s.nb1_pnl_closed ?? 0)
-      : Number(s.nb2_pnl_closed ?? 0);
+    const closedRows = nb1 ? data?.closed_trades : data?.nb2_closed_trades;
+    const openRows = nb1 ? data?.open_trades : data?.nb2_open_trades;
+    const closedFromTable =
+      Array.isArray(closedRows) && closedRows.length > 0
+        ? lineClosedStatsFromRows(closedRows)
+        : null;
+    const trust = !!data?._financialsTrustSummaryUnreal;
+    const openFromTable = lineOpenStatsFromRows(
+      openRows,
+      nb1 ? s.nb1_unrealised_pnl : s.nb2_unrealised_pnl,
+      trust
+    );
+    const openN =
+      openFromTable.n > 0
+        ? openFromTable.n
+        : nb1
+          ? Number(s.nb1_open_trades ?? 0)
+          : Number(s.nb2_open_trades ?? 0);
+    const closedN =
+      closedFromTable != null
+        ? closedFromTable.n
+        : nb1
+          ? Number(s.nb1_closed_trades ?? 0)
+          : Number(s.nb2_closed_trades ?? 0);
+    const upnl =
+      openFromTable.n > 0 || !trust
+        ? openFromTable.upnl
+        : nb1
+          ? Number(s.nb1_unrealised_pnl ?? 0)
+          : Number(s.nb2_unrealised_pnl ?? 0);
+    const pnlClosed =
+      closedFromTable != null
+        ? closedFromTable.pnl
+        : nb1
+          ? Number(s.nb1_pnl_closed ?? 0)
+          : Number(s.nb2_pnl_closed ?? 0);
     const perf = nb1 ? s.nb1_performance || {} : s.nb2_performance || {};
     const totalPerf = perf.total || {};
-    const wr = totalPerf.win_rate;
-    const pf = pfText(totalPerf);
+    const wr =
+      closedFromTable != null ? closedFromTable.winRate : totalPerf.win_rate;
+    const pf =
+      closedFromTable != null ? closedFromTable.pf : pfText(totalPerf);
     const maxOpen = s.max_open_trades ?? 50;
     const watchCard = nb1
       ? `<div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Watch</span><div class="value em6b-patch-watch-${line}">${s.watch_count ?? 0}</div><span class="hint em6b-patch-watch-hint-${line}">${watchScanHintText(s)}</span></div>`
@@ -1028,11 +1152,11 @@
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed-${line} ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Win rate</span><div class="value em6b-patch-wr-${line}">${pct(wr)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Profit factor</span><div class="value em6b-patch-pf-${line}">${pf}</div></div>`;
-    return { perf, metricsCards, openN, closedN, upnl, pnlClosed };
+    return { perf, metricsCards, openN, closedN, upnl, pnlClosed, wr, pf };
   }
 
-  function buildStrategyStatsHtml(s, line) {
-    const meta = strategyStatsMeta(s, line);
+  function buildStrategyStatsHtml(s, line, data) {
+    const meta = strategyStatsMeta(s, line, data);
     const perf = meta.perf;
     const tag = line === "nb2" ? "nb2" : "nb1";
     return `
@@ -1052,7 +1176,7 @@
     const el = document.getElementById(strategyStatsBodyId(line));
     if (!el || el.dataset.built !== "1") return false;
     const s = data.summary || {};
-    const meta = strategyStatsMeta(s, line);
+    const meta = strategyStatsMeta(s, line, data);
     const tag = line === "nb2" ? "nb2" : "nb1";
     const perf = meta.perf;
     const setVal = (sel, text, cls) => {
@@ -1073,9 +1197,21 @@
       pnlClass(meta.pnlClosed)
     );
     const wrEl = el.querySelector(`.em6b-patch-wr-${tag}`);
-    if (wrEl) wrEl.textContent = pct((perf.total || {}).win_rate);
+    if (wrEl) {
+      const wrText =
+        typeof meta.wr === "number" || typeof meta.wr === "string"
+          ? pct(meta.wr)
+          : pct((perf.total || {}).win_rate);
+      if (wrEl.textContent !== wrText) wrEl.textContent = wrText;
+    }
     const pfEl = el.querySelector(`.em6b-patch-pf-${tag}`);
-    if (pfEl) pfEl.textContent = pfText(perf.total || {});
+    if (pfEl) {
+      const pfDisp =
+        typeof meta.pf === "string" && meta.pf !== pfText(perf.total || {})
+          ? meta.pf
+          : pfText(perf.total || {});
+      if (pfEl.textContent !== pfDisp) pfEl.textContent = pfDisp;
+    }
     if (line === "nb1") {
       setVal(`.em6b-patch-watch-${tag}`, String(s.watch_count ?? 0), null);
       const hint = el.querySelector(`.em6b-patch-watch-hint-${tag}`);
@@ -1268,11 +1404,11 @@
     const nb1Stats = document.getElementById("em6b-nb1-stats-body");
     const nb2Stats = document.getElementById("em6b-nb2-stats-body");
     if (nb1Stats) {
-      nb1Stats.innerHTML = buildStrategyStatsHtml(s, "nb1");
+      nb1Stats.innerHTML = buildStrategyStatsHtml(s, "nb1", data);
       nb1Stats.dataset.built = "1";
     }
     if (nb2Stats) {
-      nb2Stats.innerHTML = buildStrategyStatsHtml(s, "nb2");
+      nb2Stats.innerHTML = buildStrategyStatsHtml(s, "nb2", data);
       nb2Stats.dataset.built = "1";
     }
     const nb2Stack = document.querySelector(".em6b-strategy-nb2");

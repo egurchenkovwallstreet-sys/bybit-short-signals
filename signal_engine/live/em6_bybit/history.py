@@ -96,6 +96,14 @@ def resolve_stats_since_ms() -> int:
         return 0
 
 
+def filter_nb1_closed_for_stats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Закрытые NB1 для карточек, таблицы и perf (граница stats_since / reset)."""
+    since = resolve_stats_since_ms()
+    if since <= 0:
+        return list(rows)
+    return [r for r in rows if int(r.get("closed_at") or 0) >= since]
+
+
 def closed_stats_source_from_rows(closed: list[dict[str, Any]]) -> str:
     if not closed:
         return "journal"

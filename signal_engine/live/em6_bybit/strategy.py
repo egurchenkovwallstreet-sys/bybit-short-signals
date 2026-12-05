@@ -19,6 +19,7 @@ from signal_engine.live.em6_bybit.history import (
     performance_periods,
     resolve_stats_since_ms,
     resolve_wallet_baseline_usd,
+    filter_nb1_closed_for_stats,
     summary_from_closed,
 )
 from signal_engine.live.em6_bybit.grid_entry import (
@@ -3379,11 +3380,12 @@ class Em6BybitStrategy:
         unreal_nb2 = sum(float(r.get("unrealised_pnl") or 0) for r in nb2_open_rows)
 
         closed_nb1 = [r for r in closed if not _row_is_nb2(r)]
+        closed_nb1_stats = filter_nb1_closed_for_stats(closed_nb1)
         closed_nb2_raw = (
             [r for r in closed if _row_is_nb2(r)] if config.em6_nb2_enabled() else []
         )
         closed_nb2 = filter_nb2_closed_for_stats(closed_nb2_raw)
-        closed_stats = summary_from_closed(closed_nb1)
+        closed_stats = summary_from_closed(closed_nb1_stats)
         nb2_stats = nb2_summary_stats(closed_nb2) if config.em6_nb2_enabled() else {}
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
         equity = wallet_bal + unrealized_total
@@ -3409,7 +3411,7 @@ class Em6BybitStrategy:
             unreal_nb1, now_ms=now_ms, scope="nb1"
         )
         perf_nb1 = performance_periods(
-            closed_nb1,
+            closed_nb1_stats,
             wallet_usdt=wallet_bal,
             unrealized=unreal_nb1,
             now_ms=now_ms,
@@ -3747,7 +3749,7 @@ class Em6BybitStrategy:
             "quad_stoch_candidates": quad_stoch_rows,
             "quad_stoch_columns": quad_stoch_columns,
             "open_trades": nb1_open_rows,
-            "closed_trades": closed_nb1[:200],
+            "closed_trades": closed_nb1_stats[:200],
             "nb2_candidates": nb2_cand_rows,
             "nb2_columns": nb2_columns,
             "nb2_open_trades": nb2_open_rows,
