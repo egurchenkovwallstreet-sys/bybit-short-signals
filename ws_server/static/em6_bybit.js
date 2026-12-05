@@ -3045,31 +3045,32 @@
   }
 
   function buildFrozenTrendPoints(line, bars, iv, batch) {
-    const p1 = Number(line.p1);
-    const p2 = Number(line.p2);
     const t1 = candleTime(line.t1_ms, iv);
     const t2 = candleTime(line.t2_ms, iv);
     const s1 = chartTimeToSec(t1);
     const s2 = chartTimeToSec(t2);
-    if (!s1 || !s2 || s1 === s2 || !Number.isFinite(p1) || !Number.isFinite(p2)) return [];
+    if (!s1 || !s2 || s1 === s2) return [];
+    const p1 = Number(line.p1);
+    const p2 = Number(line.p2);
     const slope = (p2 - p1) / (s2 - s1);
-    const winBars = bars.length > 48 ? bars.slice(-48) : bars;
-    const winStartMs =
-      Number(batch?.window_start_ms) > 0
-        ? Number(batch.window_start_ms)
-        : chartTimeToSec(winBars[0]?.time) * 1000;
-    const winEndMs =
-      Number(batch?.window_end_ms) > 0
-        ? Number(batch.window_end_ms)
-        : chartTimeToSec(winBars[winBars.length - 1]?.time) * 1000;
-    const sStart = chartTimeToSec(candleTime(winStartMs, iv));
-    const sEnd = chartTimeToSec(candleTime(winEndMs, iv));
-    if (!sStart || !sEnd) return [];
+    const last = bars[bars.length - 1];
+    if (!last) return [];
+    const sEnd = chartTimeToSec(last.time);
+    let sStart = s1;
+    const wStart = Number(batch?.window_start_ms ?? 0);
+    if (wStart > 0) {
+      sStart = chartTimeToSec(candleTime(wStart, iv));
+    } else if (bars.length >= 48) {
+      sStart = chartTimeToSec(bars[bars.length - 48].time);
+    }
+    if (!sStart || !sEnd || sStart >= sEnd) return [];
     const pStart = p1 + slope * (sStart - s1);
     const pEnd = p1 + slope * (sEnd - s1);
+    const startTime = candleTime(sStart * 1000, iv);
+    const endTime = candleTime(sEnd * 1000, iv);
     return [
-      { time: candleTime(winStartMs, iv), value: pStart },
-      { time: candleTime(winEndMs, iv), value: pEnd },
+      { time: startTime, value: pStart },
+      { time: endTime, value: pEnd },
     ].filter((p) => p.time && Number.isFinite(p.value));
   }
 

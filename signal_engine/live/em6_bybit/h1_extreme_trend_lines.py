@@ -10,8 +10,8 @@ from signal_engine.swing_highs import closed_bars
 
 WINDOW_HOURS = 48
 GENERATION_INTERVAL_MS = 24 * 3_600_000
-# Минимум закрытых 1h между двумя экстремумами (строго между, не включая сами свечи).
-MIN_BARS_BETWEEN_EXTREMES = 10
+# Между двумя экстремумами — не меньше N свечей (не соседние пики).
+MIN_CANDLES_BETWEEN_EXTREMES = 10
 META_PREFIX = "h1_extreme_trend_lines:"
 META_GEN_PREFIX = "h1_extreme_trend_gen_ms:"
 
@@ -29,38 +29,27 @@ def _bar_dicts_to_bars(candles: list[dict[str, Any]]) -> list[Bar]:
     return out
 
 
-def _bars_between_ok(idx_a: int, idx_b: int, min_between: int) -> bool:
-    if idx_a > idx_b:
-        idx_a, idx_b = idx_b, idx_a
-    return (idx_b - idx_a - 1) >= min_between
-
-
-def _top_two_by_key(
-    bars: list[Bar],
+def _pick_two_separated_extremes(
+    window: list[Bar],
     *,
     high: bool,
-    min_bars_between: int = MIN_BARS_BETWEEN_EXTREMES,
+    min_between: int = MIN_CANDLES_BETWEEN_EXTREMES,
 ) -> tuple[Bar, Bar] | None:
-    """Две свечи с max high (или min low) за окно, с зазором ≥ min_bars_between."""
-    if len(bars) < 2:
+    """Две свечи с max high / min low; между ними ≥ min_between других свечей."""
+    min_gap = int(min_between) + 1
+    if len(window) < min_gap + 1:
         return None
-    indexed = list(enumerate(bars))
-    if high:
-        ranked = sorted(indexed, key=lambda ib: ib[1].high, reverse=True)
-    else:
-        ranked = sorted(indexed, key=lambda ib: ib[1].low)
-    first_idx: int | None = None
-    first_bar: Bar | None = None
-    for idx_a, ba in ranked:
-        if first_bar is None:
-            first_idx, first_bar = idx_a, ba
+    keyed = (lambda b: b.high) if high else (lambda b: b.low)
+    ranked = sorted(enumerate(window), key=lambda ix: keyed(ix[1]), reverse=high)
+    first_i: int | None = None
+    first_b: Bar | None = None
+    for idx, bar in ranked:
+        if first_i is None:
+            first_i, first_b = idx, bar
             continue
-        assert first_idx is not None and first_bar is not None
-        if ba.timestamp == first_bar.timestamp:
-            continue
-        if _bars_between_ok(first_idx, idx_a, min_bars_between):
-            pair = (first_bar, ba) if first_bar.timestamp <= ba.timestamp else (ba, first_bar)
-            return pair
+        if abs(idx - first_i) >= min_gap:
+            lo_i, hi_i = (first_i, idx) if first_i < idx else (idx, first_i)
+            return window[lo_i], window[hi_i]
     return None
 
 
@@ -80,21 +69,19 @@ def build_batch_from_1h_candles(
     window = [b for b in closed if b.timestamp >= cut]
     if len(window) < 2:
         window = closed[-WINDOW_HOURS:] if len(closed) >= WINDOW_HOURS else closed
-    highs = _top_two_by_key(window, high=True)
-    lows = _top_two_by_key(window, high=False)
+    highs = _pick_two_separated_extremes(window, high=True)
+    lows = _pick_two_separated_extremes(window, high=False)
     if highs is None or lows is None:
         return None
     h1, h2 = highs
     l1, l2 = lows
     stamp = int(batch_ms if batch_ms is not None else now_ms)
-    w0 = int(window[0].timestamp)
-    w1 = int(window[-1].timestamp)
     return {
         "batch_ms": stamp,
         "window_hours": WINDOW_HOURS,
-        "window_start_ms": w0,
-        "window_end_ms": w1,
-        "min_bars_between": MIN_BARS_BETWEEN_EXTREMES,
+        "window_start_ms": int(window[0].timestamp),
+        "window_end_ms": int(window[-1].timestamp),
+        "min_candles_between": MIN_CANDLES_BETWEEN_EXTREMES,
         "high_line": {
             "t1_ms": int(h1.timestamp),
             "p1": float(h1.high),
@@ -148,7 +135,16 @@ def maybe_append_daily_batch(
     batches = load_batches(raw)
     last_gen = store.get_meta(conn, gen_key)
     last_ms = int(last_gen) if last_gen and str(last_gen).isdigit() else 0
-    if last_ms > 0 and now_ms - last_ms < GENERATION_INTERVAL_MS:
+    needs_schema_refresh = bool(
+        batches
+        and isinstance(batches[-1], dict)
+        and "window_start_ms" not in batches[-1]
+    )
+    if (
+        last_ms > 0
+        and now_ms - last_ms < GENERATION_INTERVAL_MS
+        and not needs_schema_refresh
+    ):
         return batches
     batch = build_batch_from_1h_candles(candles_1h, now_ms=now_ms, batch_ms=now_ms)
     if batch is None:

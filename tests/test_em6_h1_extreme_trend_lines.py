@@ -5,10 +5,12 @@ from __future__ import annotations
 import unittest
 
 from signal_engine.live.em6_bybit.h1_extreme_trend_lines import (
-    MIN_BARS_BETWEEN_EXTREMES,
+    MIN_CANDLES_BETWEEN_EXTREMES,
     append_batch,
     build_batch_from_1h_candles,
+    _pick_two_separated_extremes,
 )
+from signal_engine.state import Bar
 
 
 class TestH1ExtremeTrendLines(unittest.TestCase):
@@ -50,20 +52,31 @@ class TestH1ExtremeTrendLines(unittest.TestCase):
         self.assertNotEqual(hl["t1_ms"], hl["t2_ms"])
         self.assertGreater(hl["p1"], 0)
         self.assertGreater(ll["p1"], 0)
+        self.assertIn("window_start_ms", batch)
+        p1, p2 = sorted([hl["p1"], hl["p2"]], reverse=True)
+        self.assertAlmostEqual(p1, 150.0, places=2)
+        self.assertAlmostEqual(p2, 140.0, places=2)
 
-    def test_highs_skip_neighbors_require_gap(self) -> None:
-        candles = self._candles(50)
-        candles[6]["high"] = candles[5]["high"] + 1
-        now_ms = candles[-1]["timestamp"] + 3_600_000
-        batch = build_batch_from_1h_candles(candles, now_ms=now_ms)
-        self.assertIsNotNone(batch)
-        assert batch is not None
-        hl = batch["high_line"]
-        idx = {c["timestamp"]: i for i, c in enumerate(candles)}
-        i1 = idx[hl["t1_ms"]]
-        i2 = idx[hl["t2_ms"]]
-        gap = abs(i2 - i1) - 1
-        self.assertGreaterEqual(gap, MIN_BARS_BETWEEN_EXTREMES)
+    def test_skips_adjacent_highs(self) -> None:
+        bars = []
+        t0 = 1_700_000_000_000
+        for i in range(48):
+            hi = 100.0
+            lo = 99.0
+            if i in (10, 11):
+                hi = 200.0
+            elif i == 30:
+                hi = 180.0
+            bars.append(Bar(t0 + i * 3_600_000, 100.0, hi, lo, 100.0, 0.0))
+        pair = _pick_two_separated_extremes(bars, high=True)
+        self.assertIsNotNone(pair)
+        assert pair is not None
+        ts = sorted(b.timestamp for b in pair)
+        gap_candles = (ts[1] - ts[0]) // 3_600_000 - 1
+        self.assertGreaterEqual(gap_candles, MIN_CANDLES_BETWEEN_EXTREMES)
+        highs = sorted((pair[0].high, pair[1].high), reverse=True)
+        self.assertEqual(highs[0], 200.0)
+        self.assertEqual(highs[1], 180.0)
 
     def test_append_batch_dedup(self) -> None:
         b = {"batch_ms": 123, "high_line": {}, "low_line": {}}
