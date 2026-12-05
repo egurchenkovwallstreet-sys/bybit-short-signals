@@ -46,7 +46,7 @@ class TestH1ExtremeTrendLines(unittest.TestCase):
         batch = build_batch_from_1h_candles(candles, now_ms=now_ms)
         self.assertIsNotNone(batch)
         assert batch is not None
-        self.assertEqual(batch["window_bars"], 168)
+        self.assertEqual(batch["window_bars"], 80)
         hl = batch["high_line"]
         ll = batch["low_line"]
         self.assertNotEqual(hl["t1_ms"], hl["t2_ms"])

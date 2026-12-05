@@ -3076,7 +3076,7 @@
     const sEnd = chartTimeToSec(last.time);
     let sStart = s1;
     const wStart = Number(batch?.window_start_ms ?? 0);
-    const lookback = Number(batch?.window_bars ?? batch?.window_hours ?? 168);
+    const lookback = Number(batch?.window_bars ?? batch?.window_hours ?? 80);
     if (wStart > 0) {
       sStart = chartTimeToSec(candleTime(wStart, iv));
     } else if (bars.length >= lookback) {

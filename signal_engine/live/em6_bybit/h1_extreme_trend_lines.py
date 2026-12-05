@@ -1,4 +1,4 @@
-"""1h тренд-линии по двум экстремумам за 168 свечей; новая пачка раз в 24h."""
+"""1h тренд-линии по двум экстремумам за 80 свечей; новая пачка раз в 24h."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 from signal_engine.state import Bar
 from signal_engine.swing_highs import closed_bars
 
-WINDOW_BARS = 168
+WINDOW_BARS = 80
 GENERATION_INTERVAL_MS = 24 * 3_600_000
 # Между двумя экстремумами — не меньше N свечей (не соседние пики).
 MIN_CANDLES_BETWEEN_EXTREMES = 10
