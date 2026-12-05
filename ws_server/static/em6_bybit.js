@@ -496,6 +496,67 @@
   }
 
   /** DOM: баланс, доходность, uPnL — после единого reconcileSummaryFinancials. */
+  const LIVE_OPEN_SUMMARY_KEYS = [
+    "wallet_usdt",
+    "wallet_equity",
+    "wallet_available",
+    "total_unrealised_pnl",
+    "nb1_unrealised_pnl",
+    "nb2_unrealised_pnl",
+    "nb1_open_trades",
+    "nb2_open_trades",
+    "nb1_performance",
+    "nb2_performance",
+    "nb1_period_unreal_open",
+    "nb2_period_unreal_open",
+    "session_pnl_usd",
+    "open_trades",
+    "exchange_open_positions",
+  ];
+
+  /** Быстрый снимок позиций: обновить uPnL в NB1/NB2 без перерисовки досок. */
+  function applyLiveOpenSnapshot(raw) {
+    if (!raw) return;
+    initEm6BoardShells();
+    const data = stabilizeBoardSnapshot(raw);
+    if (!lastData?.summary) {
+      applySnapshotPayload(raw);
+      return;
+    }
+    lastData.open_trades = data.open_trades || [];
+    lastData.nb2_open_trades = data.nb2_open_trades || [];
+    lastData._financialsTrustSummaryUnreal = data._financialsTrustSummaryUnreal;
+    const s0 = lastData.summary;
+    const s1 = data.summary || {};
+    for (const k of LIVE_OPEN_SUMMARY_KEYS) {
+      if (s1[k] !== undefined) s0[k] = s1[k];
+    }
+    reconcileSummaryFinancials(lastData);
+    patchLiveFinancialsDom(lastData);
+    patchOpenTableLiveCols(document.getElementById("em6b-open"), lastData.open_trades);
+    patchOpenTableLiveCols(
+      document.getElementById("em6b-nb2-open"),
+      lastData.nb2_open_trades
+    );
+  }
+
+  let liveOpenPollTimer = null;
+  const LIVE_OPEN_POLL_MS = 1000;
+
+  function startEm6LiveOpenPoll() {
+    if (liveOpenPollTimer) return;
+    liveOpenPollTimer = setInterval(async () => {
+      const view = document.getElementById("view-em6-bybit");
+      if (!view || view.hidden) return;
+      try {
+        const r = await fetch("/api/em6-bybit/snapshot?live_open=1");
+        if (r.ok) applyLiveOpenSnapshot(await r.json());
+      } catch {
+        /* ignore */
+      }
+    }, LIVE_OPEN_POLL_MS);
+  }
+
   function patchLiveFinancialsDom(data) {
     if (!data?.summary) return;
     reconcileSummaryFinancials(data);
@@ -3911,11 +3972,13 @@
       initEm6BoardShells();
       fetchFallback();
       startEm6CandleWarmLoop();
+      startEm6LiveOpenPoll();
     },
   };
 
   initEm6BoardShells();
   startEm6CandleWarmLoop();
+  startEm6LiveOpenPoll();
 
   setInterval(() => {
     const view = document.getElementById("view-em6-bybit");

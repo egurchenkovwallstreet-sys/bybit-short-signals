@@ -9,7 +9,11 @@ import time
 from typing import Any
 
 import config
-from signal_engine.live.em6_bybit.board import merge_public_snapshot, snapshot_from_db_fallback
+from signal_engine.live.em6_bybit.board import (
+    merge_public_snapshot,
+    refresh_open_financials_snapshot,
+    snapshot_from_db_fallback,
+)
 
 _UI_SNAPSHOT_TTL_SEC = 0.75
 _ui_lock = threading.Lock()
@@ -90,14 +94,29 @@ def snapshot_for_ui(
     engine_cache: dict[str, Any] | None,
     *,
     force_refresh: bool = False,
+    refresh_open: bool = False,
 ) -> dict[str, Any]:
-    """Тяжёлый merge с Bybit — кэш + singleflight, иначе UI висит на «подключение…»."""
+    """Тяжёлый merge с Bybit — кэш + singleflight; refresh_open — только uPnL/позиции."""
     global _ui_merging, _ui_payload, _ui_payload_at
     src = engine_cache if engine_cache else engine_cache_from_redis()
     now = time.monotonic()
     with _ui_cond:
         if (
+            refresh_open
+            and not force_refresh
+            and _ui_payload is not None
+            and not _ui_merging
+        ):
+            try:
+                payload = refresh_open_financials_snapshot(_ui_payload)
+            except Exception:
+                payload = None
+            if payload is not None:
+                _ui_payload = payload
+                return copy.deepcopy(payload)
+        if (
             not force_refresh
+            and not refresh_open
             and _ui_payload is not None
             and now - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
         ):
@@ -106,13 +125,21 @@ def snapshot_for_ui(
             _ui_cond.wait(timeout=120.0)
             if (
                 not force_refresh
+                and not refresh_open
                 and _ui_payload is not None
                 and time.monotonic() - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
             ):
                 return copy.deepcopy(_ui_payload)
         _ui_merging = True
     try:
-        payload = merge_public_snapshot(src)
+        if (
+            refresh_open
+            and not force_refresh
+            and _ui_payload is not None
+        ):
+            payload = refresh_open_financials_snapshot(_ui_payload)
+        else:
+            payload = merge_public_snapshot(src)
     finally:
         with _ui_cond:
             _ui_payload = payload

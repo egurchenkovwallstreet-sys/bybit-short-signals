@@ -301,9 +301,10 @@ class Hub:
             if em6_dirty or em6_tick:
                 cache = self.em6_bybit.view()
                 refresh = em6_dirty
+                live_open = em6_tick and not em6_dirty
                 em6_payload = await asyncio.to_thread(
-                    lambda c=cache, r=refresh: snapshot_for_ui(
-                        c, force_refresh=r
+                    lambda c=cache, r=refresh, lo=live_open: snapshot_for_ui(
+                        c, force_refresh=r, refresh_open=lo
                     )
                 )
                 self._last_em6_push = now
