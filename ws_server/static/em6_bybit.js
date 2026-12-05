@@ -803,11 +803,7 @@
     if (statsEl && statsEl.dataset.built === "1") {
       patchPerfBlocks(s, statsEl);
     }
-    patchOpenTableLiveCols(document.getElementById("em6b-open"), data.open_trades);
-    patchOpenTableLiveCols(
-      document.getElementById("em6b-nb2-open"),
-      data.nb2_open_trades
-    );
+    patchAllOpenTradeTables(data);
   }
 
   function stabilizeBoardSnapshot(incoming) {
@@ -843,21 +839,14 @@
     const prevOpenTotal =
       (Array.isArray(prevOpen) ? prevOpen.length : 0) +
       (Array.isArray(prevNb2Open) ? prevNb2Open.length : 0);
-    const holdOpens =
-      nextOpenTotal === 0 &&
-      prevOpenTotal > 0 &&
-      openN > 0 &&
-      boardOpenHoldBusy(summary);
-    if (holdOpens) {
-      out.open_trades = Array.isArray(prevOpen) ? prevOpen : [];
-      out.nb2_open_trades = Array.isArray(prevNb2Open) ? prevNb2Open : [];
-      out._financialsTrustSummaryUnreal = true;
-    } else {
-      out._financialsTrustSummaryUnreal = false;
-      boardListsStable.open_trades = nextOpen;
-      boardListsStable.nb2_open_trades = nextNb2Open;
-      out.open_trades = nextOpen;
-      out.nb2_open_trades = nextNb2Open;
+    out._financialsTrustSummaryUnreal = false;
+    boardListsStable.open_trades = nextOpen;
+    boardListsStable.nb2_open_trades = nextNb2Open;
+    out.open_trades = nextOpen;
+    out.nb2_open_trades = nextNb2Open;
+    if (Array.isArray(incoming.nb3_open_trades)) {
+      out.nb3_open_trades = incoming.nb3_open_trades;
+      boardListsStable.nb3_open_trades = incoming.nb3_open_trades;
     }
     repartitionTradesByLine(out);
     return out;
@@ -2474,19 +2463,52 @@
     return { bars, bars5 };
   }
 
+  const PRETENDER_CHART_PREFETCH_LIMIT = 10;
+
+  /** Первые N монет в порядке колонок UI (не весь список претендентов). */
+  function firstCandidateSymbolsFromPanels(flat, columns, limit) {
+    const ordered = [];
+    const seen = new Set();
+    const push = (sym) => {
+      const s = String(sym || "");
+      if (!s || seen.has(s)) return;
+      seen.add(s);
+      ordered.push(s);
+    };
+    for (const col of columns || []) {
+      for (const c of col.candidates || []) push(c.symbol);
+      if (ordered.length >= limit) return ordered.slice(0, limit);
+    }
+    for (const c of flat || []) {
+      push(c.symbol);
+      if (ordered.length >= limit) return ordered.slice(0, limit);
+    }
+    return ordered.slice(0, limit);
+  }
+
   function collectPrefetchCandidateSymbols(data) {
+    const n = PRETENDER_CHART_PREFETCH_LIMIT;
     const out = new Set();
-    for (const c of data?.candidates || []) {
-      if (c?.symbol) out.add(c.symbol);
+    for (const sym of firstCandidateSymbolsFromPanels(
+      data?.candidates,
+      data?.candidate_columns,
+      n
+    )) {
+      out.add(sym);
     }
-    for (const c of data?.nb2_candidates || []) {
-      if (c?.symbol) out.add(c.symbol);
+    for (const sym of firstCandidateSymbolsFromPanels(
+      data?.nb2_candidates,
+      data?.nb2_columns,
+      n
+    )) {
+      out.add(sym);
     }
-    for (const c of data?.triple_stoch_candidates || []) {
-      if (c?.symbol) out.add(c.symbol);
-    }
-    for (const c of data?.quad_stoch_candidates || []) {
-      if (c?.symbol) out.add(c.symbol);
+    for (const sym of firstCandidateSymbolsFromPanels(
+      data?.nb3_candidates,
+      data?.nb3_candidate_columns,
+      n
+    )) {
+      out.add(sym);
     }
     return [...out];
   }
@@ -2552,11 +2574,69 @@
     }
   }
 
-  /** Открытые — все TF, приоритет 0; претенденты — все TF, приоритет 1. */
+  const LIVE_SUMMARY_ALWAYS_FRESH_KEYS = [
+    "wallet_usdt",
+    "wallet_equity",
+    "wallet_available",
+    "total_unrealised_pnl",
+    "nb1_unrealised_pnl",
+    "nb2_unrealised_pnl",
+    "nb3_unrealised_pnl",
+    "nb1_open_trades",
+    "nb2_open_trades",
+    "nb3_open_trades",
+    "open_trades",
+    "exchange_open_positions",
+    "session_pnl_usd",
+    "wallet_equity_day_delta",
+    "wallet_equity_day_baseline",
+    "nb1_performance",
+    "nb2_performance",
+    "nb1_period_unreal_open",
+    "nb2_period_unreal_open",
+    "performance",
+  ];
+
+  /** Сделки и деньги — всегда с последнего пакета с сервера; списки претендентов могут «держаться». */
+  function applyFreshLiveTradingLayer(out, fresh) {
+    if (!out || !fresh?.summary) return;
+    for (const k of LIVE_SUMMARY_ALWAYS_FRESH_KEYS) {
+      if (fresh.summary[k] !== undefined) out.summary[k] = fresh.summary[k];
+    }
+    for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
+      if (!Array.isArray(fresh[key])) continue;
+      out[key] = fresh[key];
+      boardListsStable[key] = fresh[key];
+    }
+    out._financialsTrustSummaryUnreal = false;
+    repartitionTradesByLine(out);
+  }
+
+  function patchAllOpenTradeTables(data) {
+    patchOpenTableLiveCols(document.getElementById("em6b-open"), data.open_trades);
+    patchOpenTableLiveCols(
+      document.getElementById("em6b-nb2-open"),
+      data.nb2_open_trades
+    );
+    patchOpenTableLiveCols(
+      document.getElementById("em6b-nb3-open"),
+      data.nb3_open_trades
+    );
+  }
+
+  /** Открытые — все TF, приоритет 0; претенденты (макс 10/стратегия) — приоритет 1. */
   function scheduleEm6CandlePrefetch(data, { refreshStale = false } = {}) {
     if (!data || !isNwMode(data)) return;
     const openSyms = [
-      ...new Set((data.open_trades || []).map((t) => t.symbol).filter(Boolean)),
+      ...new Set(
+        [
+          ...(data.open_trades || []),
+          ...(data.nb2_open_trades || []),
+          ...(data.nb3_open_trades || []),
+        ]
+          .map((t) => t.symbol)
+          .filter(Boolean)
+      ),
     ];
     const openSet = new Set(openSyms);
     const candSyms = collectPrefetchCandidateSymbols(data).filter(
@@ -4264,6 +4344,7 @@
     if (!raw) return;
     initEm6BoardShells();
     const data = stabilizeBoardSnapshot(raw);
+    applyFreshLiveTradingLayer(data, raw);
     reconcileSummaryFinancials(data);
     preserveUiScroll(() => {
       if (isNwMode(data) && !lastData) {
@@ -4287,6 +4368,13 @@
   }
 
   function onSnapshot(payload) {
+    const raw = payload && payload.data ? payload.data : payload;
+    if (raw?.summary && lastData) {
+      applyFreshLiveTradingLayer(lastData, raw);
+      reconcileSummaryFinancials(lastData);
+      patchLiveFinancialsDom(lastData);
+      patchAllOpenTradeTables(lastData);
+    }
     snapshotPending = payload;
     if (snapshotApplyTimer) return;
     snapshotApplyTimer = setTimeout(() => {

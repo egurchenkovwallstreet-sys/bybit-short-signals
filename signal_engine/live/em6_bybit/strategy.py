@@ -3857,7 +3857,11 @@ class Em6BybitStrategy:
             self._last_candidate_ms = now_ms
             self._tick_candidates(states, now_ms, on_exchange)
 
-        sync_gap = 15_000 if self._journal_has_pending_sync() else 60_000
+        sync_gap = (
+            config.EM6_BYBIT_JOURNAL_SYNC_MS_PENDING
+            if self._journal_has_pending_sync()
+            else config.EM6_BYBIT_JOURNAL_SYNC_MS
+        )
         if self._last_journal_sync_ms < 0 or now_ms - self._last_journal_sync_ms >= sync_gap:
             self._last_journal_sync_ms = now_ms
             self._sync_closed_journal_from_exchange()

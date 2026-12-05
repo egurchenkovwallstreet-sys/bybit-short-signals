@@ -481,6 +481,11 @@ EM6_BYBIT_WATCH_RANK_REFRESH_MS = _env_int("EM6_BYBIT_WATCH_RANK_REFRESH_MS", 3_
 EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
 # Кэш closed PnL с Demo API для вкладки (не дёргать get_closed_pnl каждый тик).
 EM6_BYBIT_CLOSED_CACHE_SEC = _env_int("EM6_BYBIT_CLOSED_CACHE_SEC", 30)
+# Сверка закрытых сделок с биржей (не открытые): реже = меньше нагрузка на UI/API.
+EM6_BYBIT_JOURNAL_SYNC_MS = _env_int("EM6_BYBIT_JOURNAL_SYNC_MS", 120_000)
+EM6_BYBIT_JOURNAL_SYNC_MS_PENDING = _env_int(
+    "EM6_BYBIT_JOURNAL_SYNC_MS_PENDING", 45_000
+)
 # На доске и в журнале: закрытые старше N часов не показывать (purge — отдельный скрипт).
 EM6_BYBIT_CLOSED_RETENTION_HOURS = _env_int("EM6_BYBIT_CLOSED_RETENTION_HOURS", 48)
 # Закрытые на доске/статистике: только сделки e6b- после этого момента (0 = meta в БД).
