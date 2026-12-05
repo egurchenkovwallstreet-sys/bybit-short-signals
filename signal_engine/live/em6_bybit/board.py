@@ -10,6 +10,7 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.history import (
+    attach_wallet_equity_day_baseline,
     closed_stats_source_from_rows,
     load_closed_for_dashboard,
     performance_periods,
@@ -95,6 +96,10 @@ def _attach_wallet_and_performance(
             summary["session_pnl_usd"] = float(total_perf.get("session_pnl_usd") or 0) or None
     except Exception:
         log.exception("em6 bybit: performance periods")
+    try:
+        attach_wallet_equity_day_baseline(summary, equity)
+    except Exception:
+        log.exception("em6 bybit: equity day baseline")
 
 
 def _entry_json_dict(row: dict[str, Any]) -> dict[str, Any]:

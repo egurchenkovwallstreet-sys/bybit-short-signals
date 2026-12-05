@@ -541,6 +541,47 @@ def _synced_closed_rows(closed: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def moscow_date_key(now_ms: int) -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("Europe/Moscow")
+    now = datetime.fromtimestamp(now_ms / 1000.0, tz=tz)
+    return now.strftime("%Y-%m-%d")
+
+
+def attach_wallet_equity_day_baseline(
+    summary: dict[str, Any],
+    equity: float,
+    *,
+    now_ms: int | None = None,
+) -> None:
+    """Equity на первом тике календарного дня (МСК) → подсветка баланса в UI."""
+    eq = round(float(equity), 2)
+    if eq <= 0:
+        return
+    now_ms = now_ms or int(time.time() * 1000)
+    day_key = moscow_date_key(now_ms)
+    meta_key = f"wallet_equity_msk_day_open:{day_key}"
+    store = Em6BybitStore()
+    conn = store.open()
+    try:
+        raw = store.get_meta(conn, meta_key)
+        if raw is None:
+            baseline = eq
+            store.set_meta(conn, meta_key, f"{baseline:.2f}")
+        else:
+            try:
+                baseline = round(float(raw), 2)
+            except (TypeError, ValueError):
+                baseline = eq
+                store.set_meta(conn, meta_key, f"{baseline:.2f}")
+        summary["wallet_equity_day_baseline"] = baseline
+        summary["wallet_equity_day_delta"] = round(eq - baseline, 2)
+    finally:
+        conn.close()
+
+
 def _moscow_period_starts_ms(now_ms: int) -> tuple[int, int, int]:
     from datetime import datetime, timedelta
     from zoneinfo import ZoneInfo

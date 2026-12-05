@@ -12,6 +12,7 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker, stop_command_ok
 from signal_engine.live.em6_bybit.history import (
+    attach_wallet_equity_day_baseline,
     closed_stats_source_from_rows,
     load_closed_for_dashboard,
     performance_periods,
@@ -3621,8 +3622,7 @@ class Em6BybitStrategy:
             label = "NW Envelope · Bybit Demo · 1h"
         else:
             label = "EMA6 Bybit Demo"
-        return {
-            "summary": {
+        snap_summary = {
                 "label": label,
                 "entry_mode": config.EM6_BYBIT_ENTRY_MODE,
                 "wallet_usdt": wallet_bal,
@@ -3707,7 +3707,15 @@ class Em6BybitStrategy:
                 if self.broker.configured() and closed_from_exchange
                 else ("bybit_wallet" if self.broker.configured() else "local"),
                 "closed_stats_source": closed_stats_source_from_rows(closed),
-            },
+        }
+        try:
+            attach_wallet_equity_day_baseline(
+                snap_summary, float(snap_summary["wallet_equity"]), now_ms=now_ms
+            )
+        except Exception:
+            log.exception("em6 bybit: equity day baseline")
+        return {
+            "summary": snap_summary,
             "candidates": cand_rows,
             "candidate_columns": columns,
             "triple_stoch_candidates": triple_stoch_rows,

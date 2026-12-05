@@ -24,6 +24,19 @@
     return "flat";
   };
 
+  /** Баланс: зелёный/красный vs equity на начало суток (МСК), не uPnL. */
+  const equityDayHighlightClass = (summary, equity) => {
+    const s = summary || {};
+    const base = Number(s.wallet_equity_day_baseline ?? 0);
+    if (base > 0) {
+      const delta = Number(s.wallet_equity_day_delta);
+      if (Number.isFinite(delta)) return pnlClass(delta);
+      const eq = Number(equity);
+      if (eq > 0) return pnlClass(eq - base);
+    }
+    return "";
+  };
+
   const sideLabel = (side) => {
     if (side === "long") return '<span class="em6b-side em6b-long">LONG</span>';
     if (side === "short") return '<span class="em6b-side em6b-short">SHORT</span>';
@@ -222,7 +235,7 @@
         ? Number(s.wallet_equity)
         : walletUsdt + pnlOpen;
     if (el && summaryLayoutReady()) {
-      const equityCls = `value em6b-patch-equity ${pnlClass(pnlOpen)}`;
+      const equityCls = `value em6b-patch-equity ${equityDayHighlightClass(s, equity)}`;
       const eqNode = el.querySelector(".em6b-patch-equity");
       if (eqNode) {
         const eqText = equity > 0 ? `$${num(equity)}` : "—";
@@ -1082,7 +1095,7 @@
     const metricsCards = buildGeneralMetricsCards(data);
     el.innerHTML = `
       <div class="em6b-balance-band">
-        <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${pnlClass(pnlOpen)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src || " "}</span></div>
+        <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${equityDayHighlightClass(s, equity)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src || " "}</span></div>
       </div>
       <div class="em6b-metrics-band paper-cards">${metricsCards}</div>
     `;
