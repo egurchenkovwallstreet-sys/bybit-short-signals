@@ -281,6 +281,38 @@
     };
   }
 
+  function lineUpnlFromOpenRows(data, line) {
+    const rows =
+      line === "nb2" ? data?.nb2_open_trades || [] : data?.open_trades || [];
+    return (
+      Math.round(
+        rows.reduce((a, r) => a + (Number(r?.unrealised_pnl) || 0), 0) * 100
+      ) / 100
+    );
+  }
+
+  /** Карточки uPnL = сумма колонки uPnL в таблице открытых (единый источник). */
+  function syncSummaryUnrealFromOpenRows(data) {
+    if (!data?.summary || data._financialsTrustSummaryUnreal) return;
+    const rowN =
+      (data.open_trades?.length || 0) + (data.nb2_open_trades?.length || 0);
+    if (rowN === 0) return;
+    const u = sumOpenUnrealisedFromRows(data);
+    data.summary.nb1_unrealised_pnl = u.nb1;
+    data.summary.nb2_unrealised_pnl = u.nb2;
+    data.summary.total_unrealised_pnl = u.total;
+    if (Number(data.summary.wallet_usdt) > 0) {
+      data.summary.wallet_equity = liveEquityFromSummary(data.summary);
+    }
+  }
+
+  function em6NvTabVisible() {
+    const view = document.getElementById("view-em6-bybit");
+    if (!view || view.hidden) return false;
+    const tab = document.querySelector('.tab[data-tab="em6-bybit"]');
+    return !tab || tab.classList.contains("active");
+  }
+
   function periodRealizedUsd(p) {
     if (!p) return 0;
     let r = Number(p.realized_pnl_usd);
@@ -427,13 +459,7 @@
       Number(s.open_trades) ||
       Number(s.nb1_open_trades ?? 0) + Number(s.nb2_open_trades ?? 0) ||
       rowN;
-    const u = sumOpenUnrealisedFromRows(data);
     const trustSummaryUnreal = !!data._financialsTrustSummaryUnreal;
-    const snapNb1 = Number(s.nb1_unrealised_pnl ?? 0);
-    const snapNb2 = Number(s.nb2_unrealised_pnl ?? 0);
-    const snapTotal = Number(s.total_unrealised_pnl ?? snapNb1 + snapNb2);
-    const fromExchange =
-      s.data_source === "bybit" || s.data_source === "bybit_wallet";
     if (openCount === 0 && rowN === 0) {
       s.total_unrealised_pnl = 0;
       s.nb1_unrealised_pnl = 0;
@@ -441,26 +467,7 @@
     } else if (trustSummaryUnreal) {
       /* held open rows during scan — uPnL уже в summary с Bybit */
     } else {
-      const rowDrift =
-        Math.abs(u.nb1 - snapNb1) + Math.abs(u.nb2 - snapNb2) > 0.08;
-      const useSnapshotUnreal =
-        fromExchange && rowDrift && (rowN > 0 || openCount > 0);
-      if (useSnapshotUnreal) {
-        s.nb1_unrealised_pnl = snapNb1;
-        s.nb2_unrealised_pnl = snapNb2;
-        s.total_unrealised_pnl = Math.round(snapTotal * 100) / 100;
-      } else if (rowN > 0) {
-        s.total_unrealised_pnl = u.total;
-        s.nb1_unrealised_pnl = u.nb1;
-        s.nb2_unrealised_pnl = u.nb2;
-        const nb1Rows = (data.open_trades || []).length;
-        const nb2Rows = (data.nb2_open_trades || []).length;
-        if (nb1Rows > 0) s.nb1_unrealised_pnl = u.nb1;
-        if (nb2Rows > 0) s.nb2_unrealised_pnl = u.nb2;
-        if (nb1Rows + nb2Rows > 0) {
-          s.total_unrealised_pnl = Math.round((u.nb1 + u.nb2) * 100) / 100;
-        }
-      }
+      syncSummaryUnrealFromOpenRows(data);
     }
     s.wallet_equity = liveEquityFromSummary(s);
     const unreal = Number(s.total_unrealised_pnl || 0);
@@ -541,14 +548,14 @@
     "exchange_open_positions",
   ];
 
-  /** Прямое обновление карточек uPnL NB1/NB2 (без полного rebuild). */
   function patchLineUpnlCards(data) {
-    const s = data?.summary;
-    if (!s) return;
+    if (!data) return;
     for (const line of ["nb1", "nb2"]) {
       const tag = line;
-      const upnl = line === "nb1" ? Number(s.nb1_unrealised_pnl ?? 0) : Number(s.nb2_unrealised_pnl ?? 0);
-      const root = document.getElementById(strategyStatsBodyId(line));
+      const upnl = lineUpnlFromOpenRows(data, line);
+      const root = document.getElementById(
+        line === "nb2" ? "em6b-nb2-stats-body" : "em6b-nb1-stats-body"
+      );
       if (!root) continue;
       const node = root.querySelector(`.em6b-patch-upnl-${tag}`);
       if (!node) continue;
@@ -557,6 +564,24 @@
       if (node.textContent !== text) node.textContent = text;
       if (node.className !== cls) node.className = cls;
     }
+  }
+
+  function flushLiveUpnlUi(data) {
+    if (!data?.summary) return;
+    syncSummaryUnrealFromOpenRows(data);
+    recomputeLivePerformance(data.summary);
+    patchLineUpnlCards(data);
+    patchStrategyStats(data, "nb1");
+    patchStrategyStats(data, "nb2");
+    const statsEl = document.getElementById("em6b-stats-body");
+    if (statsEl && statsEl.dataset.built === "1") {
+      patchPerfBlocks(data.summary, statsEl);
+    }
+    patchOpenTableLiveCols(document.getElementById("em6b-open"), data.open_trades);
+    patchOpenTableLiveCols(
+      document.getElementById("em6b-nb2-open"),
+      data.nb2_open_trades
+    );
   }
 
   /** Живые позиции с API: без stabilize/hold — summary Bybit авторитетен. */
@@ -580,13 +605,7 @@
 
   function applyLiveOpenFinancials(data) {
     if (!data?.summary) return;
-    recomputeLivePerformance(data.summary);
-    patchLineUpnlCards(data);
-    patchLiveStrategyStatsAll(data);
-    const statsEl = document.getElementById("em6b-stats-body");
-    if (statsEl && statsEl.dataset.built === "1") {
-      patchPerfBlocks(data.summary, statsEl);
-    }
+    flushLiveUpnlUi(data);
     const el = document.getElementById("em6b-summary");
     if (el && summaryLayoutReady()) {
       const equity = liveEquityFromSummary(data.summary);
@@ -604,11 +623,6 @@
         if (upnlNode.className !== upnlCls) upnlNode.className = upnlCls;
       }
     }
-    patchOpenTableLiveCols(document.getElementById("em6b-open"), data.open_trades);
-    patchOpenTableLiveCols(
-      document.getElementById("em6b-nb2-open"),
-      data.nb2_open_trades
-    );
   }
 
   /** Быстрый снимок позиций: uPnL в NB1/NB2 как в таблице открытых. */
@@ -631,19 +645,30 @@
   function startEm6LiveOpenPoll() {
     if (liveOpenPollTimer) return;
     liveOpenPollTimer = setInterval(() => {
-      const view = document.getElementById("view-em6-bybit");
-      if (!view || view.hidden || liveOpenPollInFlight) return;
+      if (!em6NvTabVisible() || liveOpenPollInFlight) return;
       liveOpenPollInFlight = true;
-      fetch("/api/em6-bybit/snapshot?live_open=1")
+      const ctrl = new AbortController();
+      const abortTimer = setTimeout(() => ctrl.abort(), 12_000);
+      fetch("/api/em6-bybit/snapshot?live_open=1", { signal: ctrl.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((raw) => {
           if (raw) applyLiveOpenSnapshot(raw);
         })
         .catch(() => {})
         .finally(() => {
+          clearTimeout(abortTimer);
           liveOpenPollInFlight = false;
         });
     }, LIVE_OPEN_POLL_MS);
+  }
+
+  let liveUpnlTickTimer = null;
+  function startEm6LiveUpnlTick() {
+    if (liveUpnlTickTimer) return;
+    liveUpnlTickTimer = setInterval(() => {
+      if (!em6NvTabVisible() || !lastData?.summary) return;
+      flushLiveUpnlUi(lastData);
+    }, 400);
   }
 
   function patchLiveFinancialsDom(data) {
@@ -1265,9 +1290,13 @@
     const closedN = nb1
       ? Number(s.nb1_closed_trades ?? closedFromTable?.n ?? 0)
       : Number(s.nb2_closed_trades ?? closedFromTable?.n ?? 0);
-    const upnl = nb1
-      ? Number(s.nb1_unrealised_pnl ?? 0)
-      : Number(s.nb2_unrealised_pnl ?? 0);
+    const rowUpnl = lineUpnlFromOpenRows(data, line);
+    const upnl =
+      (line === "nb1" ? (data?.open_trades?.length || 0) : (data?.nb2_open_trades?.length || 0)) > 0
+        ? rowUpnl
+        : nb1
+          ? Number(s.nb1_unrealised_pnl ?? 0)
+          : Number(s.nb2_unrealised_pnl ?? 0);
     const pnlClosed = nb1
       ? Number(s.nb1_pnl_closed ?? 0)
       : Number(s.nb2_pnl_closed ?? 0);
@@ -1331,7 +1360,12 @@
     };
     setVal(`.em6b-patch-open-${tag}`, String(meta.openN), null);
     setVal(`.em6b-patch-closed-${tag}`, String(meta.closedN), null);
-    setVal(`.em6b-patch-upnl-${tag}`, `$${num(meta.upnl)}`, pnlClass(meta.upnl));
+    const cardUpnl = lineUpnlFromOpenRows(data, line);
+    const upnlDisp =
+      (line === "nb1" ? data?.open_trades?.length : data?.nb2_open_trades?.length) > 0
+        ? cardUpnl
+        : meta.upnl;
+    setVal(`.em6b-patch-upnl-${tag}`, `$${num(upnlDisp)}`, pnlClass(upnlDisp));
     setVal(
       `.em6b-patch-pnl-closed-${tag}`,
       `$${num(meta.pnlClosed)}`,
@@ -4031,6 +4065,7 @@
       renderNb2Panels(data);
       renderTables(data);
       patchLiveFinancialsDom(data);
+      flushLiveUpnlUi(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();
       if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
@@ -4067,12 +4102,14 @@
       fetchFallback();
       startEm6CandleWarmLoop();
       startEm6LiveOpenPoll();
+      startEm6LiveUpnlTick();
     },
   };
 
   initEm6BoardShells();
   startEm6CandleWarmLoop();
   startEm6LiveOpenPoll();
+  startEm6LiveUpnlTick();
 
   setInterval(() => {
     const view = document.getElementById("view-em6-bybit");
