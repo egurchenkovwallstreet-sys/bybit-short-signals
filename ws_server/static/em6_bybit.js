@@ -24,31 +24,28 @@
     return "flat";
   };
 
-  const dayOpenEquityBaseline = (summary, equity) => {
+  /** Цвет баланса = та же «День» PnL, что в карточке доходности (после reconcile). */
+  const equityDayHighlightClass = (summary) => {
     const s = summary || {};
-    const eq = Number(equity ?? s.wallet_equity ?? 0);
-    let base = Number(s.wallet_equity_day_baseline ?? 0);
-    if (!(base > 0) && eq > 0) {
-      const day = s.performance?.day || {};
-      const realized = Number(
-        day.realized_pnl_usd ?? day.pnl_usd ?? 0
-      );
-      const unreal = Number(s.total_unrealised_pnl || 0);
-      if (Number.isFinite(realized)) {
-        base = eq - realized;
-      }
-    }
-    return { eq, base };
-  };
-
-  /** Баланс: зелёный если выше 00:00 МСК, красный если ниже (не uPnL). */
-  const equityDayHighlightClass = (summary, equity) => {
-    const { eq, base } = dayOpenEquityBaseline(summary, equity);
-    if (!(eq > 0) || !(base > 0)) return "";
-    if (eq > base + 0.004) return "pos";
-    if (eq < base - 0.004) return "neg";
+    const dayPnl = Number(
+      s.performance?.day?.pnl_usd ?? s.wallet_equity_day_delta ?? NaN
+    );
+    if (!Number.isFinite(dayPnl)) return "";
+    if (dayPnl > 0.004) return "pos";
+    if (dayPnl < -0.004) return "neg";
     return "flat";
   };
+
+  function liveEquityFromSummary(summary) {
+    const s = summary || {};
+    const walletUsdt = Number(s.wallet_usdt ?? 0);
+    const unreal = Number(s.total_unrealised_pnl || 0);
+    if (walletUsdt > 0) {
+      return Math.round((walletUsdt + unreal) * 100) / 100;
+    }
+    const eq = Number(s.wallet_equity ?? 0);
+    return eq > 0 ? eq : 0;
+  }
 
   const sideLabel = (side) => {
     if (side === "long") return '<span class="em6b-side em6b-long">LONG</span>';
@@ -217,9 +214,18 @@
 
   function recomputeLivePerformance(summary) {
     if (!summary) return;
-    const equity = Number(summary.wallet_equity ?? 0);
+    const equity = liveEquityFromSummary(summary);
     if (!(equity > 0)) return;
+    summary.wallet_equity = equity;
     applyLivePerfFromBaselines(summary, "performance", equity);
+    const sessionBase = Number(summary.wallet_baseline_usdt ?? 0);
+    if (sessionBase > 0 && summary.performance?.total) {
+      const sessionPnl = Math.round((equity - sessionBase) * 100) / 100;
+      summary.performance.total.pnl_usd = sessionPnl;
+      summary.performance.total.return_pct =
+        Math.round((10000 * sessionPnl) / sessionBase) / 100;
+      summary.session_pnl_usd = sessionPnl;
+    }
     applyLivePerfFromUnrealOpen(
       summary,
       "nb1_performance",
@@ -276,20 +282,20 @@
       Number(s.nb1_open_trades ?? 0) + Number(s.nb2_open_trades ?? 0) ||
       rowN;
     const u = sumOpenUnrealisedFromRows(data);
-    if (rowN > 0) {
-      s.total_unrealised_pnl = u.total;
-      s.nb1_unrealised_pnl = u.nb1;
-      s.nb2_unrealised_pnl = u.nb2;
-    } else if (openCount === 0) {
+    const trustSummaryUnreal = !!data._financialsTrustSummaryUnreal;
+    if (openCount === 0 && rowN === 0) {
       s.total_unrealised_pnl = 0;
       s.nb1_unrealised_pnl = 0;
       s.nb2_unrealised_pnl = 0;
+    } else if (trustSummaryUnreal) {
+      /* held open rows during scan — uPnL из свежего summary, не из устаревших строк */
+    } else if (rowN > 0) {
+      s.total_unrealised_pnl = u.total;
+      s.nb1_unrealised_pnl = u.nb1;
+      s.nb2_unrealised_pnl = u.nb2;
     }
-    const walletUsdt = Number(s.wallet_usdt ?? 0);
+    s.wallet_equity = liveEquityFromSummary(s);
     const unreal = Number(s.total_unrealised_pnl || 0);
-    if (walletUsdt > 0) {
-      s.wallet_equity = Math.round((walletUsdt + unreal) * 100) / 100;
-    }
     const baseline = Number(s.wallet_baseline_usdt ?? 0);
     if (baseline > 0 && s.wallet_equity > 0) {
       s.session_pnl_usd = Math.round((Number(s.wallet_equity) - baseline) * 100) / 100;
@@ -347,20 +353,16 @@
     }
   }
 
-  /** Баланс, общий/NB1/NB2 uPnL и строки таблиц — один синхронный проход DOM. */
-  function patchLiveFinancialsUnified(data) {
-    if (!data) return;
-    reconcileSummaryFinancials(data);
-    const s = data.summary || {};
+  /** DOM: баланс, доходность, uPnL — после единого reconcileSummaryFinancials. */
+  function patchLiveFinancialsDom(data) {
+    if (!data?.summary) return;
+    const s = data.summary;
     const el = document.getElementById("em6b-summary");
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const walletUsdt = Number(s.wallet_usdt ?? 0);
-    let equity =
-      Number(s.wallet_equity ?? 0) > 0
-        ? Number(s.wallet_equity)
-        : walletUsdt + pnlOpen;
+    const equity = liveEquityFromSummary(s);
     if (el && summaryLayoutReady()) {
-      const equityCls = `value em6b-patch-equity ${equityDayHighlightClass(s, equity)}`;
+      const equityCls = `value em6b-patch-equity ${equityDayHighlightClass(s)}`;
       const eqNode = el.querySelector(".em6b-patch-equity");
       if (eqNode) {
         const eqText = equity > 0 ? `$${num(equity)}` : "—";
@@ -452,14 +454,15 @@
     if (holdOpens) {
       out.open_trades = Array.isArray(prevOpen) ? prevOpen : [];
       out.nb2_open_trades = Array.isArray(prevNb2Open) ? prevNb2Open : [];
+      out._financialsTrustSummaryUnreal = true;
     } else {
+      out._financialsTrustSummaryUnreal = false;
       boardListsStable.open_trades = nextOpen;
       boardListsStable.nb2_open_trades = nextNb2Open;
       out.open_trades = nextOpen;
       out.nb2_open_trades = nextNb2Open;
     }
     repartitionTradesByLine(out);
-    reconcileSummaryFinancials(out);
     return out;
   }
   let chartApi = null;
@@ -1136,7 +1139,6 @@
     }
     const nb2Stack = document.querySelector(".em6b-strategy-nb2");
     if (nb2Stack) nb2Stack.hidden = s.nb2_enabled === false;
-    patchPerfBlocks(s, statsEl);
     return true;
   }
 
@@ -1184,10 +1186,7 @@
         ? `Bybit Demo · ${statsSrc}`
         : "локальный журнал";
     const walletUsdt = Number(s.wallet_usdt ?? 0);
-    let equity =
-      Number(s.wallet_equity ?? 0) > 0
-        ? Number(s.wallet_equity)
-        : walletUsdt + pnlOpen;
+    const equity = liveEquityFromSummary(s);
     const balText = equity > 0 ? `$${num(equity)}` : "—";
     const walletHint =
       walletUsdt > 0
@@ -1201,7 +1200,7 @@
     const metricsCards = buildGeneralMetricsCards(data);
     el.innerHTML = `
       <div class="em6b-balance-band">
-        <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${equityDayHighlightClass(s, equity)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src || " "}</span></div>
+        <div class="paper-card em6b-balance-main"><span class="label">Баланс USDT (equity)</span><div class="value em6b-patch-equity ${equityDayHighlightClass(s)}">${balText}</div><span class="hint em6b-balance-hint">${walletHint ? `${walletHint} · ` : ""}${src || " "}</span></div>
       </div>
       <div class="em6b-metrics-band paper-cards">${metricsCards}</div>
     `;
@@ -3683,6 +3682,7 @@
     if (!raw) return;
     initEm6BoardShells();
     const data = stabilizeBoardSnapshot(raw);
+    reconcileSummaryFinancials(data);
     preserveUiScroll(() => {
       if (isNwMode(data) && !lastData) {
         chartInterval = String(data.summary?.entry_arrow_interval || "3");
@@ -3692,7 +3692,7 @@
       renderCandidates(data);
       renderNb2Panels(data);
       renderTables(data);
-      patchLiveFinancialsUnified(data);
+      patchLiveFinancialsDom(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();
       if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {

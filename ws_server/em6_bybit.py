@@ -11,7 +11,7 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.board import merge_public_snapshot, snapshot_from_db_fallback
 
-_UI_SNAPSHOT_TTL_SEC = 2.0
+_UI_SNAPSHOT_TTL_SEC = 0.75
 _ui_lock = threading.Lock()
 _ui_cond = threading.Condition(_ui_lock)
 _ui_payload: dict[str, Any] | None = None
