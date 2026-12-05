@@ -407,8 +407,10 @@ class Em6BybitBroker:
         return last_out
 
     def _parse_closed_pnl_row(self, row: dict[str, Any]) -> dict[str, Any]:
-        side_raw = str(row.get("side") or "")
-        side = "long" if side_raw == "Buy" else "short"
+        side = self._closed_pnl_exit_side(row)
+        if not side:
+            side_raw = str(row.get("side") or "")
+            side = "long" if side_raw == "Buy" else "short"
         ct = self._closed_pnl_event_ms(row)
         pnl = float(row.get("closedPnl") or 0)
         qty = float(row.get("qty") or row.get("closedSize") or 0)

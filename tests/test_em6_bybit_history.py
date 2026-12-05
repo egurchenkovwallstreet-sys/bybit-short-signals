@@ -69,6 +69,7 @@ class TestEm6ClosedHistory(unittest.TestCase):
         journal = [
             {
                 "symbol": "BTCUSDT",
+                "side": "long",
                 "closed_at": 1000,
                 "entry_price": 100.0,
                 "pnl_usd": 1.0,
@@ -76,10 +77,11 @@ class TestEm6ClosedHistory(unittest.TestCase):
                 "source": "local",
             }
         ]
+        exchange[0]["side"] = "long"
         out = enrich_exchange_with_journal(exchange, journal)
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]["pnl_usd"], 3.5)
-        self.assertEqual(out[0]["exit_reason"], "trailing_stop")
+        self.assertEqual(out[0]["exit_reason"], "exchange")
 
     def test_journal_only_enrichment(self) -> None:
         exchange = [
@@ -105,6 +107,7 @@ class TestEm6ClosedHistory(unittest.TestCase):
         journal = [
             {
                 "symbol": "ETHUSDT",
+                "side": "long",
                 "closed_at": 1990,
                 "entry_price": 50.0,
                 "pnl_usd": 1.0,
@@ -112,10 +115,53 @@ class TestEm6ClosedHistory(unittest.TestCase):
                 "source": "local",
             }
         ]
+        exchange[0]["side"] = "long"
         out = enrich_journal_with_exchange(journal, exchange)
         self.assertEqual(len(out), 1)
         self.assertEqual(out[0]["symbol"], "ETHUSDT")
         self.assertEqual(out[0]["pnl_usd"], 4.0)
+
+    def test_enrich_matches_side_and_nearest_close(self) -> None:
+        journal = [
+            {
+                "symbol": "IRYSUSDT",
+                "side": "long",
+                "closed_at": 2000,
+                "entry_price": 0.010302,
+                "pnl_usd": 2.39,
+                "exit_reason": "trailing_stop",
+                "source": "local",
+            }
+        ]
+        exchange = [
+            {
+                "symbol": "IRYSUSDT",
+                "side": "short",
+                "closed_at": 1990,
+                "entry_price": 0.010302,
+                "pnl_usd": -0.58,
+                "roe_pct": -1.16,
+                "exit_price": 0.010315,
+                "source": "bybit",
+                "exit_reason": "exchange",
+            },
+            {
+                "symbol": "IRYSUSDT",
+                "side": "long",
+                "closed_at": 2005,
+                "entry_price": 0.010302,
+                "pnl_usd": 2.3905,
+                "roe_pct": 4.73,
+                "exit_price": 0.010351,
+                "source": "bybit",
+                "exit_reason": "exchange",
+            },
+        ]
+        out = enrich_journal_with_exchange(journal, exchange)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["side"], "long")
+        self.assertAlmostEqual(float(out[0]["pnl_usd"]), 2.3905, places=3)
+        self.assertEqual(out[0]["exit_reason"], "exchange")
 
     def test_journal_strategy_filter(self) -> None:
         stats = 1000
@@ -170,6 +216,7 @@ class TestEm6ClosedHistory(unittest.TestCase):
         journal = [
             {
                 "symbol": "AAAUSDT",
+                "side": "short",
                 "closed_at": 2000,
                 "entry_price": 1.0,
                 "pnl_usd": -1.0,
@@ -180,6 +227,7 @@ class TestEm6ClosedHistory(unittest.TestCase):
         exchange = [
             {
                 "symbol": "AAAUSDT",
+                "side": "short",
                 "closed_at": 2000,
                 "entry_price": 1.0,
                 "pnl_usd": -1.1,

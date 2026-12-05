@@ -270,8 +270,21 @@ def merge_closed_rows(
     return out
 
 
+def normalize_closed_position_side(raw: str) -> str:
+    s = str(raw or "").strip().lower()
+    if s in ("long", "buy"):
+        return "long"
+    if s in ("short", "sell"):
+        return "short"
+    return ""
+
+
 def _journal_matches_exchange(j: dict[str, Any], ex: dict[str, Any]) -> bool:
     if str(j.get("symbol")) != str(ex.get("symbol")):
+        return False
+    sj = normalize_closed_position_side(str(j.get("side") or ""))
+    se = normalize_closed_position_side(str(ex.get("side") or ""))
+    if sj and se and sj != se:
         return False
     ent_j = float(j.get("entry_price") or 0)
     ent_e = float(ex.get("entry_price") or 0)
@@ -284,6 +297,52 @@ def _journal_matches_exchange(j: dict[str, Any], ex: dict[str, Any]) -> bool:
     if jc and ec and abs(jc - ec) > 3_600_000:
         return False
     return True
+
+
+def _exchange_match_distance(j: dict[str, Any], ex: dict[str, Any]) -> float:
+    jc = int(j.get("closed_at") or 0)
+    ec = int(ex.get("closed_at") or 0)
+    je = float(j.get("entry_price") or 0)
+    ee = float(ex.get("entry_price") or 0)
+    tdist = float(abs(jc - ec)) if jc and ec else 0.0
+    edist = abs(je - ee) / ee * 1_000_000.0 if ee > 0 else 0.0
+    return tdist + edist
+
+
+def _find_best_exchange_match(
+    journal_row: dict[str, Any],
+    exchange: list[dict[str, Any]],
+    used_ex: set[int],
+) -> int | None:
+    best_i: int | None = None
+    best_d: float | None = None
+    for i, ex in enumerate(exchange):
+        if i in used_ex:
+            continue
+        if not _journal_matches_exchange(journal_row, ex):
+            continue
+        dist = _exchange_match_distance(journal_row, ex)
+        if best_d is None or dist < best_d:
+            best_d = dist
+            best_i = i
+    return best_i
+
+
+def _apply_exchange_closed_row(row: dict[str, Any], ex: dict[str, Any]) -> None:
+    """PnL/цены/время/сторона — как в get_closed_pnl Bybit."""
+    row["closed_at"] = int(ex.get("closed_at") or row.get("closed_at") or 0)
+    for key in ("side", "entry_price", "exit_price", "qty", "leverage", "margin"):
+        val = ex.get(key)
+        if val is None or val == "":
+            continue
+        row[key] = val
+    if ex.get("pnl_usd") is not None:
+        row["pnl_usd"] = round(float(ex["pnl_usd"]), 4)
+    if ex.get("roe_pct") is not None:
+        row["roe_pct"] = ex["roe_pct"]
+    row["source"] = "bybit"
+    if ex.get("exit_reason"):
+        row["exit_reason"] = ex["exit_reason"]
 
 
 def enrich_exchange_with_journal(
@@ -303,23 +362,11 @@ def enrich_journal_with_exchange(
     used_ex: set[int] = set()
     for j in journal:
         row = dict(j)
-        match_i: int | None = None
-        for i, ex in enumerate(exchange):
-            if i in used_ex:
-                continue
-            if _journal_matches_exchange(j, ex):
-                match_i = i
-                break
+        match_i = _find_best_exchange_match(j, exchange, used_ex)
         if match_i is not None:
             ex = exchange[match_i]
             used_ex.add(match_i)
-            row["closed_at"] = int(ex.get("closed_at") or row.get("closed_at") or 0)
-            row["exit_price"] = float(ex.get("exit_price") or row.get("exit_price") or 0)
-            if ex.get("pnl_usd") is not None:
-                row["pnl_usd"] = round(float(ex["pnl_usd"]), 4)
-            if ex.get("roe_pct") is not None:
-                row["roe_pct"] = ex["roe_pct"]
-            row["source"] = "bybit"
+            _apply_exchange_closed_row(row, ex)
         for key in ("margin", "max_roe", "min_roe", "exit_reason"):
             if j.get(key) is not None and (row.get(key) in (None, "", 0)):
                 row[key] = j[key]
@@ -329,22 +376,11 @@ def enrich_journal_with_exchange(
         for row in out:
             if row.get("pnl_usd") is not None:
                 continue
-            for i, ex in enumerate(exchange):
-                if i in used_ex2:
-                    continue
-                if not _journal_matches_exchange(row, ex):
-                    continue
-                used_ex2.add(i)
-                row["closed_at"] = int(ex.get("closed_at") or row.get("closed_at") or 0)
-                row["exit_price"] = float(
-                    ex.get("exit_price") or row.get("exit_price") or 0
-                )
-                if ex.get("pnl_usd") is not None:
-                    row["pnl_usd"] = round(float(ex["pnl_usd"]), 4)
-                if ex.get("roe_pct") is not None:
-                    row["roe_pct"] = ex["roe_pct"]
-                row["source"] = "bybit"
-                break
+            match_i = _find_best_exchange_match(row, exchange, used_ex2)
+            if match_i is None:
+                continue
+            used_ex2.add(match_i)
+            _apply_exchange_closed_row(row, exchange[match_i])
     return sort_closed_trades_rows(out)
 
 
@@ -418,13 +454,20 @@ def _merge_dashboard_exchange_first(
             continue
         row = dict(ex)
         row["source"] = "bybit"
+        best_j: int | None = None
+        best_d: float | None = None
         for i, j in enumerate(journal):
             if i in used_j:
                 continue
-            if _journal_matches_exchange(j, ex):
-                used_j.add(i)
-                _apply_journal_meta_to_closed(row, j)
-                break
+            if not _journal_matches_exchange(j, ex):
+                continue
+            dist = _exchange_match_distance(j, ex)
+            if best_d is None or dist < best_d:
+                best_d = dist
+                best_j = i
+        if best_j is not None:
+            used_j.add(best_j)
+            _apply_journal_meta_to_closed(row, journal[best_j])
         row["strategy_line"] = infer_strategy_line(row, broker)
         out.append(row)
     for i, j in enumerate(journal):

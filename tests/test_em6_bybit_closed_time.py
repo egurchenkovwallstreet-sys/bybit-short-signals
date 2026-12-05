@@ -23,6 +23,22 @@ class TestEm6BybitClosedTime(unittest.TestCase):
         }
         row = broker._parse_closed_pnl_row(raw)
         self.assertEqual(row["closed_at"], 1700003600000)
+        self.assertEqual(row["side"], "long")
+
+    def test_parse_buy_close_is_short_position(self) -> None:
+        broker = Em6BybitBroker.__new__(Em6BybitBroker)
+        raw = {
+            "symbol": "IRYSUSDT",
+            "side": "Buy",
+            "avgEntryPrice": "0.01",
+            "avgExitPrice": "0.0101",
+            "closedPnl": "-0.5",
+            "qty": "50000",
+            "leverage": "10",
+            "updatedTime": "1700003600000",
+        }
+        row = broker._parse_closed_pnl_row(raw)
+        self.assertEqual(row["side"], "short")
 
     def test_event_ms_helper(self) -> None:
         self.assertEqual(
