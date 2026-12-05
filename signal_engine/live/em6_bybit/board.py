@@ -12,6 +12,7 @@ from signal_engine.live.em6_bybit.broker import Em6BybitBroker
 from signal_engine.live.em6_bybit.history import (
     attach_wallet_equity_day_baseline,
     closed_stats_source_from_rows,
+    ensure_period_unreal_snapshots,
     load_closed_for_dashboard,
     performance_periods,
     resolve_stats_since_ms,
@@ -81,6 +82,7 @@ def _attach_wallet_and_performance(
     if baseline is not None and baseline > 0:
         summary["wallet_baseline_usdt"] = round(float(baseline), 2)
     try:
+        period_u0 = ensure_period_unreal_snapshots(unreal)
         summary["performance"] = performance_periods(
             closed,
             wallet_usdt=wallet_bal,
@@ -88,6 +90,7 @@ def _attach_wallet_and_performance(
             stats_epoch_ms=epoch,
             wallet_baseline_usd=baseline,
             wallet_equity_usd=equity,
+            period_unreal_open=period_u0,
         )
         if baseline is not None and baseline > 0:
             summary["session_pnl_usd"] = round(equity - float(baseline), 2)

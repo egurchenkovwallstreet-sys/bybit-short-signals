@@ -178,6 +178,52 @@
   }
 
   /** Один блок: uPnL строк ↔ equity ↔ карточки (после stabilize списков). */
+  function recomputeLivePerformance(summary) {
+    const perf = summary?.performance;
+    const equity = Number(summary?.wallet_equity ?? 0);
+    const unreal = Number(summary?.total_unrealised_pnl || 0);
+    if (!perf || !(equity > 0)) return;
+    for (const key of ["day", "week", "month"]) {
+      const p = perf[key];
+      if (!p || p.unreal_open_usd === undefined) continue;
+      const realized = Number(p.realized_pnl_usd ?? 0);
+      const u0 = Number(p.unreal_open_usd ?? 0);
+      const live = Math.round((realized + unreal - u0) * 100) / 100;
+      p.pnl_usd = live;
+      p.unrealised_pnl_usd = Math.round((unreal - u0) * 100) / 100;
+      const base = equity - live;
+      p.return_pct = base > 1e-6 ? Math.round((10000 * live) / base) / 100 : 0;
+    }
+  }
+
+  function patchPerfBlocks(summary, statsRoot) {
+    if (!statsRoot) return;
+    const perf = summary.performance || {};
+    const periods = [
+      ["day", ".em6b-patch-perf-day"],
+      ["week", ".em6b-patch-perf-week"],
+      ["month", ".em6b-patch-perf-month"],
+      ["total", ".em6b-patch-perf-total"],
+    ];
+    for (const [key, sel] of periods) {
+      const box = statsRoot.querySelector(sel);
+      const p = perf[key] || {};
+      if (!box) continue;
+      const pnlEl = box.querySelector(".em6b-perf-pnl");
+      const pctEl = box.querySelector(".em6b-perf-pct");
+      const usd = Number(p.pnl_usd ?? 0);
+      if (pnlEl) {
+        pnlEl.textContent = `${usd >= 0 ? "+" : ""}$${num(usd)}`;
+        pnlEl.className = `em6b-perf-pnl ${pnlClass(usd)}`;
+      }
+      if (pctEl) {
+        pctEl.textContent = pct(p.return_pct);
+        pctEl.className = `em6b-perf-pct ${pnlClass(p.return_pct)}`;
+      }
+    }
+    patchExtendedStatsTable(statsRoot, perf);
+  }
+
   function reconcileSummaryFinancials(data) {
     if (!data?.summary) return;
     const s = data.summary;
@@ -211,6 +257,7 @@
       s.wallet_equity_day_delta =
         Math.round((Number(s.wallet_equity) - dayBase) * 100) / 100;
     }
+    recomputeLivePerformance(s);
   }
 
   /** Mark / uPnL / ROE в открытых таблицах — те же числа, что в summary. */
@@ -292,6 +339,10 @@
       }
       patchStrategyStats(data, "nb1");
       patchStrategyStats(data, "nb2");
+    }
+    const statsEl = document.getElementById("em6b-stats-body");
+    if (statsEl && statsEl.dataset.built === "1") {
+      patchPerfBlocks(s, statsEl);
     }
     patchOpenTableLiveCols(document.getElementById("em6b-open"), data.open_trades);
     patchOpenTableLiveCols(
@@ -1025,30 +1076,7 @@
     }
     const nb2Stack = document.querySelector(".em6b-strategy-nb2");
     if (nb2Stack) nb2Stack.hidden = s.nb2_enabled === false;
-    const perf = s.performance || {};
-    const periods = [
-      ["day", ".em6b-patch-perf-day"],
-      ["week", ".em6b-patch-perf-week"],
-      ["month", ".em6b-patch-perf-month"],
-      ["total", ".em6b-patch-perf-total"],
-    ];
-    for (const [key, sel] of periods) {
-      const box = statsEl.querySelector(sel);
-      const p = perf[key] || {};
-      if (!box) continue;
-      const pnlEl = box.querySelector(".em6b-perf-pnl");
-      const pctEl = box.querySelector(".em6b-perf-pct");
-      const usd = Number(p.pnl_usd ?? 0);
-      if (pnlEl) {
-        pnlEl.textContent = `${usd >= 0 ? "+" : ""}$${num(usd)}`;
-        pnlEl.className = `em6b-perf-pnl ${pnlClass(usd)}`;
-      }
-      if (pctEl) {
-        pctEl.textContent = pct(p.return_pct);
-        pctEl.className = `em6b-perf-pct ${pnlClass(p.return_pct)}`;
-      }
-    }
-    patchExtendedStatsTable(statsEl, perf);
+    patchPerfBlocks(s, statsEl);
     return true;
   }
 
@@ -1125,7 +1153,7 @@
           <div class="em6b-patch-perf-month">${periodCell("month", "Месяц", perf)}</div>
           <div class="em6b-patch-perf-total">${periodCell("total", "Всего", perf)}</div>
         </div>
-        <span class="hint">День/неделя/месяц — только закрытые сделки; «Всего» — сессия (equity − baseline после сброса)</span>
+        <span class="hint">День/неделя/месяц — реализ. + ΔuPnL (живое); «Всего» — сессия (equity − baseline после сброса)</span>
       </div>
       ${renderExtendedStats(perf)}
     `;

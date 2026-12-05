@@ -541,6 +541,48 @@ def _synced_closed_rows(closed: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def moscow_week_open_key(now_ms: int) -> str:
+    _, week0, _ = _moscow_period_starts_ms(now_ms)
+    return moscow_date_key(week0)
+
+
+def moscow_month_open_key(now_ms: int) -> str:
+    return moscow_date_key(now_ms)[:7]
+
+
+def ensure_period_unreal_snapshots(
+    unreal: float,
+    *,
+    now_ms: int | None = None,
+) -> dict[str, float]:
+    """uPnL на старте дня/недели/месяца (МСК) для живой доходности периода."""
+    u = round(float(unreal), 2)
+    now_ms = now_ms or int(time.time() * 1000)
+    keys = {
+        "day": f"wallet_unreal_msk_day_open:{moscow_date_key(now_ms)}",
+        "week": f"wallet_unreal_msk_week_open:{moscow_week_open_key(now_ms)}",
+        "month": f"wallet_unreal_msk_month_open:{moscow_month_open_key(now_ms)}",
+    }
+    store = Em6BybitStore()
+    conn = store.open()
+    out: dict[str, float] = {}
+    try:
+        for name, key in keys.items():
+            raw = store.get_meta(conn, key)
+            if raw is None:
+                store.set_meta(conn, key, f"{u:.2f}")
+                out[name] = u
+            else:
+                try:
+                    out[name] = round(float(raw), 2)
+                except (TypeError, ValueError):
+                    store.set_meta(conn, key, f"{u:.2f}")
+                    out[name] = u
+        return out
+    finally:
+        conn.close()
+
+
 def moscow_date_key(now_ms: int) -> str:
     from datetime import datetime
     from zoneinfo import ZoneInfo
@@ -644,8 +686,9 @@ def performance_periods(
     stats_epoch_ms: int = 0,
     wallet_baseline_usd: float | None = None,
     wallet_equity_usd: float | None = None,
+    period_unreal_open: dict[str, float] | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Доходность: закрытые по календарю; ВСЕГО — equity − baseline после reset."""
+    """Доходность: день/нед/мес — реализ. + ΔuPnL; всего — equity − baseline."""
     now_ms = now_ms or int(time.time() * 1000)
     rows = _synced_closed_rows(closed)
     if stats_epoch_ms > 0:
@@ -667,6 +710,7 @@ def performance_periods(
         pnl: float,
         *,
         session_total: bool = False,
+        period_name: str | None = None,
     ) -> dict[str, float | int | bool | None]:
         subset = _rows_closed_since(rows, since_ms)
         pf, pf_inf = _profit_factor_stats(subset)
@@ -674,10 +718,24 @@ def performance_periods(
         n = len(subset)
         realized = round(float(pnl), 2)
         session_pnl: float | None = None
+        u_delta = 0.0
+        u0 = 0.0
         if session_total and wallet_baseline_usd and wallet_equity_usd:
             session_pnl = round(float(wallet_equity_usd) - float(wallet_baseline_usd), 2)
             pnl_show = session_pnl
             base = float(wallet_baseline_usd)
+            ret = round(100.0 * pnl_show / base, 2) if base > 0 else 0.0
+        elif (
+            period_name
+            and period_unreal_open is not None
+            and wallet_equity_usd is not None
+        ):
+            u0 = round(float(period_unreal_open.get(period_name, u)), 2)
+            u_delta = round(u - u0, 2)
+            pnl_show = round(realized + u_delta, 2)
+            base = round(float(wallet_equity_usd) - pnl_show, 2)
+            if base <= 1e-6:
+                base = float(wallet_baseline_usd or wallet_usdt or 1.0)
             ret = round(100.0 * pnl_show / base, 2) if base > 0 else 0.0
         else:
             pnl_show = realized
@@ -687,13 +745,15 @@ def performance_periods(
         out: dict[str, float | int | bool | None] = {
             "pnl_usd": pnl_show,
             "realized_pnl_usd": realized,
-            "unrealised_pnl_usd": u if session_total else 0.0,
+            "unrealised_pnl_usd": u_delta if period_name else (u if session_total else 0.0),
             "return_pct": ret,
             "profit_factor": pf,
             "profit_factor_infinite": pf_inf,
             "closed_trades": n,
             "win_rate": round(100.0 * wins / n, 1) if n else 0.0,
         }
+        if period_name and period_unreal_open is not None:
+            out["unreal_open_usd"] = u0
         if session_pnl is not None:
             out["session_pnl_usd"] = session_pnl
         return out
@@ -703,9 +763,9 @@ def performance_periods(
     pnl_month = round(sum(float(r.get("pnl_usd") or 0) for r in _rows_closed_since(rows, month0)), 2)
     pnl_epoch = round(sum(float(r.get("pnl_usd") or 0) for r in rows), 2)
     return {
-        "day": pack_period(day0, pnl_day),
-        "week": pack_period(week0, pnl_week),
-        "month": pack_period(month0, pnl_month),
+        "day": pack_period(day0, pnl_day, period_name="day"),
+        "week": pack_period(week0, pnl_week, period_name="week"),
+        "month": pack_period(month0, pnl_month, period_name="month"),
         "total": pack_period(None, pnl_epoch, session_total=True),
     }
 

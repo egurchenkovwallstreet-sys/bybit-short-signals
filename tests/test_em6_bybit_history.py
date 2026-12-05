@@ -274,6 +274,27 @@ class TestEm6ClosedHistory(unittest.TestCase):
         self.assertEqual(perf["total"]["pnl_usd"], 60.0)
         self.assertEqual(perf["total"]["session_pnl_usd"], 60.0)
 
+    def test_performance_calendar_includes_unrealized_delta(self) -> None:
+        closed = [
+            {
+                "closed_at": 2_000_000,
+                "pnl_usd": 10.0,
+                "source": "bybit",
+            }
+        ]
+        perf = performance_periods(
+            closed,
+            wallet_usdt=10_000.0,
+            unrealized=12.0,
+            now_ms=2_100_000,
+            stats_epoch_ms=0,
+            wallet_equity_usd=10_012.0,
+            period_unreal_open={"day": 0.0, "week": 0.0, "month": 0.0},
+        )
+        self.assertEqual(perf["day"]["realized_pnl_usd"], 10.0)
+        self.assertEqual(perf["day"]["pnl_usd"], 22.0)
+        self.assertEqual(perf["day"]["unrealised_pnl_usd"], 12.0)
+
     def test_exchange_match_since_reset_ignores_margin_size(self) -> None:
         row = {
             "closed_at": 2_000_000,

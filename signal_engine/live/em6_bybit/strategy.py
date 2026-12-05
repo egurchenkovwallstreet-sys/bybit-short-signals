@@ -14,6 +14,7 @@ from signal_engine.live.em6_bybit.broker import Em6BybitBroker, stop_command_ok
 from signal_engine.live.em6_bybit.history import (
     attach_wallet_equity_day_baseline,
     closed_stats_source_from_rows,
+    ensure_period_unreal_snapshots,
     load_closed_for_dashboard,
     performance_periods,
     resolve_stats_since_ms,
@@ -3385,6 +3386,7 @@ class Em6BybitStrategy:
         closed_from_exchange = any(
             str(r.get("source") or "") == "bybit" for r in closed_all_lines
         )
+        period_u0 = ensure_period_unreal_snapshots(unreal_for_global, now_ms=now_ms)
         perf = performance_periods(
             closed_all_lines,
             wallet_usdt=wallet_bal,
@@ -3393,6 +3395,7 @@ class Em6BybitStrategy:
             stats_epoch_ms=resolve_stats_since_ms(),
             wallet_baseline_usd=resolve_wallet_baseline_usd(),
             wallet_equity_usd=equity,
+            period_unreal_open=period_u0,
         )
         perf_nb1 = performance_periods(
             closed_nb1,
