@@ -116,6 +116,8 @@ EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
 # NB2: претенденты 3TF/4TF (стох M15+M30+1h [+4h]); вход NW на EM6_NB2_ENTRY_ARROW_INTERVAL (дефолт M15).
 EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 1)
 EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "15")
+# NB3: копия логики NB1 (претенденты/вход — те же до отдельных правил); журнал e6b3-.
+EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 0)
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
@@ -168,6 +170,10 @@ def em6_bybit_use_nw_smoother() -> bool:
 
 def em6_nb2_enabled() -> bool:
     return em6_bybit_use_nw_smoother() and int(EM6_NB2_ENABLED) > 0
+
+
+def em6_nb3_enabled() -> bool:
+    return em6_bybit_use_nw_smoother() and int(EM6_NB3_ENABLED) > 0
 
 
 def em6_nb2_entry_arrow_interval() -> str:

@@ -116,7 +116,22 @@ def _entry_json_dict(row: dict[str, Any]) -> dict[str, Any]:
     return ej if isinstance(ej, dict) else {}
 
 
+def row_is_nb3_trade(row: dict[str, Any]) -> bool:
+    line = str(row.get("strategy_line") or "")
+    if line == "nb3":
+        return True
+    if str(row.get("source") or "") == "nb3_journal":
+        return True
+    oid = str(row.get("entry_order_id") or "")
+    if oid.startswith("e6b3-"):
+        return True
+    ej = _entry_json_dict(row)
+    return str(ej.get("strategy_line") or "") == "nb3"
+
+
 def row_is_nb2_trade(row: dict[str, Any]) -> bool:
+    if row_is_nb3_trade(row):
+        return False
     line = str(row.get("strategy_line") or "")
     if line == "nb2":
         return True

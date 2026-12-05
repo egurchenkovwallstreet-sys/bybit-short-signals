@@ -115,8 +115,10 @@ class Em6BybitStore:
             conn.execute("ALTER TABLE em6_bybit_trades ADD COLUMN entry_json TEXT")
             conn.commit()
         from signal_engine.live.em6_bybit.nb2_store import ensure_nb2_tables
+        from signal_engine.live.em6_bybit.nb3_store import ensure_nb3_tables
 
         ensure_nb2_tables(conn)
+        ensure_nb3_tables(conn)
         er_cols = {
             r[1] for r in conn.execute("PRAGMA table_info(em6_bybit_entry_research)")
         }

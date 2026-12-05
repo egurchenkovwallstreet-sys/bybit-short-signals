@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-05 — линия NB3 (копия NB1, журнал e6b3-)
+
+- `nb3_store`, `nb3_stats`, параллельный watch/entry в `strategy.py`, блок UI «НВ3»; **`EM6_NB3_ENABLED=0`** до правил претендентов.
+
 ### 2026-12-05 — сбор входа NB1 v2 (стох/NW M5…4h, BTC, биржа)
 
 - **`entry_research.py`**: схема **v2** — стох + NW на **M5/M15/M30/1h/4h** у монеты и BTC, доходности, OI/объём/taker, альт-breadth; колонка **`context_json`** в `em6_bybit_entry_research`.

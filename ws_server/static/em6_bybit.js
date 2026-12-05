@@ -78,8 +78,25 @@
     );
   }
 
+  function rowLooksNb3(r) {
+    if (!r) return false;
+    if (String(r.strategy_line || "") === "nb3") return true;
+    if (String(r.source || "") === "nb3_journal") return true;
+    if (String(r.entry_order_id || "").startsWith("e6b3-")) return true;
+    let ej = r.entry_json;
+    if (typeof ej === "string") {
+      try {
+        ej = ej.trim() ? JSON.parse(ej) : {};
+      } catch {
+        ej = {};
+      }
+    }
+    return !!(ej && typeof ej === "object" && String(ej.strategy_line || "") === "nb3");
+  }
+
   function rowLooksNb2(r) {
     if (!r) return false;
+    if (rowLooksNb3(r)) return false;
     if (String(r.strategy_line || "") === "nb1") return false;
     if (String(r.strategy_line || "") === "nb2") return true;
     if (String(r.source || "") === "nb2_journal") return true;
@@ -107,33 +124,46 @@
   function repartitionTradesByLine(data) {
     if (!data) return;
     const openMap = new Map();
-    for (const r of [...(data.open_trades || []), ...(data.nb2_open_trades || [])]) {
+    for (const r of [
+      ...(data.open_trades || []),
+      ...(data.nb2_open_trades || []),
+      ...(data.nb3_open_trades || []),
+    ]) {
       if (!r) continue;
       openMap.set(tradeOpenDedupeKey(r), r);
     }
     const nb1Open = [];
     const nb2Open = [];
+    const nb3Open = [];
     for (const r of openMap.values()) {
-      (rowLooksNb2(r) ? nb2Open : nb1Open).push(r);
+      if (rowLooksNb3(r)) nb3Open.push(r);
+      else if (rowLooksNb2(r)) nb2Open.push(r);
+      else nb1Open.push(r);
     }
     data.open_trades = nb1Open;
     data.nb2_open_trades = nb2Open;
+    data.nb3_open_trades = nb3Open;
 
     const closedMap = new Map();
     for (const r of [
       ...(data.closed_trades || []),
       ...(data.nb2_closed_trades || []),
+      ...(data.nb3_closed_trades || []),
     ]) {
       if (!r) continue;
       closedMap.set(closedRowKey(r), r);
     }
     const nb1Closed = [];
     const nb2Closed = [];
+    const nb3Closed = [];
     for (const r of closedMap.values()) {
-      (rowLooksNb2(r) ? nb2Closed : nb1Closed).push(r);
+      if (rowLooksNb3(r)) nb3Closed.push(r);
+      else if (rowLooksNb2(r)) nb2Closed.push(r);
+      else nb1Closed.push(r);
     }
     data.closed_trades = nb1Closed;
     data.nb2_closed_trades = nb2Closed;
+    data.nb3_closed_trades = nb3Closed;
   }
 
   function shouldHoldStableList(key, next, prev, summary) {
@@ -283,7 +313,11 @@
 
   function lineUpnlFromOpenRows(data, line) {
     const rows =
-      line === "nb2" ? data?.nb2_open_trades || [] : data?.open_trades || [];
+      line === "nb2"
+        ? data?.nb2_open_trades || []
+        : line === "nb3"
+          ? data?.nb3_open_trades || []
+          : data?.open_trades || [];
     return (
       Math.round(
         rows.reduce((a, r) => a + (Number(r?.unrealised_pnl) || 0), 0) * 100
@@ -297,12 +331,16 @@
     const fromSummary =
       line === "nb2"
         ? Number(s.nb2_unrealised_pnl ?? 0)
-        : Number(s.nb1_unrealised_pnl ?? 0);
+        : line === "nb3"
+          ? Number(s.nb3_unrealised_pnl ?? 0)
+          : Number(s.nb1_unrealised_pnl ?? 0);
     if (data?._financialsTrustSummaryUnreal) return fromSummary;
     const rowN =
       line === "nb2"
         ? data?.nb2_open_trades?.length || 0
-        : data?.open_trades?.length || 0;
+        : line === "nb3"
+          ? data?.nb3_open_trades?.length || 0
+          : data?.open_trades?.length || 0;
     if (rowN > 0) return lineUpnlFromOpenRows(data, line);
     return fromSummary;
   }
@@ -970,8 +1008,8 @@
       </div>`;
   }
 
-  function patchCandGridPanels(panels) {
-    const grid = document.getElementById("em6b-candidates-grid");
+  function patchCandGridPanels(panels, gridEl) {
+    const grid = gridEl || document.getElementById("em6b-candidates-grid");
     if (!grid) return;
     const list = panels && panels.length === 4 ? panels : buildFourCandPanels([], []);
     let panelEls = grid.querySelectorAll("[data-cand-panel]");
@@ -1284,13 +1322,24 @@
   }
 
   function strategyStatsBodyId(line) {
-    return line === "nb2" ? "em6b-nb2-stats-body" : "em6b-nb1-stats-body";
+    if (line === "nb2") return "em6b-nb2-stats-body";
+    if (line === "nb3") return "em6b-nb3-stats-body";
+    return "em6b-nb1-stats-body";
   }
 
   function strategyStatsMeta(s, line, data) {
     const nb1 = line === "nb1";
-    const closedRows = nb1 ? data?.closed_trades : data?.nb2_closed_trades;
-    const openRows = nb1 ? data?.open_trades : data?.nb2_open_trades;
+    const nb3 = line === "nb3";
+    const closedRows = nb1
+      ? data?.closed_trades
+      : nb3
+        ? data?.nb3_closed_trades
+        : data?.nb2_closed_trades;
+    const openRows = nb1
+      ? data?.open_trades
+      : nb3
+        ? data?.nb3_open_trades
+        : data?.nb2_open_trades;
     const closedFromTable =
       Array.isArray(closedRows) && closedRows.length > 0
         ? lineClosedStatsFromRows(closedRows)
@@ -1298,29 +1347,45 @@
     const trust = !!data?._financialsTrustSummaryUnreal;
     const openFromTable = lineOpenStatsFromRows(
       openRows,
-      nb1 ? s.nb1_unrealised_pnl : s.nb2_unrealised_pnl,
+      nb1 ? s.nb1_unrealised_pnl : nb3 ? s.nb3_unrealised_pnl : s.nb2_unrealised_pnl,
       trust
     );
     const openN = nb1
       ? Number(s.nb1_open_trades ?? openFromTable.n ?? 0)
-      : Number(s.nb2_open_trades ?? openFromTable.n ?? 0);
+      : nb3
+        ? Number(s.nb3_open_trades ?? openFromTable.n ?? 0)
+        : Number(s.nb2_open_trades ?? openFromTable.n ?? 0);
     const closedN = nb1
       ? Number(s.nb1_closed_trades ?? closedFromTable?.n ?? 0)
-      : Number(s.nb2_closed_trades ?? closedFromTable?.n ?? 0);
+      : nb3
+        ? Number(s.nb3_closed_trades ?? closedFromTable?.n ?? 0)
+        : Number(s.nb2_closed_trades ?? closedFromTable?.n ?? 0);
     const upnl = lineUpnlForDisplay(data, line);
     const pnlClosed = nb1
       ? Number(s.nb1_pnl_closed ?? 0)
-      : Number(s.nb2_pnl_closed ?? 0);
-    const perf = nb1 ? s.nb1_performance || {} : s.nb2_performance || {};
+      : nb3
+        ? Number(s.nb3_pnl_closed ?? 0)
+        : Number(s.nb2_pnl_closed ?? 0);
+    const perf = nb1
+      ? s.nb1_performance || {}
+      : nb3
+        ? s.nb3_performance || {}
+        : s.nb2_performance || {};
     const totalPerf = perf.total || {};
     const wr =
       closedFromTable != null ? closedFromTable.winRate : totalPerf.win_rate;
     const pf =
       closedFromTable != null ? closedFromTable.pf : pfText(totalPerf);
     const maxOpen = s.max_open_trades ?? 50;
-    const watchCard = nb1
-      ? `<div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Watch</span><div class="value em6b-patch-watch-${line}">${s.watch_count ?? 0}</div><span class="hint em6b-patch-watch-hint-${line}">${watchScanHintText(s)}</span></div>`
-      : "";
+    const watchCount = nb1
+      ? s.watch_count ?? 0
+      : nb3
+        ? (data?.nb3_candidates?.length ?? 0)
+        : s.nb2_queue_count ?? 0;
+    const watchCard =
+      nb1 || nb3
+        ? `<div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Watch</span><div class="value em6b-patch-watch-${line}">${watchCount}</div><span class="hint em6b-patch-watch-hint-${line}">${nb1 ? watchScanHintText(s) : "претенденты"}</span></div>`
+        : "";
     const metricsCards = `
       ${watchCard}
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Открыто</span><div class="value em6b-patch-open-${line}">${openN}</div><span class="hint">лимит общий ${maxOpen}</span></div>
@@ -1605,8 +1670,15 @@
       nb2Stats.innerHTML = buildStrategyStatsHtml(s, "nb2", data);
       nb2Stats.dataset.built = "1";
     }
+    const nb3Stats = document.getElementById("em6b-nb3-stats-body");
+    if (nb3Stats && s.nb3_enabled) {
+      nb3Stats.innerHTML = buildStrategyStatsHtml(s, "nb3", data);
+      nb3Stats.dataset.built = "1";
+    }
     const nb2Stack = document.querySelector(".em6b-strategy-nb2");
     if (nb2Stack) nb2Stack.hidden = s.nb2_enabled === false;
+    const nb3Stack = document.querySelector(".em6b-strategy-nb3");
+    if (nb3Stack) nb3Stack.hidden = s.nb3_enabled === false;
     el.dataset.built = "1";
     statsEl.dataset.built = "1";
   }
@@ -1972,17 +2044,14 @@
       <th>Close M15</th><th>Фаза</th><th>Бар NW</th></tr></thead><tbody></tbody>`;
   }
 
-  function renderCandidatesFull(data, cands, cols) {
-    const grid = document.getElementById("em6b-candidates-grid");
-    candSymbolsOnPage.clear();
-    for (const c of cands) candSymbolsOnPage.add(c.symbol);
-    if (grid) {
-      const panels = buildFourCandPanels(cols, cands);
-      const sig = candPanelsSignature(panels);
-      if (grid.dataset.candSig !== sig) {
-        grid.dataset.candSig = sig;
-        patchCandGridPanels(panels);
-      }
+  function renderCandidatesFull(grid, cands, cols, symSet) {
+    if (!grid) return;
+    for (const c of cands) symSet.add(c.symbol);
+    const panels = buildFourCandPanels(cols, cands);
+    const sig = candPanelsSignature(panels);
+    if (grid.dataset.candSig !== sig) {
+      grid.dataset.candSig = sig;
+      patchCandGridPanels(panels, grid);
     }
   }
 
@@ -2044,7 +2113,45 @@
       candStatus.textContent = statusText;
     }
     lastWatchScanActive = watchScan;
-    renderCandidatesFull(data, cands, cols);
+    candSymbolsOnPage.clear();
+    renderCandidatesFull(
+      grid,
+      cands,
+      cols,
+      candSymbolsOnPage
+    );
+    bindChartClicks();
+  }
+
+  function renderNb3Candidates(data) {
+    const s = data.summary || {};
+    const stack = document.querySelector(".em6b-strategy-nb3");
+    if (stack) stack.hidden = s.nb3_enabled === false;
+    if (!s.nb3_enabled) return;
+    const grid = document.getElementById("em6b-nb3-candidates-grid");
+    const candStatus = document.getElementById("em6b-nb3-cand-status");
+    const watchScan = !!s.watch_scan_in_progress;
+    const cands = sortCandidatesByStoch(nwCandidates(data.nb3_candidates || []));
+    const cols = (data.nb3_candidate_columns || [])
+      .filter((col) => {
+        const l = String(col.label || "");
+        return l.includes("NW") || l.includes("STOCH");
+      })
+      .map((col) => ({
+        ...col,
+        candidates: sortCandidatesByStoch(col.candidates || []),
+      }));
+    const statusText = candidateStatusText(
+      { ...s, watch_count: data.nb3_candidates?.length ?? 0 },
+      cands,
+      cols,
+      watchScan
+    );
+    if (candStatus && candStatus.textContent !== statusText) {
+      candStatus.textContent = statusText;
+    }
+    const symSet = new Set();
+    renderCandidatesFull(grid, cands, cols, symSet);
     bindChartClicks();
   }
   let lastChartCtx = null;
@@ -4027,6 +4134,23 @@
       });
       patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
     }
+    const nb3Open = document.getElementById("em6b-nb3-open");
+    const nb3Closed = document.getElementById("em6b-nb3-closed");
+    if (nb3Open && data.summary?.nb3_enabled) {
+      const rows = [...(data.nb3_open_trades || [])].sort(
+        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+      );
+      patchTradeTable(nb3Open, OPEN_TABLE_SHELL, rows, rowOpen, 12);
+    }
+    if (nb3Closed && data.summary?.nb3_enabled) {
+      const rows = [...(data.nb3_closed_trades || [])].sort((a, b) => {
+        const tb = Number(b.closed_at) || 0;
+        const ta = Number(a.closed_at) || 0;
+        if (tb !== ta) return tb - ta;
+        return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+      });
+      patchTradeTable(nb3Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
+    }
     if (closed) {
       const closedSorted = [...(data.closed_trades || [])].sort((a, b) => {
         const tb = Number(b.closed_at) || 0;
@@ -4069,6 +4193,7 @@
       lastData = data;
       renderSummary(data);
       renderCandidates(data);
+      renderNb3Candidates(data);
       renderNb2Panels(data);
       renderTables(data);
       patchLiveFinancialsDom(data);
