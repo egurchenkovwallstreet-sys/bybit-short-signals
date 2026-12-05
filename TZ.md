@@ -136,6 +136,7 @@ UI: блок НВ3 (претенденты, открытые, закрытые, 
 - **Время входа:** `entry_fill_ms` / `opened_at` (исполнение Bybit), опционально `opened_at_exchange`.
 - **Цена входа:** `entry_price` / `exchange_entry_price` (avg с биржи для open).
 - **Причина входа:** `entry_json.entry_reason` (снимок при open), фильтры NW/стох в `entry_json` / `entry_snapshot` (NB2) — **только журнал SQLite**, в UI не выводим.
+- **Стох K/D на старших TF:** при open в `entry_json.stoch_htf_kd_cross` — пересечение %K и %D на **M15, M30, 1h, 4h** (`stoch_htf_cross.py`, поле `summary` — краткая строка).
 - **Показатели биржи:** в журнале `entry_price`, `entry_fill_ms`, `last_exchange_stop`; при закрытии — `exit_price`, `pnl_usd`, `exit_json` (синх с demo). Live mark/uPnL — в UI как сейчас, без дублирования в журнал на каждый тик.
 - **Закрытие:** `exit_reason`, `exit_json`, PnL/ROE в строке таблицы сделки.
 

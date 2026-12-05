@@ -90,6 +90,11 @@ def stoch_snapshot(
     watch_side = stoch_watch_side(
         float(d) if d is not None and np.isfinite(float(d)) else None
     )
+    from signal_engine.live.em6_bybit.stoch_htf_cross import stoch_kd_cross_on_closed_bars
+
+    kd = stoch_kd_cross_on_closed_bars(
+        h_list, l_list, c_list, bar_ts=int(closed[-1].timestamp)
+    )
     return {
         "interval": interval,
         "bar_ts": int(closed[-1].timestamp),
@@ -101,6 +106,10 @@ def stoch_snapshot(
         "stoch_long_max": meta.get("stoch_long_max"),
         "stoch_short_min": meta.get("stoch_short_min"),
         "ret_last_bar_pct": _pct_return(c_list, 1),
+        "stoch_k_prev": kd.get("stoch_k_prev"),
+        "stoch_d_prev": kd.get("stoch_d_prev"),
+        "kd_cross": kd.get("kd_cross"),
+        "k_vs_d": kd.get("k_vs_d"),
     }
 
 

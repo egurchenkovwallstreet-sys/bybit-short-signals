@@ -3146,6 +3146,22 @@ class Em6BybitStrategy:
             api_secret=config.BYBIT_DEMO_API_SECRET,
         )
 
+    def _attach_htf_stoch_cross_journal(
+        self, entry_json: dict[str, Any], symbol: str, now_ms: int
+    ) -> None:
+        if not config.em6_bybit_use_nw_smoother():
+            return
+        try:
+            from signal_engine.live.em6_bybit.stoch_htf_cross import (
+                capture_htf_stoch_kd_cross_journal,
+            )
+
+            entry_json["stoch_htf_kd_cross"] = capture_htf_stoch_kd_cross_journal(
+                self._em6_async_http(), symbol, now_ms=now_ms
+            )
+        except Exception:
+            log.exception("em6 bybit journal htf stoch kd cross %s", symbol)
+
     def _watch_scan_worker(
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
@@ -3599,6 +3615,7 @@ class Em6BybitStrategy:
         fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
         entry_json["entry_fill_ms"] = fill_ms
         entry_json.setdefault("strategy_line", trade_line)
+        self._attach_htf_stoch_cross_journal(entry_json, symbol, now_ms)
         if trade_line == "nb2":
             entry_json["entry_mode"] = (
                 f"nb2_watch_m{config.em6_nb2_entry_arrow_interval()}"
