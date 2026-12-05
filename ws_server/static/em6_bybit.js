@@ -3044,23 +3044,32 @@
     return Number(time) || 0;
   }
 
-  function buildFrozenTrendPoints(line, bars, iv) {
+  function buildFrozenTrendPoints(line, bars, iv, batch) {
+    const p1 = Number(line.p1);
+    const p2 = Number(line.p2);
     const t1 = candleTime(line.t1_ms, iv);
     const t2 = candleTime(line.t2_ms, iv);
     const s1 = chartTimeToSec(t1);
     const s2 = chartTimeToSec(t2);
-    if (!s1 || !s2 || s1 === s2) return [];
-    const p1 = Number(line.p1);
-    const p2 = Number(line.p2);
+    if (!s1 || !s2 || s1 === s2 || !Number.isFinite(p1) || !Number.isFinite(p2)) return [];
     const slope = (p2 - p1) / (s2 - s1);
-    const last = bars[bars.length - 1];
-    const sEnd = chartTimeToSec(last?.time) + 3600 * 72;
+    const winBars = bars.length > 48 ? bars.slice(-48) : bars;
+    const winStartMs =
+      Number(batch?.window_start_ms) > 0
+        ? Number(batch.window_start_ms)
+        : chartTimeToSec(winBars[0]?.time) * 1000;
+    const winEndMs =
+      Number(batch?.window_end_ms) > 0
+        ? Number(batch.window_end_ms)
+        : chartTimeToSec(winBars[winBars.length - 1]?.time) * 1000;
+    const sStart = chartTimeToSec(candleTime(winStartMs, iv));
+    const sEnd = chartTimeToSec(candleTime(winEndMs, iv));
+    if (!sStart || !sEnd) return [];
+    const pStart = p1 + slope * (sStart - s1);
     const pEnd = p1 + slope * (sEnd - s1);
-    const endTime = candleTime(sEnd * 1000, iv);
     return [
-      { time: t1, value: p1 },
-      { time: t2, value: p2 },
-      { time: endTime, value: pEnd },
+      { time: candleTime(winStartMs, iv), value: pStart },
+      { time: candleTime(winEndMs, iv), value: pEnd },
     ].filter((p) => p.time && Number.isFinite(p.value));
   }
 
@@ -3091,7 +3100,7 @@
         ]) {
           const seg = batch[key];
           if (!seg) continue;
-          const pts = buildFrozenTrendPoints(seg, bars, "60");
+          const pts = buildFrozenTrendPoints(seg, bars, "60", batch);
           if (pts.length < 2) continue;
           const series = chartApi.addLineSeries({
             color: `rgba(${rgb}, ${alpha})`,

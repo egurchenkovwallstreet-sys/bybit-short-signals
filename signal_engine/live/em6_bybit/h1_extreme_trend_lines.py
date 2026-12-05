@@ -10,6 +10,8 @@ from signal_engine.swing_highs import closed_bars
 
 WINDOW_HOURS = 48
 GENERATION_INTERVAL_MS = 24 * 3_600_000
+# Минимум закрытых 1h между двумя экстремумами (строго между, не включая сами свечи).
+MIN_BARS_BETWEEN_EXTREMES = 10
 META_PREFIX = "h1_extreme_trend_lines:"
 META_GEN_PREFIX = "h1_extreme_trend_gen_ms:"
 
@@ -27,22 +29,39 @@ def _bar_dicts_to_bars(candles: list[dict[str, Any]]) -> list[Bar]:
     return out
 
 
-def _top_two_by_key(bars: list[Bar], *, high: bool) -> tuple[Bar, Bar] | None:
+def _bars_between_ok(idx_a: int, idx_b: int, min_between: int) -> bool:
+    if idx_a > idx_b:
+        idx_a, idx_b = idx_b, idx_a
+    return (idx_b - idx_a - 1) >= min_between
+
+
+def _top_two_by_key(
+    bars: list[Bar],
+    *,
+    high: bool,
+    min_bars_between: int = MIN_BARS_BETWEEN_EXTREMES,
+) -> tuple[Bar, Bar] | None:
+    """Две свечи с max high (или min low) за окно, с зазором ≥ min_bars_between."""
     if len(bars) < 2:
         return None
-    key = (lambda b: b.high) if high else (lambda b: b.low)
-    ranked = sorted(bars, key=key, reverse=high)
-    picked: list[Bar] = []
-    for b in ranked:
-        if any(p.timestamp == b.timestamp for p in picked):
+    indexed = list(enumerate(bars))
+    if high:
+        ranked = sorted(indexed, key=lambda ib: ib[1].high, reverse=True)
+    else:
+        ranked = sorted(indexed, key=lambda ib: ib[1].low)
+    first_idx: int | None = None
+    first_bar: Bar | None = None
+    for idx_a, ba in ranked:
+        if first_bar is None:
+            first_idx, first_bar = idx_a, ba
             continue
-        picked.append(b)
-        if len(picked) == 2:
-            break
-    if len(picked) < 2:
-        return None
-    picked.sort(key=lambda b: b.timestamp)
-    return picked[0], picked[1]
+        assert first_idx is not None and first_bar is not None
+        if ba.timestamp == first_bar.timestamp:
+            continue
+        if _bars_between_ok(first_idx, idx_a, min_bars_between):
+            pair = (first_bar, ba) if first_bar.timestamp <= ba.timestamp else (ba, first_bar)
+            return pair
+    return None
 
 
 def build_batch_from_1h_candles(
@@ -68,9 +87,14 @@ def build_batch_from_1h_candles(
     h1, h2 = highs
     l1, l2 = lows
     stamp = int(batch_ms if batch_ms is not None else now_ms)
+    w0 = int(window[0].timestamp)
+    w1 = int(window[-1].timestamp)
     return {
         "batch_ms": stamp,
         "window_hours": WINDOW_HOURS,
+        "window_start_ms": w0,
+        "window_end_ms": w1,
+        "min_bars_between": MIN_BARS_BETWEEN_EXTREMES,
         "high_line": {
             "t1_ms": int(h1.timestamp),
             "p1": float(h1.high),
