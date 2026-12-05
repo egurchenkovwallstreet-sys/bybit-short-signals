@@ -174,25 +174,7 @@
     };
   }
 
-  /** Один блок: uPnL строк ↔ equity ↔ карточки (после stabilize списков). */
-  function applyLivePerfFromBaselines(summary, perfKey, equity) {
-    const perf = summary?.[perfKey];
-    if (!perf || !(equity > 0)) return;
-    for (const key of ["day", "week", "month"]) {
-      const p = perf[key];
-      const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
-      if (!p || !(base > 0)) continue;
-      const live = Math.round((equity - base) * 100) / 100;
-      p.pnl_usd = live;
-      p.return_pct = Math.round((10000 * live) / base) / 100;
-      p.unrealised_pnl_usd = Math.round(
-        (Number(summary.total_unrealised_pnl || 0) -
-          Number((summary.period_unreal_open || {})[key] ?? 0)) *
-          100
-      ) / 100;
-    }
-  }
-
+  /** Та же формула, что history.performance_periods: realized + (uPnL − uPnL@открытие периода). */
   function applyLivePerfFromUnrealOpen(summary, perfKey, unreal, openMap, equity) {
     const perf = summary?.[perfKey];
     if (!perf) return;
@@ -217,7 +199,17 @@
     const equity = liveEquityFromSummary(summary);
     if (!(equity > 0)) return;
     summary.wallet_equity = equity;
-    applyLivePerfFromBaselines(summary, "performance", equity);
+    applyLivePerfFromUnrealOpen(
+      summary,
+      "performance",
+      Number(summary.total_unrealised_pnl ?? 0),
+      summary.period_unreal_open,
+      equity
+    );
+    const dayPnl = Number(summary.performance?.day?.pnl_usd ?? 0);
+    if (Number.isFinite(dayPnl)) {
+      summary.wallet_equity_day_delta = dayPnl;
+    }
     const sessionBase = Number(summary.wallet_baseline_usdt ?? 0);
     if (sessionBase > 0 && summary.performance?.total) {
       const sessionPnl = Math.round((equity - sessionBase) * 100) / 100;

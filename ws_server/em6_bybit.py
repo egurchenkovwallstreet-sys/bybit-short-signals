@@ -86,21 +86,27 @@ def warm_ui_snapshot_cache() -> None:
         pass
 
 
-def snapshot_for_ui(engine_cache: dict[str, Any] | None) -> dict[str, Any]:
+def snapshot_for_ui(
+    engine_cache: dict[str, Any] | None,
+    *,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
     """Тяжёлый merge с Bybit — кэш + singleflight, иначе UI висит на «подключение…»."""
     global _ui_merging, _ui_payload, _ui_payload_at
     src = engine_cache if engine_cache else engine_cache_from_redis()
     now = time.monotonic()
     with _ui_cond:
         if (
-            _ui_payload is not None
+            not force_refresh
+            and _ui_payload is not None
             and now - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
         ):
             return copy.deepcopy(_ui_payload)
         while _ui_merging:
             _ui_cond.wait(timeout=120.0)
             if (
-                _ui_payload is not None
+                not force_refresh
+                and _ui_payload is not None
                 and time.monotonic() - _ui_payload_at < _UI_SNAPSHOT_TTL_SEC
             ):
                 return copy.deepcopy(_ui_payload)

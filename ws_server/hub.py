@@ -299,8 +299,12 @@ class Hub:
             self.em6_bybit_dirty = False
             em6_payload: dict[str, Any] | None = None
             if em6_dirty or em6_tick:
+                cache = self.em6_bybit.view()
+                refresh = em6_dirty
                 em6_payload = await asyncio.to_thread(
-                    snapshot_for_ui, self.em6_bybit.view()
+                    lambda c=cache, r=refresh: snapshot_for_ui(
+                        c, force_refresh=r
+                    )
                 )
                 self._last_em6_push = now
             pump_sig = (
