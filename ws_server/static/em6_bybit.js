@@ -2128,6 +2128,21 @@
     const s = data.summary || {};
     const stack = document.querySelector(".em6b-strategy-nb3");
     if (stack) stack.hidden = s.nb3_enabled === false;
+    const tradeNote = document.getElementById("em6b-nb3-trade-note");
+    if (tradeNote) {
+      const trading = s.nb3_trading_enabled !== false;
+      if (s.nb3_enabled === false) {
+        tradeNote.hidden = true;
+        tradeNote.textContent = "";
+      } else if (!trading) {
+        tradeNote.hidden = false;
+        tradeNote.textContent =
+          "Торговля НВ3 отключена (EM6_NB3_TRADING=0) — биржевые входы не выставляются.";
+      } else {
+        tradeNote.hidden = true;
+        tradeNote.textContent = "";
+      }
+    }
     if (!s.nb3_enabled) return;
     const grid = document.getElementById("em6b-nb3-candidates-grid");
     const candStatus = document.getElementById("em6b-nb3-cand-status");

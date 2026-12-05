@@ -2367,7 +2367,7 @@ class Em6BybitStrategy:
     ) -> None:
         from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal
 
-        if trade_line == "nb3" and not config.em6_nb3_enabled():
+        if trade_line == "nb3" and not config.em6_nb3_trading_enabled():
             return
         acted = nb1_line_bundle(self, trade_line).acted_signal_bar
 
@@ -2467,6 +2467,7 @@ class Em6BybitStrategy:
         """Скан: добавить/обновить прошедших; снять не прошедших (при partial — только в scope)."""
         if line == "nb3" and not config.em6_nb3_enabled():
             return
+        stoch_phase = "nb3_stoch_watch" if line == "nb3" else "stoch_watch"
         bundle = nb1_line_bundle(self, line)
         watch_map = bundle.watch
         built: dict[str, NwCandidateWatch] = {}
@@ -2489,7 +2490,7 @@ class Em6BybitStrategy:
                 for sym, w in watch_map.items()
                 if sym not in self.open_trades
                 and isinstance(w, NwCandidateWatch)
-                and w.phase == "stoch_watch"
+                and w.phase == stoch_phase
             }
             merged: dict[str, CandidateWatch | NwCandidateWatch] = {
                 sym: w for sym, w in watch_map.items() if sym in self.open_trades
@@ -2499,7 +2500,7 @@ class Em6BybitStrategy:
                     continue
                 if not isinstance(w, NwCandidateWatch):
                     continue
-                if w.phase != "stoch_watch":
+                if w.phase != stoch_phase:
                     merged[sym] = w
                 elif partial_scope is not None and sym not in partial_scope:
                     merged[sym] = w
@@ -2515,7 +2516,7 @@ class Em6BybitStrategy:
             bundle.last_universe = {
                 sym: w
                 for sym, w in merged.items()
-                if isinstance(w, NwCandidateWatch) and w.phase == "stoch_watch"
+                if isinstance(w, NwCandidateWatch) and w.phase == stoch_phase
             }
             for sym in removed:
                 merged.pop(sym, None)
@@ -3049,7 +3050,7 @@ class Em6BybitStrategy:
         try:
             http = self._em6_async_http()
             for ln in ("nb1", "nb3"):
-                if ln == "nb3" and not config.em6_nb3_enabled():
+                if ln == "nb3" and not config.em6_nb3_trading_enabled():
                     continue
                 watch = self._stoch_watch_for_entry_scan(ln)  # type: ignore[arg-type]
                 entries = scan_stoch_entries_for_watch(
@@ -4093,6 +4094,7 @@ class Em6BybitStrategy:
                 else None,
                 "nb2_enabled": config.em6_nb2_enabled(),
                 "nb3_enabled": config.em6_nb3_enabled(),
+                "nb3_trading_enabled": config.em6_nb3_trading_enabled(),
                 "nb2_entry_arrow_interval": config.em6_nb2_entry_arrow_interval()
                 if config.em6_nb2_enabled()
                 else None,

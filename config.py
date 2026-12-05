@@ -117,7 +117,9 @@ EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
 EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 1)
 EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "15")
 # NB3: журнал e6b3-; претенденты — стох M3+M5+M15 (зоны строго 20 / 80).
-EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 0)
+# ENABLED — watch + UI; TRADING — рыночные входы/выходы по линии (можно 1/0).
+EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 1)
+EM6_NB3_TRADING = _env_int("EM6_NB3_TRADING", 0)
 EM6_NB3_STOCH_LONG_MAX = _env_float("EM6_NB3_STOCH_LONG_MAX", 20.0)
 EM6_NB3_STOCH_SHORT_MIN = _env_float("EM6_NB3_STOCH_SHORT_MIN", 80.0)
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
@@ -175,7 +177,13 @@ def em6_nb2_enabled() -> bool:
 
 
 def em6_nb3_enabled() -> bool:
+    """Линия НВ3 в UI и watch-сканы претендентов."""
     return em6_bybit_use_nw_smoother() and int(EM6_NB3_ENABLED) > 0
+
+
+def em6_nb3_trading_enabled() -> bool:
+    """Рыночные сделки НВ3 (e6b3-)."""
+    return em6_nb3_enabled() and int(EM6_NB3_TRADING) > 0
 
 
 def em6_nb3_stoch_long_max() -> float:
