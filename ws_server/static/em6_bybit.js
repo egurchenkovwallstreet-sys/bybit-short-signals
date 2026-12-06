@@ -862,6 +862,8 @@
   let chartApi = null;
   let chartSeries = null;
   let ema60Series = null;
+  let ema20H1Series = null;
+  let ema60H1Series = null;
   let lineSeries = [];
   let nwSmootherSeries = null;
   let chartInterval = "5";
@@ -1847,10 +1849,15 @@
       c.ema_m15_ok === true || ej.ema_m15?.ema_ok === true
         ? "EMA15 ✓"
         : "EMA15 ✗";
-    const em1h =
-      c.ema_1h_ok === true || ej.ema_1h?.ema_ok === true ? "EMA1h ✓" : "EMA1h ✗";
+    const em1hOk = c.ema_1h_ok === true || ej.ema_1h?.ema_ok === true;
+    const em1h = em1hOk ? "EMA1h ✓" : "EMA1h ✗";
+    const emFail = ej.ema_1h?.ema_fail || c.ema_1h_fail;
+    const failHint =
+      Array.isArray(emFail) && emFail.length
+        ? ` · 1h: ${emFail.join(",")}`
+        : "";
     const sym = String(c.symbol || "").replace(/"/g, "");
-    const hint = `${arrow} ${dLbl} · ${flatLbl} · ${htfLbl} · ${em15} · ${em1h}`;
+    const hint = `${arrow} ${dLbl} · ${flatLbl} · ${htfLbl} · ${em15} · ${em1h}${failHint}`;
     return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">${hint}</span></li>`;
   }
 
@@ -3019,6 +3026,54 @@
     return x0 + spacing * frac;
   }
 
+  /** EMA20/60 по закрытым барам выбранного TF (как в движке NB1). */
+  function engineEmaLineData(chartBars, chartInterval, period) {
+    const BC = window.boardChart;
+    if (!chartBars?.length || !BC?.closedBarsForEngine || !BC?.emaRollingValues) {
+      return [];
+    }
+    const closed = BC.closedBarsForEngine(chartBars, chartInterval);
+    const closes = closed.map((b) => Number(b.close));
+    const ema = BC.emaRollingValues(closes, period);
+    const out = [];
+    for (let i = 0; i < closed.length; i += 1) {
+      if (ema[i] == null) continue;
+      out.push({ time: closed[i].time, value: ema[i] });
+    }
+    return out;
+  }
+
+  function ensureNb1Ema1hSeries(el) {
+    if (!chartApi || ema20H1Series) return;
+    ema20H1Series = chartApi.addLineSeries({
+      color: "#38bdf8",
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      title: "EMA20 1h",
+    });
+    ema60H1Series = chartApi.addLineSeries({
+      color: "#f0b429",
+      lineWidth: 2,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      title: "EMA60 1h",
+    });
+  }
+
+  function applyNb1Ema1hOverlay(plotBars, chartInterval) {
+    if (chartInterval !== "60") {
+      if (ema20H1Series) ema20H1Series.setData([]);
+      if (ema60H1Series) ema60H1Series.setData([]);
+      return;
+    }
+    ensureNb1Ema1hSeries();
+    const e20 = engineEmaLineData(plotBars, "60", 20);
+    const e60 = engineEmaLineData(plotBars, "60", 60);
+    if (ema20H1Series) ema20H1Series.setData(e20);
+    if (ema60H1Series) ema60H1Series.setData(e60);
+  }
+
   /** Линия EMA60 (entry TF) на таймлайне графика. */
   function ema60LineOnChart(chartBars, bars5, chartInterval) {
     const BC = window.boardChart;
@@ -4066,6 +4121,7 @@
     }
     const plotBars = bars.length ? bars : barsForChart;
     applyStochasticOverlay(plotBars);
+    applyNb1Ema1hOverlay(plotBars, chartInterval);
 
     const mark =
       Number(base.mark_price || 0) > 0

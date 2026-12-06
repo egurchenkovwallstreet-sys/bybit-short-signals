@@ -55,5 +55,6 @@ def funnel_candidate_view(cand: StochWatchCandidate, stage: str) -> dict[str, An
         "htf_interval": ef.get("htf_interval"),
         "ema_m15_ok": em15.get("ema_ok"),
         "ema_1h_ok": em1h.get("ema_ok"),
+        "ema_1h_fail": em1h.get("ema_fail"),
         "entry_json": ef,
     }

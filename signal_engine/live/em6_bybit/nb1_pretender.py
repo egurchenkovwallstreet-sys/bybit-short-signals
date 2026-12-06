@@ -51,6 +51,23 @@ def ema20_60_side_ok(side: Side, closes: list[float]) -> tuple[bool, dict[str, A
             and float(e20) > float(e20_prev) + 1e-12
         )
     meta["ema_ok"] = ok
+    if not ok:
+        fails: list[str] = []
+        if side == "short":
+            if not (close < float(e20) - 1e-12):
+                fails.append("close_above_ema20")
+            if not (float(e20) < float(e60) - 1e-12):
+                fails.append("ema20_not_below_ema60")
+            if not (float(e20) < float(e20_prev) - 1e-12):
+                fails.append("ema20_not_falling")
+        else:
+            if not (close > float(e20) + 1e-12):
+                fails.append("close_below_ema20")
+            if not (float(e20) > float(e60) + 1e-12):
+                fails.append("ema20_not_above_ema60")
+            if not (float(e20) > float(e20_prev) + 1e-12):
+                fails.append("ema20_not_rising")
+        meta["ema_fail"] = fails
     return ok, meta
 
 
