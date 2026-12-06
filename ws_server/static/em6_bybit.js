@@ -2279,6 +2279,7 @@
   let entryNwArrowMarker = null;
   let entryChartMarker = null;
   const ENTRY_NW_ARROW_COLOR = "#fbbf24";
+  const NW_SMOOTHER_LINE_COLOR = "#ff1a1a";
   let entryVLineEl = null;
   let entryVLineLabelEl = null;
   const CHART_LIVE_MS = 60_000;
@@ -3483,11 +3484,7 @@
       document.getElementById("em6b-chart-hud")
     );
     syncEntryVerticalLine();
-    const nw = isNwMode(lastData);
-    const smootherUi =
-      nw &&
-      String(lastData?.summary?.entry_mode || "").toLowerCase().includes("smoother");
-    if (nw && isNwChartInterval(chartInterval) && smootherUi) {
+    if (isNwChartInterval(chartInterval)) {
       void applyNwSmootherOverlay(
         live,
         selectedChartSymbol,
@@ -3876,16 +3873,21 @@
       : `NW ${chartTfLabel(iv)}`;
     if (!nwSmootherSeries) {
       nwSmootherSeries = chartApi.addLineSeries({
-        color: "#c084fc",
-        lineWidth: 2,
+        color: NW_SMOOTHER_LINE_COLOR,
+        lineWidth: 2.5,
         title: lineTitle,
         priceLineVisible: false,
-        lastValueVisible: false,
+        lastValueVisible: true,
         autoscaleInfoProvider: () => null,
       });
       lineSeries.push(nwSmootherSeries);
     } else {
-      nwSmootherSeries.applyOptions({ title: lineTitle });
+      nwSmootherSeries.applyOptions({
+        title: lineTitle,
+        color: NW_SMOOTHER_LINE_COLOR,
+        lineWidth: 2.5,
+        lastValueVisible: true,
+      });
     }
     const fullLine = (ov.smoother || [])
       .map((p) => ({
@@ -4079,20 +4081,14 @@
       }
     }
 
-    const smootherUi =
-      nw && String(lastData?.summary?.entry_mode || "").toLowerCase().includes("smoother");
-    const showNwBands = nw && isNwChartInterval(chartInterval);
+    const showNwLine = isNwChartInterval(chartInterval);
     const upnlHint =
       base.kind === "open" && base.unrealised_pnl != null
         ? ` · uPnL $${num(base.unrealised_pnl)} (${pct(base.roe_pct)})`
         : "";
     const emaHint = " · EMA50/100/200";
     title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
-      showNwBands
-        ? smootherUi
-          ? " · NW Smoothers (repaint)"
-          : " · NW bands"
-        : " · сетка"
+      showNwLine ? " · NW" : " · сетка"
     }${emaHint}${upnlHint}`;
     if (!resetView && bars.length) {
       applyCandleBarUpdates(bars);
@@ -4107,17 +4103,8 @@
         ? Number(base.mark_price)
         : Number(plotBars[plotBars.length - 1].close);
 
-    let nwOverlayPending = false;
-    if (showNwBands) {
-      if (smootherUi) {
-        nwOverlayPending = true;
-      } else {
-        const bands = nwFields(base);
-        if (bands.out > 0) addPriceLine(bands.out, "#f0b429", "NW out");
-        if (bands.upper > 0) addPriceLine(bands.upper, "#ff6b6b", "Upper");
-        if (bands.lower > 0) addPriceLine(bands.lower, "#51cf66", "Lower");
-      }
-    } else {
+    let nwOverlayPending = showNwLine;
+    if (!showNwLine) {
     const ema50Line = engineEmaLineData(plotBars, chartInterval, 50);
     const ema =
       ema50Line.length > 0
