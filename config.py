@@ -89,10 +89,16 @@ def em6r_live_enabled() -> bool:
 
 
 EM6_BYBIT_ENABLED = _env("EM6_BYBIT_ENABLED", "0")
+# NB1: watch + UI при EM6_BYBIT_ENABLED=1; рыночные входы — только при TRADING=1 (выходы/стопы всегда).
+EM6_BYBIT_TRADING = _env_int("EM6_BYBIT_TRADING", 0)
 
 
 def em6_bybit_enabled() -> bool:
     return EM6_BYBIT_ENABLED.strip().lower() in ("1", "true", "yes", "on")
+
+
+def em6_bybit_trading_enabled() -> bool:
+    return int(EM6_BYBIT_TRADING) != 0
 
 
 # EMA6 Bybit Live: вход NW Smoothers (стрелки) или legacy Envelope на 1h.

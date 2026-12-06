@@ -2495,6 +2495,8 @@ class Em6BybitStrategy:
 
         if trade_line == "nb3" and not config.em6_nb3_trading_enabled():
             return
+        if trade_line == "nb1" and not config.em6_bybit_trading_enabled():
+            return
         acted = nb1_line_bundle(self, trade_line).acted_signal_bar
 
         if not isinstance(sig, NwArrowSignal) or sig.pending:
@@ -3705,6 +3707,8 @@ class Em6BybitStrategy:
         trade_line: str = "nb1",
         nb2_snapshot: dict[str, Any] | None = None,
     ) -> None:
+        if not config.em6_bybit_trading_enabled():
+            return
         price = float(state.last_price or 0)
         if price <= 0:
             return
@@ -4652,6 +4656,7 @@ class Em6BybitStrategy:
                 "nb2_enabled": config.em6_nb2_enabled(),
                 "nb3_enabled": config.em6_nb3_enabled(),
                 "nb3_trading_enabled": config.em6_nb3_trading_enabled(),
+                "bybit_trading_enabled": config.em6_bybit_trading_enabled(),
                 "nb2_entry_arrow_interval": config.em6_nb2_entry_arrow_interval()
                 if config.em6_nb2_enabled()
                 else None,
