@@ -2221,6 +2221,10 @@
   const MAX_NW_ARROWS = 60;
   /** Normal=2 в Lightweight Charts; +50% → Large=3 */
   const NW_INDICATOR_ARROW_SIZE = 3;
+  /** Окно при открытии графика (любой TF): плотность как на эталонном 5m ~14–15ч. */
+  const CHART_OPEN_VISIBLE_BARS = 175;
+  /** Пустое место справа от последней (текущей) свечи, в барах. */
+  const CHART_RIGHT_MARGIN_BARS = 16;
   const CHART_VISIBLE_BARS_4H = 180;
   const CHART_FETCH_BARS_4H = 500;
   const CHART_HISTORY_DAYS_BELOW_4H = 25;
@@ -2235,20 +2239,16 @@
     return Math.max(10, Math.ceil((days * 24 * 60) / m));
   }
 
-  /** Сколько баров показывать в окне по умолчанию (и обрезка индикаторов). */
-  function chartViewportBarCount(interval, barCount) {
+  function chartOpenVisibleBarCount(barCount) {
     const n = Math.max(0, Number(barCount) || 0);
     if (n <= 0) return 0;
-    if (chartIs4h(interval)) return Math.min(n, CHART_VISIBLE_BARS_4H);
-    return Math.min(n, chartBarsForDays(interval, CHART_HISTORY_DAYS_BELOW_4H));
+    return Math.min(n, CHART_OPEN_VISIBLE_BARS);
   }
 
-  function chartOverlayViewBars(bars, interval) {
+  /** Бары в видимом окне (масштаб цены, стох, NW). */
+  function chartOverlayViewBars(bars, _interval) {
     if (!bars?.length) return bars || [];
-    const cap = chartIs4h(interval)
-      ? CHART_VISIBLE_BARS_4H
-      : chartBarsForDays(interval, CHART_HISTORY_DAYS_BELOW_4H);
-    return bars.slice(-Math.min(bars.length, cap));
+    return bars.slice(-chartOpenVisibleBarCount(bars.length));
   }
   const CHART_HEIGHT = 720;
   const candleCache = new Map();
@@ -2921,7 +2921,7 @@
       secondsVisible: false,
       borderVisible: true,
       borderColor: "#2c3544",
-      rightOffset: 8,
+      rightOffset: CHART_RIGHT_MARGIN_BARS,
       barSpacing: 7,
       fixLeftEdge: false,
       fixRightEdge: false,
@@ -3626,16 +3626,21 @@
   function applyChartDefaultView(barCount, entryTime) {
     if (!chartApi || barCount <= 0) return;
     try {
-      const vis = chartViewportBarCount(chartInterval, barCount);
-      let from = Math.max(0, barCount - vis);
-      let to = barCount - 1 + 6;
+      const lastIdx = barCount - 1;
+      const vis = chartOpenVisibleBarCount(barCount);
+      let from = Math.max(0, lastIdx - vis + 1);
+      let to = lastIdx + CHART_RIGHT_MARGIN_BARS;
       const idx = entryBarLogicalIndex(lastCandleBars, entryTime);
-      if (idx >= 0) {
-        const padBefore = Math.min(24, Math.floor(vis / 5));
-        from = Math.min(from, Math.max(0, idx - padBefore));
-        to = Math.max(to, idx + Math.min(vis, 40));
+      if (idx >= 0 && idx < from) {
+        from = Math.max(0, idx - Math.min(24, Math.floor(vis / 6)));
       }
       chartApi.timeScale().setVisibleLogicalRange({ from, to });
+      chartApi.applyOptions({
+        timeScale: {
+          rightOffset: CHART_RIGHT_MARGIN_BARS,
+          barSpacing: 7,
+        },
+      });
     } catch (_) {
       try {
         chartApi.timeScale().fitContent();
