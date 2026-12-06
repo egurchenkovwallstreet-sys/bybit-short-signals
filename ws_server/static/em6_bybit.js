@@ -719,12 +719,13 @@
 
   let liveOpenPollTimer = null;
   let liveOpenFetchCtrl = null;
-  const LIVE_OPEN_POLL_MS = 1000;
+  const LIVE_OPEN_POLL_MS = 2000;
+  const SNAPSHOT_FULL_RENDER_MS = 2000;
 
   function startEm6LiveOpenPoll() {
     if (liveOpenPollTimer) return;
     liveOpenPollTimer = setInterval(() => {
-      if (!em6NvTabVisible()) return;
+      if (!em6NvTabVisible() || window.em6WsLive) return;
       if (liveOpenFetchCtrl) liveOpenFetchCtrl.abort();
       const ctrl = new AbortController();
       liveOpenFetchCtrl = ctrl;
@@ -746,9 +747,9 @@
   function startEm6LiveUpnlTick() {
     if (liveUpnlTickTimer) return;
     liveUpnlTickTimer = setInterval(() => {
-      if (!em6NvTabVisible() || !lastData?.summary) return;
+      if (!em6NvTabVisible() || !lastData?.summary || window.em6WsLive) return;
       flushLiveUpnlUi(lastData);
-    }, 400);
+    }, 2000);
   }
 
   function patchLiveFinancialsDom(data) {
@@ -2608,7 +2609,11 @@
       out[key] = fresh[key];
       boardListsStable[key] = fresh[key];
     }
-    out._financialsTrustSummaryUnreal = false;
+    if (fresh.summary?.data_source === "bybit") {
+      out._financialsTrustSummaryUnreal = true;
+    } else {
+      out._financialsTrustSummaryUnreal = false;
+    }
     repartitionTradesByLine(out);
   }
 
@@ -4338,6 +4343,7 @@
 
   let snapshotApplyTimer = null;
   let snapshotPending = null;
+  let lastFullSnapshotRenderAt = 0;
 
   function applySnapshotPayload(payload) {
     const raw = payload && payload.data ? payload.data : payload;
@@ -4376,13 +4382,26 @@
       patchAllOpenTradeTables(lastData);
     }
     snapshotPending = payload;
+    const now = Date.now();
+    const elapsed = now - lastFullSnapshotRenderAt;
+    if (elapsed >= SNAPSHOT_FULL_RENDER_MS) {
+      lastFullSnapshotRenderAt = now;
+      if (snapshotApplyTimer) {
+        clearTimeout(snapshotApplyTimer);
+        snapshotApplyTimer = null;
+      }
+      applySnapshotPayload(payload);
+      snapshotPending = null;
+      return;
+    }
     if (snapshotApplyTimer) return;
     snapshotApplyTimer = setTimeout(() => {
       snapshotApplyTimer = null;
+      lastFullSnapshotRenderAt = Date.now();
       const p = snapshotPending;
       snapshotPending = null;
-      applySnapshotPayload(p);
-    }, 0);
+      if (p) applySnapshotPayload(p);
+    }, SNAPSHOT_FULL_RENDER_MS - elapsed);
   }
 
   async function fetchFallback() {

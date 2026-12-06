@@ -859,8 +859,73 @@ def _sync_unreal_summary_from_open_lists(out: dict[str, Any]) -> None:
     summ["open_trades"] = len(nb1) + len(nb2) + len(nb3)
 
 
+def _open_rows_from_nb3_journal_db() -> list[dict[str, Any]]:
+    try:
+        from signal_engine.live.em6_bybit.nb3_store import Nb3Store
+
+        store = Nb3Store()
+        conn = store.open()
+        try:
+            raw = store.list_trades(conn, "open", 50)
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("em6 bybit nb3 journal open rows")
+        return []
+    rows: list[dict[str, Any]] = []
+    for row in raw:
+        r = dict(row)
+        ej = _parse_open_entry_json(r.get("entry_json"))
+        opened = int(ej.get("entry_fill_ms") or r.get("opened_at") or 0)
+        if opened > 0:
+            ej["entry_fill_ms"] = int(ej.get("entry_fill_ms") or opened)
+            ej.setdefault("strategy_line", "nb3")
+        rows.append(
+            {
+                "symbol": str(r.get("symbol") or ""),
+                "side": str(r.get("side") or ""),
+                "opened_at": opened,
+                "entry_order_id": str(r.get("entry_order_id") or ""),
+                "entry_json": ej,
+                "entry_price": float(r.get("entry_price") or 0),
+                "signal_bar_ts": int(ej.get("signal_bar_ts") or 0),
+                "strategy_line": "nb3",
+                "source": "nb3_journal",
+            }
+        )
+    return rows
+
+
+def _sync_snapshot_opens_from_exchange(
+    out: dict[str, Any], broker: Em6BybitBroker
+) -> None:
+    """Открытые: биржа + журнал, чтобы новая сделка была видна сразу."""
+    try:
+        positions = _linear_positions_with_retry(broker, attempts=3)
+    except Exception:
+        positions = []
+    ex_open = _open_rows_from_positions(positions)
+    journal_opens = (
+        _open_rows_from_journal_db()
+        + _open_rows_from_nb2_journal_db()
+        + _open_rows_from_nb3_journal_db()
+    )
+    engine_opens = _combine_engine_and_journal_opens(
+        list(out.get("open_trades") or [])
+        + list(out.get("nb2_open_trades") or [])
+        + list(out.get("nb3_open_trades") or []),
+        journal_opens,
+    )
+    merged_all = _merge_open_with_engine(ex_open, engine_opens, broker=broker)
+    out["open_trades"] = merged_all
+    out["nb2_open_trades"] = []
+    out["nb3_open_trades"] = []
+    out.setdefault("summary", {})["exchange_open_positions"] = len(ex_open)
+    _split_snapshot_trades(out)
+
+
 def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Живой uPnL: Bybit positions → patch строк, без journal/closed."""
+    """Живой uPnL и список открытых с Bybit + журнал (без тяжёлого closed)."""
     import copy
 
     out = copy.deepcopy(snapshot)
@@ -870,6 +935,7 @@ def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]
     wallet: dict[str, float] | None = None
     wallet_bal = float(out["summary"].get("wallet_usdt") or 0)
     try:
+        _sync_snapshot_opens_from_exchange(out, broker)
         by_sym = _exchange_positions_by_symbol(broker)
         _patch_open_rows_unreal_from_exchange(out, by_sym)
         _sync_unreal_summary_from_open_lists(out)
@@ -880,6 +946,7 @@ def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]
             out["summary"]["wallet_available"] = round(
                 float(wallet.get("available") or 0), 2
             )
+            out["summary"]["data_source"] = "bybit"
         except Exception:
             pass
         unreal = float(out["summary"].get("total_unrealised_pnl") or 0)

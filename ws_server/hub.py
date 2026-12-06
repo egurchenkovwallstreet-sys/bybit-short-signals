@@ -68,6 +68,7 @@ class Hub:
         self._stats_at = 0.0
         self._last_em6_push = 0.0
         self._last_em6_open_refresh = 0.0
+        self._em6_live_refresh_sec = 2.0
 
     def load_demo(self) -> None:
         columns = demo_board()
@@ -305,7 +306,11 @@ class Hub:
                 cache = self.em6_bybit.view()
                 if cache:
                     em6_payload = copy.deepcopy(cache)
-                    if em6_tick and now - self._last_em6_open_refresh >= 0.5:
+                    if em6_dirty or (
+                        em6_tick
+                        and now - self._last_em6_open_refresh
+                        >= self._em6_live_refresh_sec
+                    ):
                         self._last_em6_open_refresh = now
                         em6_payload = await asyncio.to_thread(
                             refresh_open_financials_snapshot, em6_payload
