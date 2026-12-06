@@ -614,8 +614,7 @@ class Em6BybitStore:
         *,
         wallet_baseline_usd: float | None = None,
     ) -> tuple[int, int]:
-        """Удалить все сделки NB1 (open+closed), stats и entry_research."""
-        conn.execute("DELETE FROM em6_bybit_entry_research")
+        """Удалить все сделки NB1 (open+closed) и stats. entry_research не трогаем."""
         n_stats = conn.execute("DELETE FROM em6_bybit_trade_stats").rowcount
         n_trades = conn.execute("DELETE FROM em6_bybit_trades").rowcount
         self.record_stats_reset(conn, wallet_baseline_usd=wallet_baseline_usd)

@@ -182,29 +182,23 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     nb2_open: list[dict[str, Any]] = []
     nb2_live = config.em6_nb2_enabled()
     for r in all_open:
-        if row_is_nb2_trade(r):
-            if nb2_live:
-                nb2_open.append(r)
+        if row_is_nb2_trade(r) or row_is_nb3_trade(r):
             continue
         nb1_open.append(r)
     data["open_trades"] = nb1_open
-    data["nb2_open_trades"] = nb2_open if nb2_live else []
+    data["nb2_open_trades"] = []
 
     closed_map: dict[str, dict[str, Any]] = {}
     for r in list(data.get("closed_trades") or []) + list(
         data.get("nb2_closed_trades") or []
-    ):
-        if not nb2_live and row_is_nb2_trade(r):
+    ) + list(data.get("nb3_closed_trades") or []):
+        if row_is_nb2_trade(r) or row_is_nb3_trade(r):
             continue
         closed_map[_closed_key(r)] = r
     nb1_closed: list[dict[str, Any]] = []
     nb2_closed: list[dict[str, Any]] = []
     for r in closed_map.values():
-        if row_is_nb2_trade(r):
-            if nb2_live:
-                nb2_closed.append(r)
-        else:
-            nb1_closed.append(r)
+        nb1_closed.append(r)
     nb1_closed.sort(
         key=lambda r: (
             -(int(r.get("closed_at") or 0)),
@@ -226,19 +220,18 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     nb1_for_stats = filter_nb1_closed_for_stats(nb1_closed)
     nb2_for_stats = filter_nb2_closed_for_stats(nb2_closed) if nb2_live else []
     data["closed_trades"] = nb1_for_stats[:200]
-    data["nb2_closed_trades"] = nb2_for_stats[:200] if nb2_live else []
-    if not nb2_live:
-        data["nb2_candidates"] = []
-        data["nb2_columns"] = []
-    nb3_live = config.em6_nb3_enabled()
-    if not nb3_live:
-        data["nb3_candidates"] = []
-        data["nb3_candidate_columns"] = []
-        data["nb3_open_trades"] = []
-        data["nb3_closed_trades"] = []
+    data["nb2_closed_trades"] = []
+    data["nb2_candidates"] = []
+    data["nb2_columns"] = []
+    data["nb3_candidates"] = []
+    data["nb3_candidate_columns"] = []
+    data["nb3_open_trades"] = []
+    data["nb3_closed_trades"] = []
+    nb3_live = False
 
     summ = data.setdefault("summary", {})
-    summ["nb2_enabled"] = nb2_live
+    summ["nb2_enabled"] = False
+    summ["nb3_enabled"] = False
     summ["nb1_open_trades"] = len(nb1_open)
     summ["nb2_open_trades"] = len(nb2_open) if nb2_live else 0
     nb1_stats = summary_from_closed(nb1_for_stats)

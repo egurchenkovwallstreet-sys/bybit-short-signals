@@ -4359,8 +4359,6 @@
       lastData = data;
       renderSummary(data);
       renderCandidates(data);
-      renderNb3Candidates(data);
-      renderNb2Panels(data);
       renderTables(data);
       patchLiveFinancialsDom(data);
       flushLiveUpnlUi(data);

@@ -3095,12 +3095,13 @@ class Em6BybitStrategy:
         if config.em6_bybit_use_nw_smoother():
             assert watch is not None
             self._apply_stoch_watch_list(watch, now_ms, partial_scope=scope, line="nb1")
-            self._apply_triple_stoch_list(
-                triple_stoch, now_ms, partial_scope=scope, line="nb1"
-            )
-            self._apply_quad_stoch_list(
-                quad_stoch, now_ms, partial_scope=scope, line="nb1"
-            )
+            if config.em6_nb2_enabled():
+                self._apply_triple_stoch_list(
+                    triple_stoch, now_ms, partial_scope=scope, line="nb2"
+                )
+                self._apply_quad_stoch_list(
+                    quad_stoch, now_ms, partial_scope=scope, line="nb2"
+                )
             if config.em6_nb3_enabled():
                 self._apply_stoch_watch_list(
                     nb3_from_scan, now_ms, partial_scope=scope, line="nb3"
@@ -3615,6 +3616,8 @@ class Em6BybitStrategy:
         fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
         entry_json["entry_fill_ms"] = fill_ms
         entry_json.setdefault("strategy_line", trade_line)
+        if trade_line == "nb1":
+            entry_json["entry_rules_version"] = config.em6_bybit_entry_rules_version()
         self._attach_htf_stoch_cross_journal(entry_json, symbol, now_ms)
         if trade_line == "nb2":
             entry_json["entry_mode"] = (

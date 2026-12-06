@@ -167,7 +167,7 @@ def scan_unified_watch_universe(
         d30: float | None = None
         d60: float | None = None
         d240: float | None = None
-        if stoch_watch_side(d) is not None:
+        if config.em6_nb2_enabled() and stoch_watch_side(d) is not None:
             d30 = fetch_stoch_d(http, sym, "30", now_ms=now_ms)
             d60 = fetch_stoch_d(http, sym, "60", now_ms=now_ms)
             triple_side = triple_stoch_side(d, d30, d60)
