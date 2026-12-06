@@ -194,15 +194,6 @@ class Em6BybitStrategy:
     _watch_batch_offset: int = 0
     _watch_batch_from: int = 0
     _watch_batch_to: int = 0
-    _nb1_funnel_rows: dict[str, dict[str, dict[str, Any]]] = field(
-        default_factory=dict, repr=False
-    )
-    _nb1_funnel_scan_ms: int = 0
-    _ema_m30_trend_up: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
-    _ema_m30_trend_down: dict[str, dict[str, Any]] = field(
-        default_factory=dict, repr=False
-    )
-    _ema_m30_trend_scan_ms: int = 0
     _universe_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _pending_entry_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     _pending_entry_arrows: list[tuple[Any, ...]] = field(default_factory=list, repr=False)
@@ -2589,79 +2580,6 @@ class Em6BybitStrategy:
             trade_line=trade_line,
         )
 
-    def _reset_nb1_funnel_buckets(self) -> None:
-        from signal_engine.live.em6_bybit.nb1_watch_funnel import (
-            NB1_FUNNEL_STAGE_FAIL_EMA_1H,
-            NB1_FUNNEL_STAGE_FAIL_EMA_M15,
-            NB1_FUNNEL_STAGE_FAIL_HTF,
-            NB1_FUNNEL_STAGE_WATCH_OK,
-        )
-
-        self._nb1_funnel_rows = {
-            NB1_FUNNEL_STAGE_WATCH_OK: {},
-            NB1_FUNNEL_STAGE_FAIL_HTF: {},
-            NB1_FUNNEL_STAGE_FAIL_EMA_M15: {},
-            NB1_FUNNEL_STAGE_FAIL_EMA_1H: {},
-        }
-
-    def _apply_nb1_funnel_batch(
-        self,
-        funnel: dict[str, list[StochWatchCandidate]],
-        *,
-        now_ms: int,
-        partial_scope: set[str] | None,
-    ) -> None:
-        from signal_engine.live.em6_bybit.nb1_watch_funnel import funnel_candidate_view
-
-        if not self._nb1_funnel_rows:
-            self._reset_nb1_funnel_buckets()
-        if not funnel and partial_scope is None:
-            return
-        with self._universe_lock:
-            if partial_scope is not None:
-                for stage_rows in self._nb1_funnel_rows.values():
-                    for sym in partial_scope:
-                        stage_rows.pop(sym, None)
-            for stage, cands in funnel.items():
-                bucket = self._nb1_funnel_rows.setdefault(stage, {})
-                for cand in cands:
-                    if cand.symbol in self.open_trades:
-                        continue
-                    bucket[cand.symbol] = funnel_candidate_view(cand, stage)
-
-    def _reset_ema_m30_trend_buckets(self) -> None:
-        self._ema_m30_trend_up = {}
-        self._ema_m30_trend_down = {}
-
-    def _apply_ema_m30_trend_batch(
-        self,
-        up_rows: list[dict[str, Any]],
-        down_rows: list[dict[str, Any]],
-        *,
-        now_ms: int,
-        partial_scope: set[str] | None,
-    ) -> None:
-        with self._universe_lock:
-            if partial_scope is not None:
-                for sym in partial_scope:
-                    self._ema_m30_trend_up.pop(sym, None)
-                    self._ema_m30_trend_down.pop(sym, None)
-            else:
-                self._reset_ema_m30_trend_buckets()
-            for row in up_rows:
-                sym = str(row.get("symbol") or "")
-                if not sym or sym in self.open_trades:
-                    continue
-                self._ema_m30_trend_up[sym] = row
-                self._ema_m30_trend_down.pop(sym, None)
-            for row in down_rows:
-                sym = str(row.get("symbol") or "")
-                if not sym or sym in self.open_trades:
-                    continue
-                self._ema_m30_trend_down[sym] = row
-                self._ema_m30_trend_up.pop(sym, None)
-            self._ema_m30_trend_scan_ms = now_ms
-
     def _apply_stoch_watch_list(
         self,
         watch: list[StochWatchCandidate],
@@ -2673,7 +2591,13 @@ class Em6BybitStrategy:
         """Скан: добавить/обновить прошедших; снять не прошедших (при partial — только в scope)."""
         if line == "nb3" and not config.em6_nb3_enabled():
             return
-        stoch_phase = "nb3_stoch_watch" if line == "nb3" else "stoch_watch"
+        stoch_phase = (
+            "nb3_stoch_watch"
+            if line == "nb3"
+            else "nb1_m30_pretender"
+            if line == "nb1"
+            else "stoch_watch"
+        )
         bundle = nb1_line_bundle(self, line)
         watch_map = bundle.watch
         with self._universe_lock:
@@ -2699,9 +2623,10 @@ class Em6BybitStrategy:
             prev = watch_map.get(cand.symbol)
             since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
             phase = "stoch_watch"
-            if line == "nb3" or (cand.entry_filters or {}).get(
-                "watch_mode"
-            ) == "nb3_stoch_m3_m5_m15":
+            wm = (cand.entry_filters or {}).get("watch_mode")
+            if wm == "nb1_m30_pretender":
+                phase = "nb1_m30_pretender"
+            elif line == "nb3" or wm == "nb3_stoch_m3_m5_m15":
                 phase = "nb3_stoch_watch"
             built[cand.symbol] = NwCandidateWatch.from_stoch(
                 cand, now_ms, since_ms=since, phase=phase
@@ -2723,6 +2648,8 @@ class Em6BybitStrategy:
                 if not isinstance(w, NwCandidateWatch):
                     continue
                 if w.phase != stoch_phase:
+                    if line == "nb1" and partial_scope is None:
+                        continue
                     merged[sym] = w
                 elif partial_scope is not None and sym not in partial_scope:
                     merged[sym] = w
@@ -3279,18 +3206,6 @@ class Em6BybitStrategy:
                     *,
                     batch_scope: set[str] | None,
                 ) -> None:
-                    funnel = getattr(unified_result, "nb1_funnel", None) or {}
-                    self._apply_nb1_funnel_batch(
-                        funnel,
-                        now_ms=now_ms,
-                        partial_scope=batch_scope,
-                    )
-                    self._apply_ema_m30_trend_batch(
-                        list(unified_result.ema_m30_up),
-                        list(unified_result.ema_m30_down),
-                        now_ms=now_ms,
-                        partial_scope=batch_scope,
-                    )
                     self._apply_stoch_watch_list(
                         unified_result.nb1_watch,
                         now_ms,
@@ -3341,8 +3256,6 @@ class Em6BybitStrategy:
                         n_sym,
                         batch_sz,
                     )
-                    self._reset_nb1_funnel_buckets()
-                    self._reset_ema_m30_trend_buckets()
                     for i in range(0, n_sym, batch_sz):
                         chunk = sym_list[i : i + batch_sz]
                         with self._universe_lock:
@@ -3362,8 +3275,6 @@ class Em6BybitStrategy:
                             self._nb3_refresh_entry_queues(client, now_ms)
                         except Exception:
                             log.exception("em6 nb3 entry queue refresh")
-                    with self._universe_lock:
-                        self._nb1_funnel_scan_ms = now_ms
                     if self._conn is not None:
                         self._persist_watch_snapshot(now_ms)
                     return
@@ -3373,19 +3284,6 @@ class Em6BybitStrategy:
                     now_ms=now_ms,
                     symbols=symbols,
                     include_nb3=config.em6_nb3_enabled(),
-                )
-                if scope is None:
-                    self._reset_nb1_funnel_buckets()
-                self._apply_nb1_funnel_batch(
-                    unified.nb1_funnel,
-                    now_ms=now_ms,
-                    partial_scope=scope,
-                )
-                self._apply_ema_m30_trend_batch(
-                    list(unified.ema_m30_up),
-                    list(unified.ema_m30_down),
-                    now_ms=now_ms,
-                    partial_scope=scope,
                 )
                 watch = unified.nb1_watch
                 triple_stoch = unified.triple_stoch
@@ -3423,8 +3321,6 @@ class Em6BybitStrategy:
                     self._nb3_refresh_entry_queues(client, now_ms)
                 except Exception:
                     log.exception("em6 nb3 entry queue refresh")
-            with self._universe_lock:
-                self._nb1_funnel_scan_ms = now_ms
             if scope is None and self._conn is not None:
                 self._persist_watch_snapshot(now_ms)
             return
@@ -3605,6 +3501,10 @@ class Em6BybitStrategy:
     def _entry_scan_worker(
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
+        if not config.em6_bybit_trading_enabled():
+            with self._universe_lock:
+                self._entry_scan_running = False
+            return
         try:
             http = self._em6_async_http()
             watch = self._stoch_watch_for_entry_scan("nb1")  # type: ignore[arg-type]
@@ -3654,7 +3554,7 @@ class Em6BybitStrategy:
     def _schedule_entry_scan_if_slot(
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
-        if not self.broker.configured():
+        if not self.broker.configured() or not config.em6_bybit_trading_enabled():
             return
         entry_bar_ms = -1
         if config.em6_bybit_use_nw_smoother():
@@ -4526,43 +4426,6 @@ class Em6BybitStrategy:
                 reverse=True,
             )
         ]
-        nb1_funnel_columns: list[dict[str, Any]] = []
-        funnel_scan_ms = 0
-        if config.em6_bybit_use_nw_smoother():
-            from signal_engine.live.em6_bybit.nb1_watch_funnel import NB1_FUNNEL_PANELS
-            from signal_engine.live.em6_bybit.nw_entry_filters import sort_candidates_by_stoch
-
-            with self._universe_lock:
-                funnel_snap = {
-                    k: list(v.values()) for k, v in self._nb1_funnel_rows.items()
-                }
-                funnel_scan_ms = self._nb1_funnel_scan_ms
-            for label, stage in NB1_FUNNEL_PANELS:
-                rows = sort_candidates_by_stoch(funnel_snap.get(stage, []))
-                nb1_funnel_columns.append({"label": label, "candidates": rows})
-        ema_m30_trend_columns: list[dict[str, Any]] = []
-        ema_m30_trend_scan_ms = 0
-        if config.em6_bybit_use_nw_smoother():
-            with self._universe_lock:
-                up_trend = list(self._ema_m30_trend_up.values())
-                down_trend = list(self._ema_m30_trend_down.values())
-                ema_m30_trend_scan_ms = self._ema_m30_trend_scan_ms
-            up_trend.sort(
-                key=lambda r: (
-                    -float(r.get("ema_m30_pct") or 0),
-                    str(r.get("symbol") or ""),
-                )
-            )
-            down_trend.sort(
-                key=lambda r: (
-                    float(r.get("ema_m30_pct") or 0),
-                    str(r.get("symbol") or ""),
-                )
-            )
-            ema_m30_trend_columns = [
-                {"label": "EMA100 M30 ▲ растут", "candidates": up_trend},
-                {"label": "EMA100 M30 ▼ падают", "candidates": down_trend},
-            ]
         triple_stoch_rows: list[dict[str, Any]] = []
         triple_stoch_columns: list[dict[str, Any]] = []
         if config.em6_bybit_use_nw_smoother():
@@ -4683,7 +4546,7 @@ class Em6BybitStrategy:
         if config.em6_bybit_use_nw_smoother():
             arrow_iv = config.em6_bybit_entry_arrow_interval()
             arrow_lbl = f"{arrow_iv}m" if arrow_iv.isdigit() else arrow_iv
-            label = f"NW Smoothers · Bybit Demo · %D M15 · вход {arrow_lbl}"
+            label = f"NB1 M30 pretender · Bybit Demo · флэт M15 · вход {arrow_lbl}"
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
         else:
@@ -4789,12 +4652,6 @@ class Em6BybitStrategy:
                 if self.broker.configured() and closed_from_exchange
                 else ("bybit_wallet" if self.broker.configured() else "local"),
                 "closed_stats_source": closed_stats_source_from_rows(closed),
-                "nb1_funnel_scan_ms": funnel_scan_ms
-                if config.em6_bybit_use_nw_smoother() and funnel_scan_ms > 0
-                else None,
-                "ema_m30_trend_scan_ms": ema_m30_trend_scan_ms
-                if config.em6_bybit_use_nw_smoother() and ema_m30_trend_scan_ms > 0
-                else None,
         }
         try:
             attach_wallet_equity_day_baseline(
@@ -4820,8 +4677,6 @@ class Em6BybitStrategy:
             "summary": snap_summary,
             "candidates": cand_rows,
             "candidate_columns": columns,
-            "nb1_funnel_columns": nb1_funnel_columns,
-            "ema_m30_trend_columns": ema_m30_trend_columns,
             "triple_stoch_candidates": triple_stoch_rows,
             "triple_stoch_columns": triple_stoch_columns,
             "quad_stoch_candidates": quad_stoch_rows,

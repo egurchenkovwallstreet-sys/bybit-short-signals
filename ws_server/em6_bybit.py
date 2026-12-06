@@ -37,8 +37,6 @@ _ENGINE_LIST_KEYS = (
     "nb2_columns",
     "nb3_candidates",
     "nb3_candidate_columns",
-    "nb1_funnel_columns",
-    "ema_m30_trend_columns",
     "open_trades",
     "nb2_open_trades",
     "nb3_open_trades",

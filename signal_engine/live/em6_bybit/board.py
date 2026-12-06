@@ -1082,8 +1082,6 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         "nb3_candidate_columns": list(
             engine_cache.get("nb3_candidate_columns") or []
         ),
-        "nb1_funnel_columns": list(engine_cache.get("nb1_funnel_columns") or []),
-        "ema_m30_trend_columns": list(engine_cache.get("ema_m30_trend_columns") or []),
         "nb3_open_trades": list(engine_cache.get("nb3_open_trades") or []),
         "nb3_closed_trades": list(engine_cache.get("nb3_closed_trades") or []),
     }

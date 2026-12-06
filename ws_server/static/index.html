@@ -37,44 +37,32 @@
 
     <section class="paper-panel em6b-strategy-stack em6b-strategy-nb1" aria-labelledby="em6b-nb1-heading">
       <header class="em6b-strategy-head">
-        <h2 id="em6b-nb1-heading">Watch M15 + 1h · вход NW M5</h2>
-        <p class="quiet em6b-strategy-tagline">Флэт 6h, %D M15, NW+EMA (watch); K/D M15+1h и M5 — на входе.</p>
+        <h2 id="em6b-nb1-heading">Претенденты M30 · флэт M15</h2>
+        <p class="quiet em6b-strategy-tagline">Стох M30 20/80 + EMA50/100/200; вход в сделку отключён (торговля off).</p>
       </header>
       <section class="em6b-strategy-stats-wrap">
         <h3 class="em6b-block-subhead">Доходность и сделки</h3>
         <div id="em6b-nb1-stats-body" class="em6b-strategy-stats-body"></div>
       </section>
-      <section class="em6b-strategy-section em6b-trend-zone em6b-pretenders-nb1">
-        <h3 class="em6b-block-subhead">Тренд EMA100 M30 (весь топ watch)</h3>
-        <p id="em6b-ema-m30-trend-status" class="em6b-section-status quiet">—</p>
-        <p class="quiet em6b-section-note">Δ EMA100 за 48 баров M30: <strong>&gt;5%</strong> — растут, <strong>&lt;−5%</strong> — падают; между −5% и +5% — не в списке.</p>
-        <div id="em6b-ema-m30-trend-grid" class="em6b-cand-grid em6b-trend-grid" aria-label="EMA100 M30 тренд"></div>
-      </section>
-      <section class="em6b-strategy-section em6b-funnel-zone em6b-pretenders-nb1">
-        <h3 class="em6b-block-subhead">Воронка watch (последний скан)</h3>
-        <p id="em6b-funnel-status" class="em6b-section-status quiet">—</p>
-        <p class="quiet em6b-section-note">Клик по монете — график <strong>3m / 5m / 15m / 30m / 1h / 4h</strong>. K/D только перед сделкой.</p>
-        <div id="em6b-nb1-funnel-grid" class="em6b-cand-grid em6b-funnel-grid" aria-label="Воронка NB1"></div>
-      </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-nb1">
         <h3 class="em6b-block-subhead">Претенденты</h3>
         <p id="em6b-cand-status" class="em6b-section-status quiet">—</p>
-        <p class="quiet em6b-section-note">Клик — график <strong>3m / 5m / 15m / 30m / 1h / 4h</strong>: NW, стох, вход, mark, trail.</p>
+        <p class="quiet em6b-section-note">Флэт M15 6h; стох M30; EMA50/100/цена vs EMA200. Клик — график <strong>3m … 4h</strong>.</p>
         <div id="em6b-candidates-grid" class="em6b-cand-grid" aria-label="Претенденты NB1">
           <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">NW ▼ short</span> <span class="hint">(0)</span></h4>
+            <h4><span class="em6b-pane-label">M30 ▼ short</span> <span class="hint">(0)</span></h4>
             <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
           </div>
           <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">NW ▲ long</span> <span class="hint">(0)</span></h4>
+            <h4><span class="em6b-pane-label">M30 ▲ long</span> <span class="hint">(0)</span></h4>
             <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
           </div>
           <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">STOCH ▼ short</span> <span class="hint">(0)</span></h4>
+            <h4><span class="em6b-pane-label">—</span> <span class="hint">(0)</span></h4>
             <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
           </div>
           <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">STOCH ▲ long</span> <span class="hint">(0)</span></h4>
+            <h4><span class="em6b-pane-label">—</span> <span class="hint">(0)</span></h4>
             <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
           </div>
         </div>
@@ -115,7 +103,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261203entryv"></script>
-  <script src="/static/em6_bybit.js?v=20261207ema30trend"></script>
+  <script src="/static/em6_bybit.js?v=20261207m30pret"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>

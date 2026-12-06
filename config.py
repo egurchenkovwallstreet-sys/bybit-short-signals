@@ -123,7 +123,7 @@ EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
 EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
-    "EM6_BYBIT_ENTRY_RULES_VERSION", "nb1-20251207-pretender-full"
+    "EM6_BYBIT_ENTRY_RULES_VERSION", "nb1-20261207-m30-pretender"
 )
 # NB2/NB3 сняты с прода; флаги оставлены для legacy-кода, функции enabled() → False.
 EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 0)

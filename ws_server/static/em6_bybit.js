@@ -71,8 +71,6 @@
     "nb3_candidate_columns",
     "nb3_open_trades",
     "nb3_closed_trades",
-    "nb1_funnel_columns",
-    "ema_m30_trend_columns",
   ];
 
   function boardListsScanBusy(summary) {
@@ -962,21 +960,23 @@
   }
 
   const CAND_PANEL_DEFS = [
-    { label: "NW ▼ short" },
-    { label: "NW ▲ long" },
-    { label: "STOCH ▼ short" },
-    { label: "STOCH ▲ long" },
+    { label: "M30 ▼ short" },
+    { label: "M30 ▲ long" },
+    { label: "—" },
+    { label: "—" },
   ];
 
   function candPanelIndex(c, colLabel) {
     const sc = String(c?.stretch_column || colLabel || "");
     if (/^NB3/.test(sc)) return c?.side === "long" ? 3 : 2;
+    if (/^M30·▼/.test(sc)) return 0;
+    if (/^M30·▲/.test(sc)) return 1;
     if (/^NW·▼/.test(sc)) return 0;
     if (/^NW·▲/.test(sc)) return 1;
     if (/^STOCH·▼/.test(sc)) return 2;
     if (/^STOCH·▲/.test(sc)) return 3;
-    if (c?.side === "long") return sc.includes("STOCH") ? 3 : 1;
-    return sc.includes("STOCH") ? 2 : 0;
+    if (c?.side === "long") return 1;
+    return 0;
   }
 
   function buildFourCandPanels(cols, allCands) {
@@ -1833,124 +1833,11 @@
 
   function candGridListItem(c) {
     const arrow = c.side === "long" ? "▲" : "▼";
-    const sd = candStochD(c);
-    const st = sd != null ? ` · D ${sd.toFixed(1)}` : "";
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
+    const st = d30 != null ? ` · M30 D ${Number(d30).toFixed(1)}` : "";
     const sub = `${arrow} ${c.side}${st} · close ${num(c.close)} · ${c.pending ? "форм." : "—"}`;
     return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
-  }
-
-  function funnelGridListItem(c) {
-    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
-    const arrow = c.side === "long" ? "▲" : "▼";
-    const sd = candStochD(c);
-    const dLbl = sd != null ? `D ${sd.toFixed(1)}` : "D —";
-    const flat = c.flat_range_pct ?? ej.flat_range_pct;
-    const flatLbl =
-      flat != null && flat !== "" ? `rng ${Number(flat).toFixed(2)}%` : "rng —";
-    const htfSide = c.htf_last_side ?? ej.htf_last_side ?? "—";
-    const htfLbl = `1h NW ${htfSide}`;
-    const em15 =
-      c.ema_m15_ok === true || ej.ema_m15?.ema_ok === true
-        ? "EMA15 ✓"
-        : "EMA15 ✗";
-    const em1hOk = c.ema_1h_ok === true || ej.ema_1h?.ema_ok === true;
-    const em1h = em1hOk ? "EMA1h ✓" : "EMA1h ✗";
-    const emFail = ej.ema_1h?.ema_fail || c.ema_1h_fail;
-    const failHint =
-      Array.isArray(emFail) && emFail.length
-        ? ` · 1h: ${emFail.join(",")}`
-        : "";
-    const sym = String(c.symbol || "").replace(/"/g, "");
-    const hint = `${arrow} ${dLbl} · ${flatLbl} · ${htfLbl} · ${em15} · ${em1h}${failHint}`;
-    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">${hint}</span></li>`;
-  }
-
-  function renderNb1Funnel(data) {
-    const grid = document.getElementById("em6b-nb1-funnel-grid");
-    const statusEl = document.getElementById("em6b-funnel-status");
-    if (!grid) return;
-    const cols = (data.nb1_funnel_columns || []).map((col) => ({
-      label: col.label,
-      candidates: sortCandidatesByStoch(col.candidates || []),
-    }));
-    while (cols.length < 4) {
-      cols.push({ label: "—", candidates: [] });
-    }
-    const panels = cols.slice(0, 4).map((col) => ({
-      ...col,
-      candidates: col.candidates,
-    }));
-    const sig = candPanelsSignature(panels);
-    if (grid.dataset.funnelSig !== sig) {
-      grid.dataset.funnelSig = sig;
-      grid.innerHTML = panels
-        .map(
-          (col) => `<div class="em6b-cand-pane" data-funnel-panel>
-        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
-        <div class="em6b-cand-col-scroll" tabindex="0">
-          <ul>${(col.candidates || [])
-            .map((c) => funnelGridListItem(c))
-            .join("") || "<li class='quiet em6b-pane-empty'>—</li>"}</ul>
-        </div>
-      </div>`
-        )
-        .join("");
-    }
-    const s = data.summary || {};
-    const scanMs = Number(s.nb1_funnel_scan_ms) || 0;
-    const busy = !!s.watch_scan_in_progress;
-    let status = "воронка пуста — дождитесь watch-скана";
-    if (busy) status = "watch-скан… воронка обновится по батчам";
-    else if (scanMs > 0) {
-      const total = panels.reduce((n, p) => n + (p.candidates?.length || 0), 0);
-      status = `последний полный скан ${ts(scanMs)} · в окнах ${total} шт`;
-    }
-    if (statusEl && statusEl.textContent !== status) statusEl.textContent = status;
-  }
-
-  function emaM30TrendListItem(c) {
-    const pct = c.ema_m30_pct;
-    const pctLbl =
-      pct == null || pct === "" ? "—" : `${Number(pct) >= 0 ? "+" : ""}${Number(pct).toFixed(2)}%`;
-    const sym = String(c.symbol || "").replace(/"/g, "");
-    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">Δ EMA100 ${pctLbl}</span></li>`;
-  }
-
-  function renderEmaM30Trend(data) {
-    const grid = document.getElementById("em6b-ema-m30-trend-grid");
-    const statusEl = document.getElementById("em6b-ema-m30-trend-status");
-    if (!grid) return;
-    const cols = (data.ema_m30_trend_columns || []).slice(0, 2);
-    while (cols.length < 2) {
-      cols.push({ label: "—", candidates: [] });
-    }
-    const sig = candPanelsSignature(cols);
-    if (grid.dataset.trendSig !== sig) {
-      grid.dataset.trendSig = sig;
-      grid.innerHTML = cols
-        .map(
-          (col) => `<div class="em6b-cand-pane" data-trend-panel>
-        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
-        <div class="em6b-cand-col-scroll" tabindex="0">
-          <ul>${(col.candidates || [])
-            .map((c) => emaM30TrendListItem(c))
-            .join("") || "<li class='quiet em6b-pane-empty'>—</li>"}</ul>
-        </div>
-      </div>`
-        )
-        .join("");
-    }
-    const s = data.summary || {};
-    const scanMs = Number(s.ema_m30_trend_scan_ms) || 0;
-    const busy = !!s.watch_scan_in_progress;
-    let status = "списки пусты — дождитесь watch-скана топ-500";
-    if (busy) status = "watch-скан… списки обновляются по батчам";
-    else if (scanMs > 0) {
-      const up = cols[0]?.candidates?.length || 0;
-      const down = cols[1]?.candidates?.length || 0;
-      status = `последний скан ${ts(scanMs)} · растут ${up} · падают ${down}`;
-    }
-    if (statusEl && statusEl.textContent !== status) statusEl.textContent = status;
   }
 
   function mtfStochListItem(c, { include4h } = {}) {
@@ -2625,13 +2512,6 @@
     for (const sym of firstCandidateSymbolsFromPanels(
       data?.nb3_candidates,
       data?.nb3_candidate_columns,
-      n
-    )) {
-      out.add(sym);
-    }
-    for (const sym of firstCandidateSymbolsFromPanels(
-      [],
-      data?.nb1_funnel_columns,
       n
     )) {
       out.add(sym);
@@ -4509,8 +4389,6 @@
       }
       lastData = data;
       renderSummary(data);
-      renderEmaM30Trend(data);
-      renderNb1Funnel(data);
       renderCandidates(data);
       renderTables(data);
       patchLiveFinancialsDom(data);

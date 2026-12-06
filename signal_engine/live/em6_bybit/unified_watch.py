@@ -1,4 +1,4 @@
-"""Один проход top-N: NB1 watch + NB3 претенденты (общий M15; флэт только NB3)."""
+"""Один проход top-N: NB1 претенденты M30 + NB3 (legacy, если включён)."""
 
 from __future__ import annotations
 
@@ -9,18 +9,13 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
-from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
-from signal_engine.live.em6_bybit.nb1_pretender import nb1_pretender_checks
-from signal_engine.live.em6_bybit.nb1_watch_funnel import (
-    NB1_FUNNEL_STAGE_FAIL_EMA_1H,
-    NB1_FUNNEL_STAGE_FAIL_EMA_M15,
-    NB1_FUNNEL_STAGE_FAIL_HTF,
-    NB1_FUNNEL_STAGE_WATCH_OK,
-    nb1_funnel_stage_from_pretender,
+from signal_engine.live.em6_bybit.nb1_m30_pretender import (
+    m30_stoch_watch_side,
+    nb1_m30_pretender_ok,
 )
+from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
-    stoch_watch_side,
     stochastic_d_smoothed,
 )
 from signal_engine.live.em6_bybit.rest_nw_universe import (
@@ -41,9 +36,6 @@ class UnifiedWatchScanResult:
     triple_stoch: list[StochWatchCandidate]
     quad_stoch: list[StochWatchCandidate]
     nb3_watch: list[StochWatchCandidate]
-    nb1_funnel: dict[str, list[StochWatchCandidate]]
-    ema_m30_up: list[dict[str, Any]]
-    ema_m30_down: list[dict[str, Any]]
 
 
 def scan_unified_watch_universe(
@@ -55,22 +47,21 @@ def scan_unified_watch_universe(
     include_nb3: bool = True,
     on_nb1_found: Callable[[StochWatchCandidate], None] | None = None,
 ) -> UnifiedWatchScanResult:
-    """Топ-N turnover≥1M: один цикл по символам, разнесение по линиям."""
+    """Топ-N turnover≥1M: NB1 — флэт M15 + стох/EMA M30; NB3 — без изменений."""
     t0 = time.time()
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
     stoch_iv = config.em6_bybit_entry_interval()
     arrow_iv = config.em6_bybit_entry_arrow_interval()
-    htf_iv = config.em6_bybit_htf_interval()
     min_turn = config.em6_bybit_watch_min_turnover_usdt()
     need = config.em6_bybit_nw_kline_limit()
     nb3_on = include_nb3 and config.em6_nb3_enabled()
     long_max = config.em6_nb3_stoch_long_max()
     short_min = config.em6_nb3_stoch_short_min()
+    m30_need = max(need, 260)
 
     log.info(
-        "em6 unified watch start: top %s (NB1 %s+HTF, NB3=%s, turnover≥%.0f)",
+        "em6 unified watch start: top %s (NB1 M30 pretender, NB3=%s, turnover≥%.0f)",
         lim,
-        stoch_iv,
         "on" if nb3_on else "off",
         min_turn,
     )
@@ -90,19 +81,6 @@ def scan_unified_watch_universe(
 
     nb1_watch: list[StochWatchCandidate] = []
     nb3_watch: list[StochWatchCandidate] = []
-    nb1_funnel: dict[str, list[StochWatchCandidate]] = {
-        NB1_FUNNEL_STAGE_WATCH_OK: [],
-        NB1_FUNNEL_STAGE_FAIL_HTF: [],
-        NB1_FUNNEL_STAGE_FAIL_EMA_M15: [],
-        NB1_FUNNEL_STAGE_FAIL_EMA_1H: [],
-    }
-    ema_m30_up: list[dict[str, Any]] = []
-    ema_m30_down: list[dict[str, Any]] = []
-    m30_need = (
-        100
-        + config.em6_bybit_ema_m30_trend_lookback_bars()
-        + 4
-    )
 
     sym_list = watch_universe_symbols(http, limit=lim, symbols=symbols)
     if symbols is not None:
@@ -112,138 +90,94 @@ def scan_unified_watch_universe(
             lim,
         )
 
-    from signal_engine.live.em6_bybit.ema_m30_trend import classify_symbol_ema_m30_trend
-
     for sym in sym_list:
-        pack30 = fetch_klines_ohlc(http, sym, interval="30", limit=max(m30_need, 160))
-        if pack30 is not None:
-            c30, s30, h30, l30 = pack30
-            row = classify_symbol_ema_m30_trend(
-                c30, s30, h30, l30, symbol=sym, now_ms=now_ms
-            )
-            if row is not None:
-                if row.get("trend") == "up":
-                    ema_m30_up.append(row)
-                elif row.get("trend") == "down":
-                    ema_m30_down.append(row)
-
-        pack = fetch_klines_ohlc(http, sym, interval=stoch_iv, limit=need)
-        if pack is None:
+        pack15 = fetch_klines_ohlc(http, sym, interval=stoch_iv, limit=need)
+        if pack15 is None:
             continue
-        closes, stamps, highs, lows = pack
-        bars = [
-            Bar(stamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
-            for i in range(len(closes))
+        c15, s15, h15, l15 = pack15
+        bars15 = [
+            Bar(s15[i], c15[i], h15[i], l15[i], c15[i], 0.0)
+            for i in range(len(c15))
         ]
-        closed = closed_bars(bars, stoch_iv, now_ms)
-        if len(closed) < config.em6_bybit_stoch_k_len():
+        closed15 = closed_bars(bars15, stoch_iv, now_ms)
+        if len(closed15) < config.em6_bybit_stoch_k_len():
             continue
-        h_list = [b.high for b in closed]
-        l_list = [b.low for b in closed]
-        c_list = [b.close for b in closed]
-        i = len(c_list) - 1
+        h15_list = [b.high for b in closed15]
+        l15_list = [b.low for b in closed15]
+        c15_list = [b.close for b in closed15]
+        i15 = len(c15_list) - 1
+        d15 = stochastic_d_smoothed(h15_list, l15_list, c15_list, i15)
+        close15 = float(c15_list[i15])
 
-        d = stochastic_d_smoothed(h_list, l_list, c_list, i)
-        close = float(c_list[i])
+        flat_block, flat_meta = em6_entry_flat_blocked(
+            h15_list, l15_list, i15, interval=stoch_iv
+        )
+        if flat_block:
+            log.debug(
+                "em6 flat skip %s: range %.2f%% <= %.2f%%",
+                sym,
+                flat_meta.get("flat_range_pct"),
+                flat_meta.get("flat_max_range_pct"),
+            )
+            continue
 
-        if nb3_on and d is not None:
-            m15_nb3_zone = d <= long_max + 1e-9 or d + 1e-9 >= short_min
+        if nb3_on and d15 is not None:
+            m15_nb3_zone = d15 <= long_max + 1e-9 or d15 + 1e-9 >= short_min
             if m15_nb3_zone:
-                flat_block, flat_meta = em6_entry_flat_blocked(
-                    h_list, l_list, i, interval=stoch_iv
+                pack3 = fetch_klines_ohlc(http, sym, interval="3", limit=need)
+                pack5 = fetch_klines_ohlc(http, sym, interval="5", limit=need)
+                d3 = stoch_d_from_ohlc_pack(pack3, "3", now_ms=now_ms)
+                d5 = stoch_d_from_ohlc_pack(pack5, "5", now_ms=now_ms)
+                nb3_side = nb3_stoch_side(
+                    d3, d5, float(d15), long_max=long_max, short_min=short_min
                 )
-                if flat_block:
-                    log.debug(
-                        "em6 flat skip nb3 %s: range %.2f%% <= %.2f%%",
-                        sym,
-                        flat_meta.get("flat_range_pct"),
-                        flat_meta.get("flat_max_range_pct"),
-                    )
-                else:
-                    pack3 = fetch_klines_ohlc(http, sym, interval="3", limit=need)
-                    pack5 = fetch_klines_ohlc(http, sym, interval="5", limit=need)
-                    d3 = stoch_d_from_ohlc_pack(pack3, "3", now_ms=now_ms)
-                    d5 = stoch_d_from_ohlc_pack(pack5, "5", now_ms=now_ms)
-                    d15 = float(d)
-                    nb3_side = nb3_stoch_side(
-                        d3, d5, d15, long_max=long_max, short_min=short_min
-                    )
-                    if nb3_side is not None:
-                        nb3_filt: dict[str, Any] = {
-                            "nb3_stoch_mtf": True,
-                            "stoch_d_m3": round(float(d3), 2) if d3 is not None else None,
-                            "stoch_d_m5": round(float(d5), 2) if d5 is not None else None,
-                            "stoch_d_m15": round(d15, 2),
-                            "stoch_d": round(d15, 2),
-                            "stoch_ok": True,
-                            "stoch_long_max": long_max,
-                            "stoch_short_min": short_min,
-                            "watch_mode": "nb3_stoch_m3_m5_m15",
-                            "strategy_line": "nb3",
-                            "signal_tf": stoch_iv,
-                            "arrow_tf": arrow_iv,
-                            "expected_side": nb3_side,
-                            **flat_meta,
-                        }
-                        nb3_filt = _watch_filt(sym, nb3_side, nb3_filt)
-                        nb3_watch.append(
-                            StochWatchCandidate(
-                                symbol=sym,
-                                side=nb3_side,
-                                close=close,
-                                entry_filters=nb3_filt,
-                            )
+                if nb3_side is not None:
+                    nb3_filt: dict[str, Any] = {
+                        "nb3_stoch_mtf": True,
+                        "stoch_d_m3": round(float(d3), 2) if d3 is not None else None,
+                        "stoch_d_m5": round(float(d5), 2) if d5 is not None else None,
+                        "stoch_d_m15": round(float(d15), 2),
+                        "stoch_d": round(float(d15), 2),
+                        "stoch_ok": True,
+                        "stoch_long_max": long_max,
+                        "stoch_short_min": short_min,
+                        "watch_mode": "nb3_stoch_m3_m5_m15",
+                        "strategy_line": "nb3",
+                        "signal_tf": stoch_iv,
+                        "arrow_tf": arrow_iv,
+                        "expected_side": nb3_side,
+                        **flat_meta,
+                    }
+                    nb3_filt = _watch_filt(sym, nb3_side, nb3_filt)
+                    nb3_watch.append(
+                        StochWatchCandidate(
+                            symbol=sym,
+                            side=nb3_side,
+                            close=close15,
+                            entry_filters=nb3_filt,
                         )
+                    )
 
-        expected = stoch_watch_side(d)
+        pack30 = fetch_klines_ohlc(http, sym, interval="30", limit=m30_need)
+        if pack30 is None:
+            continue
+        c30, s30, h30, l30 = pack30
+        bars30 = [
+            Bar(s30[i], c30[i], h30[i], l30[i], c30[i], 0.0)
+            for i in range(len(c30))
+        ]
+        closed30 = closed_bars(bars30, "30", now_ms)
+        if len(closed30) < config.em6_bybit_stoch_k_len():
+            continue
+        h30 = [b.high for b in closed30]
+        l30 = [b.low for b in closed30]
+        c30_list = [b.close for b in closed30]
+        i30 = len(c30_list) - 1
+        d30 = stochastic_d_smoothed(h30, l30, c30_list, i30)
+        expected = m30_stoch_watch_side(d30)
         if expected is None:
             continue
-        pack_htf = fetch_klines_ohlc(http, sym, interval=htf_iv, limit=need)
-        if pack_htf is None:
-            continue
-        htf_closes, htf_stamps, htf_highs, htf_lows = pack_htf
-        htf_bars = [
-            Bar(htf_stamps[j], htf_closes[j], htf_highs[j], htf_lows[j], htf_closes[j], 0.0)
-            for j in range(len(htf_closes))
-        ]
-        htf_closed = closed_bars(htf_bars, htf_iv, now_ms)
-        if not htf_closed:
-            continue
-        h1_h = [b.high for b in htf_closed]
-        h1_l = [b.low for b in htf_closed]
-        h1_c = [b.close for b in htf_closed]
-        h1_stamps = [int(b.timestamp) for b in htf_closed]
-        m15_bar_ts = int(closed[-1].timestamp) if closed else 0
-        h1_bar_ts = int(htf_closed[-1].timestamp)
-        pret_ok, pret_meta = nb1_pretender_checks(
-            side=expected,
-            m15_highs=h_list,
-            m15_lows=l_list,
-            m15_closes=c_list,
-            h1_closes=h1_c,
-            h1_timestamps=h1_stamps,
-            h1_highs=h1_h,
-            h1_lows=h1_l,
-            m15_bar_ts=m15_bar_ts,
-            h1_bar_ts=h1_bar_ts,
-            m15_interval=stoch_iv,
-            require_stoch_kd=False,
-        )
-        funnel_stage = nb1_funnel_stage_from_pretender(pret_ok, pret_meta)
-        if funnel_stage is not None:
-            funnel_raw = {
-                **pret_meta,
-                "signal_tf": stoch_iv,
-                "expected_side": expected,
-            }
-            nb1_funnel[funnel_stage].append(
-                StochWatchCandidate(
-                    symbol=sym,
-                    side=expected,
-                    close=close,
-                    entry_filters=funnel_raw,
-                )
-            )
+        pret_ok, pret_meta = nb1_m30_pretender_ok(expected, c30_list)
         if not pret_ok:
             log.debug("em6 nb1 skip %s: %s", sym, pret_meta.get("nb1_reason"))
             continue
@@ -252,8 +186,12 @@ def scan_unified_watch_universe(
             expected,
             {
                 **pret_meta,
-                "signal_tf": stoch_iv,
-                "watch_mode": "nb1_pretender_v2",
+                **flat_meta,
+                "stoch_d": round(float(d30), 2) if d30 is not None else None,
+                "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+                "stoch_ok": True,
+                "stoch_long_max": 20.0,
+                "stoch_short_min": 80.0,
                 "arrow_tf": arrow_iv,
                 "expected_side": expected,
             },
@@ -261,7 +199,7 @@ def scan_unified_watch_universe(
         cand = StochWatchCandidate(
             symbol=sym,
             side=expected,
-            close=close,
+            close=float(c30_list[i30]),
             entry_filters=filt,
         )
         nb1_watch.append(cand)
@@ -284,7 +222,4 @@ def scan_unified_watch_universe(
         triple_stoch=[],
         quad_stoch=[],
         nb3_watch=nb3_watch,
-        nb1_funnel=nb1_funnel,
-        ema_m30_up=ema_m30_up,
-        ema_m30_down=ema_m30_down,
     )
