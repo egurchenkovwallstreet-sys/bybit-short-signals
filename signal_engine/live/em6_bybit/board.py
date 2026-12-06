@@ -958,6 +958,17 @@ def _sync_snapshot_opens_from_exchange(
         journal_opens,
     )
     merged_all = _merge_open_with_engine(ex_open, engine_opens, broker=broker)
+    journal_by_sym = {
+        str(r.get("symbol") or ""): r
+        for r in journal_opens
+        if r.get("symbol")
+    }
+    for row in merged_all:
+        sym = str(row.get("symbol") or "")
+        j_ent = float((journal_by_sym.get(sym) or {}).get("entry_price") or 0)
+        ex_ent = float(row.get("entry_price") or 0)
+        if not _open_entry_prices_aligned(ex_ent, j_ent):
+            _recompute_open_excursion_from_exchange_row(row)
     out["open_trades"] = merged_all
     out["nb2_open_trades"] = []
     out["nb3_open_trades"] = []

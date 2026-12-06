@@ -3977,6 +3977,15 @@ class Em6BybitStrategy:
         open_rows: list[dict[str, Any]] = em6_board._merge_open_with_engine(
             ex_open, merged_meta
         )
+        journal_by_sym = {
+            str(r.get("symbol") or ""): r for r in journal_opens if r.get("symbol")
+        }
+        for row in open_rows:
+            sym = str(row.get("symbol") or "")
+            j_ent = float((journal_by_sym.get(sym) or {}).get("entry_price") or 0)
+            ex_ent = float(row.get("entry_price") or 0)
+            if not em6_board._open_entry_prices_aligned(ex_ent, j_ent):
+                em6_board._recompute_open_excursion_from_exchange_row(row)
         if not open_rows and self.open_trades:
             for live in self.open_trades.values():
                 open_rows.append(
