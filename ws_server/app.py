@@ -106,6 +106,7 @@ _EM6_NW_CHART_INTERVALS = frozenset({"3", "5", "15", "30", "60", "240"})
 async def em6_bybit_nw_chart(
     symbol: str,
     limit: int = 1000,
+    days: int = 0,
     interval: str = "60",
 ) -> dict[str, Any]:
     """Линия NW Smoothers (repaint как Vela) и стрелки по закрытым барам ТФ."""
@@ -119,26 +120,45 @@ async def em6_bybit_nw_chart(
     from signal_engine.live.em6_bybit.nw_chart import build_nw_chart
 
     hub: Hub = app.state.hub
-    lim = min(max(int(limit), 100), 1000)
+    span_days = max(0, int(days or 0))
     key = (sym, iv)
     cached = list(hub.cache.klines.get(key) or [])
-    min_ok = min(lim, max(120, lim // 2))
     candles: list[dict[str, Any]] = []
-    if len(cached) >= min_ok:
-        candles = cached[-lim:]
+    if span_days > 0:
+        needed = config.kline_bars_for_days(iv, span_days)
+        min_ok = min(needed, max(120, needed // 2))
+        if len(cached) >= min_ok:
+            candles = cached[-needed:] if len(cached) > needed else list(cached)
+        else:
+            rest = await _bybit_rest()
+            try:
+                msg = await rest.fetch_klines_for_days(sym, iv, span_days)
+            except Exception as exc:
+                raise HTTPException(502, str(exc)) from exc
+            fetched = (msg.get("data") or {}).get("candles") or [] if msg else []
+            if fetched:
+                candles = list(fetched)
+                hub.cache.klines[key] = list(fetched)
+            elif cached:
+                candles = cached[-needed:] if len(cached) > needed else list(cached)
     else:
-        rest: BybitRest | None = getattr(app.state, "bybit_rest", None)
-        if rest is None:
-            rest = BybitRest()
-            await rest.open()
-        try:
-            msg = await rest.fetch_klines(sym, iv, limit=lim)
-        except Exception as exc:
-            raise HTTPException(502, str(exc)) from exc
-        fetched = (msg.get("data") or {}).get("candles") or []
-        if fetched:
-            candles = list(fetched)
-            hub.cache.klines[key] = list(candles)
+        lim = min(max(int(limit), 100), 1000)
+        min_ok = min(lim, max(120, lim // 2))
+        if len(cached) >= min_ok:
+            candles = cached[-lim:]
+        else:
+            rest: BybitRest | None = getattr(app.state, "bybit_rest", None)
+            if rest is None:
+                rest = BybitRest()
+                await rest.open()
+            try:
+                msg = await rest.fetch_klines(sym, iv, limit=lim)
+            except Exception as exc:
+                raise HTTPException(502, str(exc)) from exc
+            fetched = (msg.get("data") or {}).get("candles") or []
+            if fetched:
+                candles = list(fetched)
+                hub.cache.klines[key] = list(candles)
     if not candles:
         return {"symbol": sym, "smoother": [], "arrows": []}
     closes = [float(c.get("close") or 0) for c in candles]

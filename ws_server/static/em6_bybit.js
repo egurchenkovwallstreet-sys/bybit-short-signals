@@ -2288,7 +2288,35 @@
   const MAX_NW_ARROWS = 60;
   /** Normal=2 в Lightweight Charts; +50% → Large=3 */
   const NW_INDICATOR_ARROW_SIZE = 3;
-  const CHART_VISIBLE_BARS = 180;
+  const CHART_VISIBLE_BARS_4H = 180;
+  const CHART_FETCH_BARS_4H = 500;
+  const CHART_HISTORY_DAYS_BELOW_4H = 25;
+  const CHART_BAR_MINUTES = { 3: 3, 5: 5, 15: 15, 30: 30, 60: 60, 240: 240 };
+
+  function chartIs4h(iv) {
+    return String(iv || "") === "240";
+  }
+
+  function chartBarsForDays(interval, days) {
+    const m = CHART_BAR_MINUTES[String(interval)] || 60;
+    return Math.max(10, Math.ceil((days * 24 * 60) / m));
+  }
+
+  /** Сколько баров показывать в окне по умолчанию (и обрезка индикаторов). */
+  function chartViewportBarCount(interval, barCount) {
+    const n = Math.max(0, Number(barCount) || 0);
+    if (n <= 0) return 0;
+    if (chartIs4h(interval)) return Math.min(n, CHART_VISIBLE_BARS_4H);
+    return Math.min(n, chartBarsForDays(interval, CHART_HISTORY_DAYS_BELOW_4H));
+  }
+
+  function chartOverlayViewBars(bars, interval) {
+    if (!bars?.length) return bars || [];
+    const cap = chartIs4h(interval)
+      ? CHART_VISIBLE_BARS_4H
+      : chartBarsForDays(interval, CHART_HISTORY_DAYS_BELOW_4H);
+    return bars.slice(-Math.min(bars.length, cap));
+  }
   const CHART_HEIGHT = 720;
   const candleCache = new Map();
   const candleCacheAt = new Map();
@@ -2465,17 +2493,24 @@
   }
 
   async function fetchCandles(symbol, interval, forceRefresh) {
-    const barLimit =
-      interval === "1" ? "360" : isNwChartInterval(interval) ? "500" : "240";
-    const key = candleCacheKey(symbol, interval);
+    const iv = String(interval);
+    const key = candleCacheKey(symbol, iv);
     if (!forceRefresh && candleCacheFresh(key)) {
       return candleCache.get(key);
     }
     const q = new URLSearchParams({
-      interval,
-      bars: barLimit,
+      interval: iv,
       refresh: forceRefresh ? "1" : "0",
     });
+    if (chartIs4h(iv)) {
+      q.set("bars", String(CHART_FETCH_BARS_4H));
+    } else if (iv === "1") {
+      q.set("days", String(CHART_HISTORY_DAYS_BELOW_4H));
+    } else if (isNwChartInterval(iv)) {
+      q.set("days", String(CHART_HISTORY_DAYS_BELOW_4H));
+    } else {
+      q.set("bars", "240");
+    }
     const resp = await fetch(`/api/klines/${encodeURIComponent(symbol)}?${q}`);
     if (!resp.ok) return candleCache.get(key) || [];
     const payload = await resp.json();
@@ -3585,7 +3620,7 @@
     if (!chartApi || !chartSeries || !bars.length) return;
     ensureStochasticSeries();
     const { k, d } = stochasticFromBars(bars);
-    const viewBars = bars.slice(-CHART_VISIBLE_BARS);
+    const viewBars = chartOverlayViewBars(bars, chartInterval);
     stochKSeries.setData(trimSeriesToBars(k, viewBars));
     stochDSeries.setData(trimSeriesToBars(d, viewBars));
   }
@@ -3665,7 +3700,7 @@
   function applyChartDefaultView(barCount, entryTime) {
     if (!chartApi || barCount <= 0) return;
     try {
-      const vis = Math.min(barCount, CHART_VISIBLE_BARS);
+      const vis = chartViewportBarCount(chartInterval, barCount);
       let from = Math.max(0, barCount - vis);
       let to = barCount - 1 + 6;
       const idx = entryBarLogicalIndex(lastCandleBars, entryTime);
@@ -3686,7 +3721,7 @@
 
   function applyVisiblePriceScale(bars, extraPrices) {
     if (!chartApi || !chartSeries || !bars.length) return;
-    const visBars = bars.slice(-CHART_VISIBLE_BARS);
+    const visBars = chartOverlayViewBars(bars, chartInterval);
     const extras = (extraPrices || []).filter((p) => p > 0);
     chartSeries.applyOptions({
       autoscaleInfoProvider: () => {
@@ -3840,7 +3875,12 @@
   async function fetchNwOverlay(symbol, interval) {
     const iv = String(interval || chartInterval);
     try {
-      const q = new URLSearchParams({ limit: "500", interval: iv });
+      const q = new URLSearchParams({ interval: iv });
+      if (chartIs4h(iv)) {
+        q.set("limit", String(CHART_FETCH_BARS_4H));
+      } else {
+        q.set("days", String(CHART_HISTORY_DAYS_BELOW_4H));
+      }
       const resp = await fetch(
         `/api/em6-bybit/nw-chart/${encodeURIComponent(symbol)}?${q}`
       );
@@ -3895,7 +3935,7 @@
         value: Number(p.v),
       }))
       .filter((r) => r.time && Number.isFinite(r.value));
-    const viewBars = bars.slice(-CHART_VISIBLE_BARS);
+    const viewBars = chartOverlayViewBars(bars, iv);
     nwSmootherSeries.setData(trimSeriesToBars(fullLine, viewBars));
     const byTime = new Map();
     for (const a of (ov.arrows || []).slice(-MAX_NW_ARROWS)) {
