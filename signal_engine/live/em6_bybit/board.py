@@ -491,7 +491,7 @@ def _parse_open_entry_json(raw: Any) -> dict[str, Any]:
 _OPEN_SIGNAL_MAX_LAG_MS = 20 * 60 * 1000
 
 # Средняя с биржи vs журнал: выше — не тащим max/min ROE (другая нога).
-_OPEN_ENTRY_ALIGN_REL = 0.002
+from signal_engine.live.em6_bybit.entry_leg import LEG_ENTRY_ALIGN_REL as _OPEN_ENTRY_ALIGN_REL
 
 
 def _open_entry_prices_aligned(ex_entry: float, eng_entry: float) -> bool:

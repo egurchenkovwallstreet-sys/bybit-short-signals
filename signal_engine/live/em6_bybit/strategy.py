@@ -352,20 +352,34 @@ class Em6BybitStrategy:
                 lev = eff
         return qty, margin, lev, entry
 
+    def _leg_entry_anchor(self, live: LiveOpen) -> float:
+        ej = live.entry_json if isinstance(live.entry_json, dict) else {}
+        return float((ej or {}).get("leg_entry_price") or live.entry_price or 0)
+
+    def _reset_live_leg_excursion(self, live: LiveOpen, entry: float) -> None:
+        from signal_engine.live.em6_bybit.entry_leg import arm_leg_in_entry_json
+
+        if entry <= 0:
+            return
+        live.entry_json = arm_leg_in_entry_json(live.entry_json, entry)
+        live.best_price = entry
+        live.worst_price = entry
+
     def _sync_live_from_exchange_pos(
         self, live: LiveOpen, pos: dict[str, Any] | None
     ) -> None:
         if not pos:
             return
+        from signal_engine.live.em6_bybit.entry_leg import entry_leg_changed
+
         qty, margin, lev, entry = self._facts_from_exchange_pos(pos)
+        if entry > 0 and entry_leg_changed(
+            exchange_entry=entry,
+            live_entry=float(live.entry_price or 0),
+            leg_entry=self._leg_entry_anchor(live),
+        ):
+            self._reset_live_leg_excursion(live, entry)
         if entry > 0:
-            prev_entry = float(live.entry_price or 0)
-            if prev_entry > 0 and abs(entry - prev_entry) / entry > 0.002:
-                live.best_price = entry
-                live.worst_price = entry
-                ej = dict(live.entry_json or {})
-                ej["excursion_entry"] = entry
-                live.entry_json = ej
             live.entry_price = entry
         if qty > 0:
             live.qty = qty
@@ -1930,11 +1944,16 @@ class Em6BybitStrategy:
             current_roe=ex_roe_pre,
         )
         fields = {
+            "entry_price": live.entry_price,
+            "qty": live.qty,
+            "margin": live.margin,
+            "leverage": live.leverage,
             "best_price": live.best_price,
             "worst_price": live.worst_price,
             "stop_price": live.stop_price,
             "max_roe": peak_exc,
             "min_roe": trough_exc,
+            "entry_json": live.entry_json,
         }
         self._update_open_journal(live, fields)
         ex_roe = self._roe_from_position(exchange_pos) if exchange_pos else None
@@ -3636,6 +3655,7 @@ class Em6BybitStrategy:
 
         fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
         entry_json["entry_fill_ms"] = fill_ms
+        entry_json["leg_entry_price"] = price
         entry_json.setdefault("strategy_line", trade_line)
         if trade_line == "nb1":
             entry_json["entry_rules_version"] = config.em6_bybit_entry_rules_version()
