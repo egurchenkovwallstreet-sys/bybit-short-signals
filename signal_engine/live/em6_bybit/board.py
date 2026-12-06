@@ -578,7 +578,10 @@ def _open_rows_from_journal_db() -> list[dict[str, Any]]:
                 "entry_order_id": str(r.get("entry_order_id") or ""),
                 "entry_json": ej,
                 "entry_price": float(r.get("entry_price") or 0),
+                "max_roe": float(r.get("max_roe") or 0),
+                "min_roe": float(r.get("min_roe") or 0),
                 "signal_bar_ts": int(ej.get("signal_bar_ts") or 0),
+                "source": "journal",
             }
         )
     return rows
@@ -752,19 +755,19 @@ def _merge_open_with_engine(
         _strip_stale_open_meta(row, fill_ms)
         ex_entry = float(row.get("entry_price") or 0)
         eng_entry = float(eng.get("entry_price") or 0)
-        if _open_entry_prices_aligned(ex_entry, eng_entry):
-            for key in ("max_roe", "min_roe"):
-                if eng.get(key) is None:
-                    continue
-                val = float(eng[key])
-                if key == "max_roe":
-                    row[key] = max(val, float(row.get("max_roe") or 0), 0.0)
-                else:
-                    row[key] = min(
-                        val, float(row.get("min_roe") or 0), float(row.get("roe_pct") or 0)
-                    )
-        else:
-            _recompute_open_excursion_from_exchange_row(row)
+        _recompute_open_excursion_from_exchange_row(row)
+        if (
+            _open_entry_prices_aligned(ex_entry, eng_entry)
+            and str(eng.get("source") or "") == "journal"
+        ):
+            row["max_roe"] = max(
+                float(eng.get("max_roe") or 0), float(row.get("max_roe") or 0), 0.0
+            )
+            row["min_roe"] = min(
+                float(eng.get("min_roe") or 0),
+                float(row.get("min_roe") or 0),
+                float(row.get("roe_pct") or 0),
+            )
         _apply_stop_rule_label(row)
         merged.append(row)
     return merged

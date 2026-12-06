@@ -3959,8 +3959,6 @@ class Em6BybitStrategy:
                     "entry_order_id": live.entry_order_id,
                     "entry_price": live.entry_price,
                     "entry_json": ej,
-                    "max_roe": self._max_roe(live),
-                    "min_roe": self._min_roe(live),
                     "strategy_line": getattr(live, "trade_line", "nb1"),
                 }
             )
