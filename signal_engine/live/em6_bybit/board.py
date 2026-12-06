@@ -983,6 +983,29 @@ def _sync_snapshot_opens_from_exchange(
         for r in journal_opens
         if r.get("symbol")
     }
+    unreal_sum = round(sum(float(r.get("unrealised_pnl") or 0) for r in merged_all), 2)
+    if not merged_all and engine_opens:
+        try:
+            w = broker.wallet_usdt()
+            api_u = float(
+                w.get("unrealised_pnl") or w.get("total_unrealised_pnl") or 0
+            )
+        except Exception:
+            api_u = 0.0
+        if abs(api_u) > 0.05:
+            positions = _linear_positions_with_retry(broker, attempts=5)
+            ex_open = _open_rows_from_positions(positions)
+            merged_all = _merge_open_with_engine(
+                ex_open, engine_opens, broker=broker
+            )
+            unreal_sum = round(
+                sum(float(r.get("unrealised_pnl") or 0) for r in merged_all), 2
+            )
+            log.warning(
+                "em6 bybit fast refresh: positions empty but wallet uPnL %.2f — retry got %s rows",
+                api_u,
+                len(merged_all),
+            )
     for row in merged_all:
         sym = str(row.get("symbol") or "")
         j_ent = float((journal_by_sym.get(sym) or {}).get("entry_price") or 0)
@@ -992,7 +1015,10 @@ def _sync_snapshot_opens_from_exchange(
     out["open_trades"] = merged_all
     out["nb2_open_trades"] = []
     out["nb3_open_trades"] = []
-    out.setdefault("summary", {})["exchange_open_positions"] = len(ex_open)
+    summ = out.setdefault("summary", {})
+    summ["exchange_open_positions"] = len(ex_open)
+    if merged_all:
+        summ["total_unrealised_pnl"] = unreal_sum
     _split_snapshot_trades(out)
 
 

@@ -65,6 +65,33 @@ _WALLET_SUMMARY_KEYS = frozenset(
 )
 
 
+_OPEN_OVERLAY_KEYS = frozenset({"open_trades", "nb2_open_trades", "nb3_open_trades"})
+
+
+def _should_keep_cached_open_lists(
+    base: dict[str, Any], src: dict[str, Any], key: str
+) -> bool:
+    """Redis иногда шлёт open_trades=[] между тиками — не затирать merge с биржей."""
+    if key not in _OPEN_OVERLAY_KEYS:
+        return False
+    incoming = src.get(key)
+    if not isinstance(incoming, list) or len(incoming) > 0:
+        return False
+    cached = base.get(key) or []
+    if not isinstance(cached, list) or len(cached) == 0:
+        return False
+    summ = src.get("summary") or base.get("summary") or {}
+    ex_n = int(summ.get("exchange_open_positions") or 0)
+    sum_n = int(summ.get("nb1_open_trades") or 0) + int(
+        summ.get("nb2_open_trades") or 0
+    )
+    if ex_n > 0 or sum_n > 0:
+        return True
+    if summ.get("entry_scan_in_progress") or summ.get("nb2_entry_scan_in_progress"):
+        return True
+    return False
+
+
 def overlay_engine_lists(base: dict[str, Any], src: dict[str, Any] | None) -> dict[str, Any]:
     """Списки и флаги движка — из Redis; закрытые и performance оставляем из UI-кэша."""
     if not src:
@@ -72,6 +99,8 @@ def overlay_engine_lists(base: dict[str, Any], src: dict[str, Any] | None) -> di
     out = copy.deepcopy(base)
     for key in _ENGINE_LIST_KEYS:
         if key in src and isinstance(src[key], list):
+            if _should_keep_cached_open_lists(base, src, key):
+                continue
             out[key] = list(src[key])
     bs = out.setdefault("summary", {})
     for key, val in (src.get("summary") or {}).items():

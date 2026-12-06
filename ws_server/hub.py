@@ -306,15 +306,10 @@ class Hub:
                 cache = self.em6_bybit.view()
                 if cache:
                     em6_payload = copy.deepcopy(cache)
-                    if em6_dirty or (
-                        em6_tick
-                        and now - self._last_em6_open_refresh
-                        >= self._em6_live_refresh_sec
-                    ):
-                        self._last_em6_open_refresh = now
-                        em6_payload = await asyncio.to_thread(
-                            refresh_open_financials_snapshot, em6_payload
-                        )
+                    self._last_em6_open_refresh = now
+                    em6_payload = await asyncio.to_thread(
+                        refresh_open_financials_snapshot, em6_payload
+                    )
                 else:
                     em6_payload = await asyncio.to_thread(
                         snapshot_for_ui, None, force_refresh=True

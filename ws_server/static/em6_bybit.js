@@ -213,6 +213,18 @@
     return false;
   }
 
+  /** Пустой open_trades из Redis при живых позициях на бирже — держим предыдущую таблицу. */
+  function shouldHoldOpenTradesList(next, prev, summary) {
+    if (!Array.isArray(next) || next.length > 0) return false;
+    if (!Array.isArray(prev) || prev.length === 0) return false;
+    const s = summary || {};
+    const exN = Number(s.exchange_open_positions ?? 0);
+    const sumN =
+      Number(s.nb1_open_trades ?? 0) + Number(s.nb2_open_trades ?? 0);
+    if (exN > 0 || sumN > 0) return true;
+    return boardOpenHoldBusy(s);
+  }
+
   function syncedClosedRowsForUi(rows) {
     const out = [];
     for (const r of rows || []) {
@@ -706,6 +718,7 @@
     }
     const data = ingestLiveOpenPayload(raw);
     if (!data) return;
+    syncOpenTradeTables(data);
     applyLiveOpenFinancials(data);
   }
 
@@ -823,20 +836,21 @@
       : [];
     const prevOpen = boardListsStable.open_trades;
     const prevNb2Open = boardListsStable.nb2_open_trades;
-    const openN =
-      Number(incoming.summary?.open_trades) ||
-      Number(incoming.summary?.nb1_open_trades ?? 0) +
-        Number(incoming.summary?.nb2_open_trades ?? 0) ||
-      nextOpen.length + nextNb2Open.length;
-    const nextOpenTotal = nextOpen.length + nextNb2Open.length;
-    const prevOpenTotal =
-      (Array.isArray(prevOpen) ? prevOpen.length : 0) +
-      (Array.isArray(prevNb2Open) ? prevNb2Open.length : 0);
     out._financialsTrustSummaryUnreal = false;
-    boardListsStable.open_trades = nextOpen;
-    boardListsStable.nb2_open_trades = nextNb2Open;
-    out.open_trades = nextOpen;
-    out.nb2_open_trades = nextNb2Open;
+    let useOpen = nextOpen;
+    let useNb2 = nextNb2Open;
+    if (shouldHoldOpenTradesList(nextOpen, prevOpen, summary)) {
+      useOpen = prevOpen;
+    } else {
+      boardListsStable.open_trades = nextOpen;
+    }
+    if (shouldHoldOpenTradesList(nextNb2Open, prevNb2Open, summary)) {
+      useNb2 = prevNb2Open;
+    } else {
+      boardListsStable.nb2_open_trades = nextNb2Open;
+    }
+    out.open_trades = useOpen;
+    out.nb2_open_trades = useNb2;
     if (Array.isArray(incoming.nb3_open_trades)) {
       out.nb3_open_trades = incoming.nb3_open_trades;
       boardListsStable.nb3_open_trades = incoming.nb3_open_trades;
@@ -2539,6 +2553,8 @@
     }
     for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
       if (!Array.isArray(fresh[key])) continue;
+      const prev = boardListsStable[key];
+      if (shouldHoldOpenTradesList(fresh[key], prev, fresh.summary)) continue;
       out[key] = fresh[key];
       boardListsStable[key] = fresh[key];
     }
@@ -4195,8 +4211,34 @@
         <th>Symbol</th><th>Стор.</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
         <th>Макс</th><th>Мин</th><th>Ист.</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
 
-  function renderTables(data) {
+  function syncOpenTradeTables(data) {
+    if (!data) return;
     const open = document.getElementById("em6b-open");
+    const nb2Open = document.getElementById("em6b-nb2-open");
+    const nb3Open = document.getElementById("em6b-nb3-open");
+    if (open) {
+      const openSorted = [...(data.open_trades || [])].sort(
+        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+      );
+      patchTradeTable(open, OPEN_TABLE_SHELL, openSorted, rowOpen, 12);
+      bindChartClicks();
+      markChartSelectedRow(selectedChartSymbol);
+    }
+    if (nb2Open) {
+      const rows = [...(data.nb2_open_trades || [])].sort(
+        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+      );
+      patchTradeTable(nb2Open, OPEN_TABLE_SHELL, rows, rowOpen, 12);
+    }
+    if (nb3Open) {
+      const rows = [...(data.nb3_open_trades || [])].sort(
+        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+      );
+      patchTradeTable(nb3Open, OPEN_TABLE_SHELL, rows, rowOpen, 12);
+    }
+  }
+
+  function renderTables(data) {
     const closed = document.getElementById("em6b-closed");
     const srcNote = document.getElementById("em6b-source-note");
     if (srcNote) {
@@ -4206,22 +4248,8 @@
           : "Биржа недоступна — локальный журнал.";
       if (srcNote.textContent !== src) srcNote.textContent = src;
     }
-    if (open) {
-      const openSorted = [...(data.open_trades || [])].sort(
-        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
-      );
-      patchTradeTable(open, OPEN_TABLE_SHELL, openSorted, rowOpen, 12);
-      bindChartClicks();
-      markChartSelectedRow(selectedChartSymbol);
-    }
-    const nb2Open = document.getElementById("em6b-nb2-open");
+    syncOpenTradeTables(data);
     const nb2Closed = document.getElementById("em6b-nb2-closed");
-    if (nb2Open) {
-      const rows = [...(data.nb2_open_trades || [])].sort(
-        (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
-      );
-      patchTradeTable(nb2Open, OPEN_TABLE_SHELL, rows, rowOpen, 12);
-    }
     if (nb2Closed) {
       const rows = [...(data.nb2_closed_trades || [])].sort((a, b) => {
         const tb = Number(b.closed_at) || 0;
@@ -4309,8 +4337,8 @@
     if (raw?.summary && lastData) {
       applyFreshLiveTradingLayer(lastData, raw);
       reconcileSummaryFinancials(lastData);
+      syncOpenTradeTables(lastData);
       patchLiveFinancialsDom(lastData);
-      patchAllOpenTradeTables(lastData);
     }
     snapshotPending = payload;
     const now = Date.now();
