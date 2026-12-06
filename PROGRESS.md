@@ -11,6 +11,10 @@
 - VPS: `stats_reset_ms=1796591210229` (~00:06 MSK), baseline **20391.53 USDT**; в БД **390** closed, на UI **0**; скрипт `em6_stats_reset_keep_db.py`.
 - Удалены **6** зависших `status=open` (ALGO, MYX, USUAL, INIT, ICNT, GMT) — `em6_purge_open_journal.py`.
 
+### 2026-12-07 — watch-scan батчами по 50: постепенное наполнение претендентов
+
+- Полный top-N: `EM6_BYBIT_WATCH_BATCH_SIZE=50`, merge + снятие только в батче.
+
 ### 2026-12-07 — entry research v4: 20 баров × 5 TF (NW, стох, EMA, RSI, объём, BTC, рынок)
 
 - `entry_context_v4.py` → `em6_bybit_entry_research.context_json.entry_context_v4`.

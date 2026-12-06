@@ -2601,7 +2601,7 @@ class Em6BybitStrategy:
                 and w.phase == stoch_phase
             )
         if not watch and cached_stoch > 0:
-            if partial_scope is not None or line == "nb3":
+            if partial_scope is None and line != "nb3":
                 log.warning(
                     "em6 watch list %s: scan returned 0 (cached %s); keep list",
                     line,
@@ -2649,8 +2649,15 @@ class Em6BybitStrategy:
             else:
                 removed = before - after
             if line == "nb1":
-                self._watch_scan_found = len(built)
-                self._watch_scan_universe = config.em6_bybit_nw_universe_top()
+                self._watch_scan_found = sum(
+                    1
+                    for w in merged.values()
+                    if isinstance(w, NwCandidateWatch)
+                    and w.phase == stoch_phase
+                    and w.symbol not in self.open_trades
+                )
+                if partial_scope is None:
+                    self._watch_scan_universe = config.em6_bybit_nw_universe_top()
             bundle.last_universe = {
                 sym: w
                 for sym, w in merged.items()
@@ -3182,6 +3189,85 @@ class Em6BybitStrategy:
         )
         try:
             if config.em6_bybit_use_nw_smoother():
+
+                def _apply_unified_scan(
+                    unified_result: Any,
+                    *,
+                    batch_scope: set[str] | None,
+                ) -> None:
+                    self._apply_stoch_watch_list(
+                        unified_result.nb1_watch,
+                        now_ms,
+                        partial_scope=batch_scope,
+                        line="nb1",
+                    )
+                    if config.em6_nb2_enabled():
+                        self._apply_triple_stoch_list(
+                            unified_result.triple_stoch,
+                            now_ms,
+                            partial_scope=batch_scope,
+                            line="nb2",
+                        )
+                        self._apply_quad_stoch_list(
+                            unified_result.quad_stoch,
+                            now_ms,
+                            partial_scope=batch_scope,
+                            line="nb2",
+                        )
+                    if config.em6_nb3_enabled():
+                        self._apply_stoch_watch_list(
+                            unified_result.nb3_watch,
+                            now_ms,
+                            partial_scope=batch_scope,
+                            line="nb3",
+                        )
+                        self._apply_triple_stoch_list(
+                            [], now_ms, partial_scope=batch_scope, line="nb3"
+                        )
+                        self._apply_quad_stoch_list(
+                            [], now_ms, partial_scope=batch_scope, line="nb3"
+                        )
+
+                if symbols is None:
+                    from signal_engine.live.em6_bybit.rest_nw_universe import (
+                        watch_universe_symbols,
+                    )
+
+                    sym_list = watch_universe_symbols(
+                        client, limit=config.em6_bybit_nw_universe_top()
+                    )
+                    batch_sz = config.em6_bybit_watch_batch_size()
+                    n_sym = len(sym_list)
+                    with self._universe_lock:
+                        self._watch_scan_universe = n_sym
+                    log.info(
+                        "em6 watch scan batched: %s symbols, batch %s",
+                        n_sym,
+                        batch_sz,
+                    )
+                    for i in range(0, n_sym, batch_sz):
+                        chunk = sym_list[i : i + batch_sz]
+                        with self._universe_lock:
+                            self._watch_batch_from = i + 1
+                            self._watch_batch_to = min(i + batch_sz, n_sym)
+                        unified = scan_unified_watch_universe(
+                            client,
+                            now_ms=now_ms,
+                            symbols=chunk,
+                            include_nb3=config.em6_nb3_enabled(),
+                        )
+                        _apply_unified_scan(
+                            unified, batch_scope=set(chunk)
+                        )
+                    if config.em6_nb3_enabled():
+                        try:
+                            self._nb3_refresh_entry_queues(client, now_ms)
+                        except Exception:
+                            log.exception("em6 nb3 entry queue refresh")
+                    if self._conn is not None:
+                        self._persist_watch_snapshot(now_ms)
+                    return
+
                 unified = scan_unified_watch_universe(
                     client,
                     now_ms=now_ms,

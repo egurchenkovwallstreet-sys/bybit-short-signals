@@ -1262,8 +1262,14 @@
 
   function watchScanHintText(s) {
     const scan = !!s.watch_scan_in_progress;
-    const uni = s.watch_scan_progress?.universe ?? s.nw_universe_top ?? 500;
-    if (scan) return `скан top-${uni} · ~5 мин`;
+    const prog = s.watch_scan_progress;
+    const uni = prog?.universe ?? s.nw_universe_top ?? 500;
+    if (scan) {
+      const from = prog?.batch_from;
+      const to = prog?.batch_to;
+      if (from && to) return `скан монеты ${from}–${to} из ${uni}`;
+      return `скан top-${uni}`;
+    }
     if (s.last_universe_scan_ms) return `обновлено ${ts(s.last_universe_scan_ms)}`;
     return "ожидание скана";
   }
@@ -1287,7 +1293,12 @@
     const panelN = candidatePanelSymbolCount(cands, cols);
     if (watchScan) {
       const found = prog?.found ?? panelN;
-      return `скан ${found} / top-${uni}`;
+      const from = prog?.batch_from;
+      const to = prog?.batch_to;
+      if (from && to) {
+        return `скан ${from}–${to}/${uni} · в списке ${found} шт`;
+      }
+      return `скан · в списке ${found} / top-${uni}`;
     }
     return panelN > 0 ? `в списке ${panelN} шт` : "в списке 0 шт";
   }

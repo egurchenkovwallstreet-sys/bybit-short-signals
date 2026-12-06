@@ -481,8 +481,8 @@ EM6_BYBIT_AWAY_BANDS_PCT = _env_float("EM6_BYBIT_AWAY_BANDS_PCT", 3.0)
 EM6_BYBIT_UNIVERSE_SCAN_MS = _env_int("EM6_BYBIT_UNIVERSE_SCAN_MS", 300_000)
 # NW watch (smoother): полный топ-N в фоне каждые N мс (дефолт 5 мин).
 EM6_BYBIT_WATCH_SCAN_MS = _env_int("EM6_BYBIT_WATCH_SCAN_MS", 300_000)
-# Legacy: порции не используются при nw_smoother (полный скан за проход).
-EM6_BYBIT_WATCH_BATCH_SIZE = _env_int("EM6_BYBIT_WATCH_BATCH_SIZE", 80)
+# NW watch: размер батча top-N (постепенное наполнение дашборда).
+EM6_BYBIT_WATCH_BATCH_SIZE = _env_int("EM6_BYBIT_WATCH_BATCH_SIZE", 50)
 EM6_BYBIT_WATCH_RANK_REFRESH_MS = _env_int("EM6_BYBIT_WATCH_RANK_REFRESH_MS", 3_600_000)
 # Претенденты и FSM: отдельный цикл signal_engine ~1 Гц (не ждать MARKET_SCAN 3 с).
 EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
