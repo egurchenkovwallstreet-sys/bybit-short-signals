@@ -8,7 +8,7 @@
 
 ### 2026-12-07 — сброс статистики NB1 (журнал в БД сохранён)
 
-- Скрипт `scripts/em6_stats_reset_keep_db.py`: `stats_reset_ms` + `wallet_baseline_usdt`, без DELETE из `em6_bybit_trades`.
+- VPS: `stats_reset_ms=1796591210229` (~00:06 MSK), baseline **20391.53 USDT**; в БД **390** closed, на UI **0**; скрипт `em6_stats_reset_keep_db.py`.
 
 ### 2026-12-07 — NB1 претендент полный: флэт, 1h NW, EMA, K/D; повтор на входе + M5
 
