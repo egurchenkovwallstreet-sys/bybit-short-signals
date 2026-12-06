@@ -72,6 +72,7 @@
     "nb3_open_trades",
     "nb3_closed_trades",
     "nb1_funnel_columns",
+    "ema_m30_trend_columns",
   ];
 
   function boardListsScanBusy(summary) {
@@ -1903,6 +1904,51 @@
     else if (scanMs > 0) {
       const total = panels.reduce((n, p) => n + (p.candidates?.length || 0), 0);
       status = `последний полный скан ${ts(scanMs)} · в окнах ${total} шт`;
+    }
+    if (statusEl && statusEl.textContent !== status) statusEl.textContent = status;
+  }
+
+  function emaM30TrendListItem(c) {
+    const pct = c.ema_m30_pct;
+    const pctLbl =
+      pct == null || pct === "" ? "—" : `${Number(pct) >= 0 ? "+" : ""}${Number(pct).toFixed(2)}%`;
+    const sym = String(c.symbol || "").replace(/"/g, "");
+    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">Δ EMA100 ${pctLbl}</span></li>`;
+  }
+
+  function renderEmaM30Trend(data) {
+    const grid = document.getElementById("em6b-ema-m30-trend-grid");
+    const statusEl = document.getElementById("em6b-ema-m30-trend-status");
+    if (!grid) return;
+    const cols = (data.ema_m30_trend_columns || []).slice(0, 2);
+    while (cols.length < 2) {
+      cols.push({ label: "—", candidates: [] });
+    }
+    const sig = candPanelsSignature(cols);
+    if (grid.dataset.trendSig !== sig) {
+      grid.dataset.trendSig = sig;
+      grid.innerHTML = cols
+        .map(
+          (col) => `<div class="em6b-cand-pane" data-trend-panel>
+        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
+        <div class="em6b-cand-col-scroll" tabindex="0">
+          <ul>${(col.candidates || [])
+            .map((c) => emaM30TrendListItem(c))
+            .join("") || "<li class='quiet em6b-pane-empty'>—</li>"}</ul>
+        </div>
+      </div>`
+        )
+        .join("");
+    }
+    const s = data.summary || {};
+    const scanMs = Number(s.ema_m30_trend_scan_ms) || 0;
+    const busy = !!s.watch_scan_in_progress;
+    let status = "списки пусты — дождитесь watch-скана топ-500";
+    if (busy) status = "watch-скан… списки обновляются по батчам";
+    else if (scanMs > 0) {
+      const up = cols[0]?.candidates?.length || 0;
+      const down = cols[1]?.candidates?.length || 0;
+      status = `последний скан ${ts(scanMs)} · растут ${up} · падают ${down}`;
     }
     if (statusEl && statusEl.textContent !== status) statusEl.textContent = status;
   }
@@ -4463,6 +4509,7 @@
       }
       lastData = data;
       renderSummary(data);
+      renderEmaM30Trend(data);
       renderNb1Funnel(data);
       renderCandidates(data);
       renderTables(data);

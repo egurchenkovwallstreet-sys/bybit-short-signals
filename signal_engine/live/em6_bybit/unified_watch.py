@@ -42,6 +42,8 @@ class UnifiedWatchScanResult:
     quad_stoch: list[StochWatchCandidate]
     nb3_watch: list[StochWatchCandidate]
     nb1_funnel: dict[str, list[StochWatchCandidate]]
+    ema_m30_up: list[dict[str, Any]]
+    ema_m30_down: list[dict[str, Any]]
 
 
 def scan_unified_watch_universe(
@@ -94,6 +96,13 @@ def scan_unified_watch_universe(
         NB1_FUNNEL_STAGE_FAIL_EMA_M15: [],
         NB1_FUNNEL_STAGE_FAIL_EMA_1H: [],
     }
+    ema_m30_up: list[dict[str, Any]] = []
+    ema_m30_down: list[dict[str, Any]] = []
+    m30_need = (
+        100
+        + config.em6_bybit_ema_m30_trend_lookback_bars()
+        + 4
+    )
 
     sym_list = watch_universe_symbols(http, limit=lim, symbols=symbols)
     if symbols is not None:
@@ -103,7 +112,21 @@ def scan_unified_watch_universe(
             lim,
         )
 
+    from signal_engine.live.em6_bybit.ema_m30_trend import classify_symbol_ema_m30_trend
+
     for sym in sym_list:
+        pack30 = fetch_klines_ohlc(http, sym, interval="30", limit=max(m30_need, 160))
+        if pack30 is not None:
+            c30, s30, h30, l30 = pack30
+            row = classify_symbol_ema_m30_trend(
+                c30, s30, h30, l30, symbol=sym, now_ms=now_ms
+            )
+            if row is not None:
+                if row.get("trend") == "up":
+                    ema_m30_up.append(row)
+                elif row.get("trend") == "down":
+                    ema_m30_down.append(row)
+
         pack = fetch_klines_ohlc(http, sym, interval=stoch_iv, limit=need)
         if pack is None:
             continue
@@ -262,4 +285,6 @@ def scan_unified_watch_universe(
         quad_stoch=[],
         nb3_watch=nb3_watch,
         nb1_funnel=nb1_funnel,
+        ema_m30_up=ema_m30_up,
+        ema_m30_down=ema_m30_down,
     )
