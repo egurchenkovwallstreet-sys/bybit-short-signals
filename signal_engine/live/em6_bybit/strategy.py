@@ -3725,6 +3725,25 @@ class Em6BybitStrategy:
         entry_json["entry_fill_ms"] = fill_ms
         entry_json["leg_entry_price"] = price
         entry_json.setdefault("strategy_line", trade_line)
+        if trade_line == "nb1" and config.em6_bybit_use_nw_smoother():
+            watch_ef: dict[str, Any] | None = None
+            if isinstance(w, NwCandidateWatch):
+                watch_ef = dict(w.entry_filters or {})
+            try:
+                from signal_engine.live.em6_bybit.nb1_entry_audit import (
+                    attach_nb1_entry_audit_to_json,
+                )
+
+                attach_nb1_entry_audit_to_json(
+                    self._em6_async_http(),
+                    entry_json,
+                    symbol=symbol,
+                    side=side,
+                    now_ms=now_ms,
+                    watch_entry_filters=watch_ef,
+                )
+            except Exception:
+                log.exception("em6 bybit nb1 entry audit %s", symbol)
         if trade_line == "nb1":
             entry_json["entry_rules_version"] = config.em6_bybit_entry_rules_version()
         self._attach_htf_stoch_cross_journal(entry_json, symbol, now_ms)

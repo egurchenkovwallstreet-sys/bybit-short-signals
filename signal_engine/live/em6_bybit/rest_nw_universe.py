@@ -691,7 +691,8 @@ def scan_stoch_entries_for_watch(
         if sig is None:
             continue
         ef = dict(sig.entry_filters)
-        for k, v in cand.entry_filters.items():
+        ef["watch_entry_filters"] = dict(cand.entry_filters or {})
+        for k, v in (cand.entry_filters or {}).items():
             if str(k).startswith("htf"):
                 ef[k] = v
         entries.append(

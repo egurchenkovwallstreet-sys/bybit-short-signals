@@ -77,8 +77,21 @@ def build_entry_reason(
         return f"NB2 · {tier_lbl} стох · NW {iv}m {arrow} · {side_ch}"
     d = filt.get("stoch_d")
     d_s = f"M15 %D={d}" if d is not None else "M15 стох"
-    htf = "4H совп." if filt.get("htf_ok") else "4H —"
-    return f"NB1 · watch {d_s} · {htf} · NW {arrow_iv}m {arrow} · {side_ch}"
+    htf_iv = str(filt.get("htf_interval") or config.em6_bybit_htf_interval())
+    if htf_iv == "60":
+        htf_lbl = "1h"
+    elif htf_iv == "240":
+        htf_lbl = "4h"
+    else:
+        htf_lbl = f"{htf_iv}m"
+    htf = f"{htf_lbl} совп." if filt.get("htf_ok") else f"{htf_lbl} —"
+    flat = filt.get("flat_range_pct")
+    flat_s = (
+        f"флэт rng={flat}%"
+        if flat is not None and not filt.get("flat_block")
+        else "флэт —"
+    )
+    return f"NB1 · {d_s} · {flat_s} · {htf} · NW {arrow_iv}m {arrow} · {side_ch}"
 
 
 def format_exit_reason(code: str | None) -> str:
