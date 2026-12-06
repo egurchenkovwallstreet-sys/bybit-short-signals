@@ -1364,6 +1364,61 @@ class Em6BybitStrategy:
         live.locked_trail_gap_roe = 0.0
         live.last_trail_roe_pct = 0.0
         live.stoch_trail_armed = False
+        live.trail_ladder_step = 0
+        self._patch_entry_json(
+            live,
+            {
+                "nw_exit_stoch_trail_set": False,
+                "nw_exit_trail_15_set": False,
+            },
+        )
+
+    def _exchange_trailing_active(self, exchange_pos: dict[str, Any] | None) -> bool:
+        return float((exchange_pos or {}).get("trailing_stop") or 0) > 0
+
+    def _clear_stale_trail_state_if_needed(
+        self, live: LiveOpen, exchange_pos: dict[str, Any] | None, *, max_roe: float
+    ) -> None:
+        """Журнал «трейл стоит», а на бирже trailing=0 — сброс, чтобы снова выставить 15%."""
+        if self._exchange_trailing_active(exchange_pos):
+            return
+        if max_roe + 1e-6 < config.em6_bybit_trail_be_arm_roe():
+            return
+        ej = self._parse_entry_json({"entry_json": live.entry_json})
+        stale = (
+            live.trail_ladder_step >= 1
+            or ej.get("nw_exit_stoch_trail_set")
+            or ej.get("nw_exit_trail_15_set")
+        )
+        if not stale:
+            return
+        live.trail_ladder_step = 0
+        live.profit_lock_armed = False
+        live.locked_trail_gap_roe = 0.0
+        live.last_trail_roe_pct = 0.0
+        live.stoch_trail_armed = False
+        self._patch_entry_json(
+            live,
+            {"nw_exit_stoch_trail_set": False, "nw_exit_trail_15_set": False},
+        )
+        try:
+            self.store.update_open(
+                self._conn,
+                live.id,
+                {
+                    "profit_lock_armed": 0,
+                    "locked_stop_roe": 0.0,
+                    "trail_ladder_step": 0,
+                    "entry_json": live.entry_json,
+                },
+            )
+            log.warning(
+                "em6 bybit %s: stale trail flags — биржа trailing=0, max ROE %.2f%%, re-arm 15%%",
+                live.symbol,
+                max_roe,
+            )
+        except Exception:
+            log.exception("em6 bybit stale trail reset %s", live.symbol)
 
     def _stop_until_exchange_confirmed(
         self, symbol: str, label: str, send: Any
@@ -1637,7 +1692,9 @@ class Em6BybitStrategy:
                     live, ref, target_gap, max_roe=max_roe
                 ),
             )
-            if not stop_command_ok(resp):
+            from signal_engine.live.em6_bybit.broker import trail_command_ok
+
+            if not trail_command_ok(resp):
                 return
             if self._nw_in_be_plus_hold_zone(live, max_roe):
                 return
@@ -1700,12 +1757,11 @@ class Em6BybitStrategy:
         cur_roe: float | None = None,
         exchange_pos: dict[str, Any] | None = None,
     ) -> None:
+        from signal_engine.live.em6_bybit.broker import trail_command_ok
+
         initial = em6_bybit_initial_trail_roe_pct()
         ex_trail = float((exchange_pos or {}).get("trailing_stop") or 0)
         if config.em6_bybit_use_nw_smoother():
-            ej = self._parse_entry_json({"entry_json": live.entry_json})
-            if ej.get("nw_exit_trail_15_set") or live.trail_ladder_step >= 1:
-                return
             ref = ref_price if ref_price is not None and ref_price > 0 else self._ref_price(
                 live, state
             )
@@ -1714,6 +1770,12 @@ class Em6BybitStrategy:
             roe = cur_roe if cur_roe is not None else self._current_roe(live, state)
             max_roe = max(self._max_roe(live), roe)
             if max_roe + 1e-6 < config.em6_bybit_trail_be_arm_roe():
+                return
+            self._clear_stale_trail_state_if_needed(
+                live, exchange_pos, max_roe=max_roe
+            )
+            ej = self._parse_entry_json({"entry_json": live.entry_json})
+            if ej.get("nw_exit_trail_15_set") and ex_trail > 0:
                 return
             step, target_gap = (
                 1,
@@ -1749,7 +1811,10 @@ class Em6BybitStrategy:
                         live, ref, target_gap, max_roe=max_roe
                     ),
                 )
-                if not stop_command_ok(resp):
+                if config.em6_bybit_use_nw_smoother():
+                    if not trail_command_ok(resp):
+                        return
+                elif not stop_command_ok(resp):
                     return
                 if config.em6_bybit_use_nw_smoother() and self._nw_in_be_plus_hold_zone(
                     live, max_roe
@@ -1973,6 +2038,9 @@ class Em6BybitStrategy:
             max_roe=max_roe,
         )
         if config.em6_bybit_use_nw_smoother():
+            self._clear_stale_trail_state_if_needed(
+                live, exchange_pos, max_roe=max_roe
+            )
             if max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
                 self._ensure_trailing(
                     live,

@@ -34,6 +34,14 @@ def stop_command_ok(resp: dict[str, Any]) -> bool:
     return api_response_ok(resp) and bool(resp.get("exchange_confirmed"))
 
 
+def trail_command_ok(resp: dict[str, Any]) -> bool:
+    """Трейлинг реально на бирже (не только фикс. SL — set_stop_loss сбрасывает trailing)."""
+    if not stop_command_ok(resp):
+        return False
+    snap = resp.get("position_confirm") or {}
+    return float(snap.get("trailing_stop") or 0) > 0
+
+
 class Em6BybitBroker:
     def __init__(self) -> None:
         self._http: Any = None

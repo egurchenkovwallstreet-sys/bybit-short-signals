@@ -8,6 +8,7 @@ from signal_engine.live.em6_bybit.broker import (
     Em6BybitBroker,
     api_response_ok,
     stop_command_ok,
+    trail_command_ok,
 )
 
 
@@ -29,6 +30,20 @@ class TestEm6BybitStopConfirm(unittest.TestCase):
         )
         self.assertFalse(
             stop_command_ok({"retCode": 1, "exchange_confirmed": True})
+        )
+
+    def test_trail_command_ok_requires_trailing_on_exchange(self) -> None:
+        base = {"retCode": 0, "exchange_confirmed": True}
+        self.assertFalse(trail_command_ok(base))
+        self.assertFalse(
+            trail_command_ok(
+                {**base, "position_confirm": {"trailing_stop": 0, "stop_loss": 1.0}}
+            )
+        )
+        self.assertTrue(
+            trail_command_ok(
+                {**base, "position_confirm": {"trailing_stop": 0.05}}
+            )
         )
 
     def test_price_on_tick(self) -> None:
