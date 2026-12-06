@@ -495,9 +495,38 @@ _OPEN_ENTRY_ALIGN_REL = 0.002
 
 
 def _open_entry_prices_aligned(ex_entry: float, eng_entry: float) -> bool:
+    """Без явной средней журнала/движка экскурсию с биржи не смешиваем."""
     if ex_entry <= 0 or eng_entry <= 0:
-        return True
+        return False
     return abs(ex_entry - eng_entry) / ex_entry <= _OPEN_ENTRY_ALIGN_REL
+
+
+def _recompute_open_excursion_from_exchange_row(row: dict[str, Any]) -> None:
+    """max/min только от текущей биржевой средней и mark (без журнала)."""
+    from signal_engine.live.em6_bybit.stops import excursion_roe_for_display
+
+    entry = float(row.get("entry_price") or 0)
+    mark = float(row.get("mark_price") or 0)
+    if entry <= 0:
+        return
+    mark_px = mark if mark > 0 else entry
+    side = str(row.get("side") or "long")
+    lev = int(row.get("leverage") or config.em6_bybit_leverage())
+    if side == "long":
+        best_p, worst_p = max(entry, mark_px), min(entry, mark_px)
+    else:
+        best_p, worst_p = min(entry, mark_px), max(entry, mark_px)
+    cur = float(row.get("roe_pct")) if row.get("roe_pct") is not None else None
+    peak, trough = excursion_roe_for_display(
+        side=side,
+        entry=entry,
+        best=best_p,
+        worst=worst_p,
+        leverage=lev,
+        current_roe=cur,
+    )
+    row["max_roe"] = peak
+    row["min_roe"] = trough
 
 
 def _strip_stale_open_meta(row: dict[str, Any], entry_ms: int) -> None:
@@ -734,6 +763,8 @@ def _merge_open_with_engine(
                     row[key] = min(
                         val, float(row.get("min_roe") or 0), float(row.get("roe_pct") or 0)
                     )
+        else:
+            _recompute_open_excursion_from_exchange_row(row)
         _apply_stop_rule_label(row)
         merged.append(row)
     return merged

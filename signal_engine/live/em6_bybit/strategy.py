@@ -363,6 +363,9 @@ class Em6BybitStrategy:
             if prev_entry > 0 and abs(entry - prev_entry) / entry > 0.002:
                 live.best_price = entry
                 live.worst_price = entry
+                ej = dict(live.entry_json or {})
+                ej["excursion_entry"] = entry
+                live.entry_json = ej
             live.entry_price = entry
         if qty > 0:
             live.qty = qty
@@ -3954,6 +3957,7 @@ class Em6BybitStrategy:
                     "side": live.side,
                     "opened_at": live.opened_at,
                     "entry_order_id": live.entry_order_id,
+                    "entry_price": live.entry_price,
                     "entry_json": ej,
                     "max_roe": self._max_roe(live),
                     "min_roe": self._min_roe(live),
