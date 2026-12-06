@@ -11,6 +11,10 @@
 - VPS: `stats_reset_ms=1796591210229` (~00:06 MSK), baseline **20391.53 USDT**; в БД **390** closed, на UI **0**; скрипт `em6_stats_reset_keep_db.py`.
 - Удалены **6** зависших `status=open` (ALGO, MYX, USUAL, INIT, ICNT, GMT) — `em6_purge_open_journal.py`.
 
+### 2026-12-07 — entry research v4: 20 баров × 5 TF (NW, стох, EMA, RSI, объём, BTC, рынок)
+
+- `entry_context_v4.py` → `em6_bybit_entry_research.context_json.entry_context_v4`.
+
 ### 2026-12-07 — журнал входа NB1: nb1_entry_audit + entry_research v3
 
 - При OPEN: `nb1_entry_audit` в `entry_json` (претендент при сигнале/открытии, EMA/K/D, M5); `em6_bybit_entry_research` schema **3**.

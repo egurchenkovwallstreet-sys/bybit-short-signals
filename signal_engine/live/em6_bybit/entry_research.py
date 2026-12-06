@@ -29,7 +29,7 @@ from signal_engine.swing_highs import closed_bars
 
 log = logging.getLogger(__name__)
 
-ENTRY_RESEARCH_SCHEMA_VERSION = 3
+ENTRY_RESEARCH_SCHEMA_VERSION = 4
 BTC_SYMBOL = "BTCUSDT"
 
 # Стох + NW на претендентах и в полном снимке входа — один набор TF.
@@ -497,43 +497,20 @@ def build_entry_research(
     ):
         if ej.get("nb1_entry_audit"):
             context["nb1_entry_audit"] = ej.get("nb1_entry_audit")
-        else:
-            try:
-                from signal_engine.live.em6_bybit.nb1_entry_audit import (
-                    build_nb1_entry_audit,
-                )
+        try:
+            from signal_engine.live.em6_bybit.entry_context_v4 import (
+                build_entry_context_v4,
+            )
 
-                context["nb1_entry_audit"] = build_nb1_entry_audit(
-                    http,
-                    symbol=symbol,
-                    side=side,
-                    now_ms=now_ms,
-                    entry_json=ej,
-                    watch_entry_filters=ej.get("watch_entry_filters"),
-                )
-            except Exception:
-                log.exception("entry research nb1 audit %s", symbol)
-        from signal_engine.live.em6_bybit.nb1_entry_audit import (
-            _ema_tf_snapshot,
-            _kd_tf_snapshot,
-        )
-
-        context["ema_by_tf"] = {
-            "15": _ema_tf_snapshot(http, symbol, "15", trade_side, now_ms=now_ms),
-            config.em6_bybit_htf_interval(): _ema_tf_snapshot(
+            context["entry_context_v4"] = build_entry_context_v4(
                 http,
-                symbol,
-                config.em6_bybit_htf_interval(),
-                trade_side,
+                symbol=symbol,
+                side=side,
                 now_ms=now_ms,
-            ),
-        }
-        context["stoch_kd_extended"] = {
-            "15": _kd_tf_snapshot(http, symbol, "15", now_ms=now_ms),
-            config.em6_bybit_htf_interval(): _kd_tf_snapshot(
-                http, symbol, config.em6_bybit_htf_interval(), now_ms=now_ms
-            ),
-        }
+                entry_json=ej,
+            )
+        except Exception:
+            log.exception("entry context v4 %s", symbol)
 
     return {
         "symbol": symbol,

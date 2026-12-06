@@ -100,6 +100,8 @@
 
 **Код:** `nb1_pretender.py` + `unified_watch.py` / `scan_stoch_entries_for_watch` — флэт, %D, NW **1h**, EMA, K/D на watch и повтор на входе + M5.
 
+**Снимок входа v4:** при OPEN (async) — `entry_context_v4` в `em6_bybit_entry_research`: **20** закрытых баров на **M5/M15/M30/1h/4h** (OHLC, turnover, NW, стох K/D, EMA20/60/200, RSI14, объём vs среднее, RS vs BTC), плюс **BTC** по тем же TF и **рынок** (альты, funding top-30). Параметр `EM6_BYBIT_ENTRY_CONTEXT_V4_BARS` (дефолт 20).
+
 ## 3.0. Линия NB3 (НВ3)
 
 Линия в UI и watch: **`EM6_NB3_ENABLED`** (дефолт **1**). Рыночные сделки: **`EM6_NB3_TRADING`** (дефолт **0** — только претенденты). Журнал **`nb3_trades`**, ордера **`e6b3-*`**.

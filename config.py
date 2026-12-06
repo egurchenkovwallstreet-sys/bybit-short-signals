@@ -142,6 +142,7 @@ EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 2_000)
 EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS = _env_int(
     "EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS", 800
 )
+EM6_BYBIT_ENTRY_CONTEXT_V4_BARS = _env_int("EM6_BYBIT_ENTRY_CONTEXT_V4_BARS", 20)
 # Watch-scan: полный research (стох/NW M5…4h на каждый символ) — тяжело; дефолт выкл.
 EM6_BYBIT_WATCH_ENRICH_RESEARCH = _env_int("EM6_BYBIT_WATCH_ENRICH_RESEARCH", 0)
 # NW вход: отсекаем флэт (диапазон high–low и ход NW за последние N закрытых 1h).

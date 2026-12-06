@@ -3355,6 +3355,7 @@ class Em6BybitStrategy:
                         .get("last_arrow_side")
                         for iv in STOCH_INTERVALS
                     }
+                    v4 = ctx.get("entry_context_v4") or {}
                     ej_patch["entry_research"] = {
                         "schema_version": ENTRY_RESEARCH_SCHEMA_VERSION,
                         "captured_at": row["captured_at"],
@@ -3372,7 +3373,15 @@ class Em6BybitStrategy:
                             iv: len((row.get("arrows_by_tf") or {}).get(iv) or [])
                             for iv in STOCH_INTERVALS
                         },
+                        "entry_context_v4": bool(v4),
                     }
+                    if v4:
+                        ej_patch["entry_context_v4"] = {
+                            "schema": v4.get("schema"),
+                            "bars_per_tf": v4.get("bars_per_tf"),
+                            "captured_ms": v4.get("captured_ms"),
+                            "full_in_table": "em6_bybit_entry_research.context_json",
+                        }
                     self.store.update_open(conn, trade_id, {"entry_json": ej_patch})
                 finally:
                     conn.close()
