@@ -861,9 +861,12 @@
   }
   let chartApi = null;
   let chartSeries = null;
-  let ema60Series = null;
-  let ema20H1Series = null;
-  let ema60H1Series = null;
+  const CHART_EMA_OVERLAYS = [
+    { period: 50, color: "#22d3ee", title: "EMA50" },
+    { period: 100, color: "#c084fc", title: "EMA100" },
+    { period: 200, color: "#fb923c", title: "EMA200" },
+  ];
+  let emaChartSeries = {};
   let lineSeries = [];
   let nwSmootherSeries = null;
   let chartInterval = "5";
@@ -3026,7 +3029,7 @@
     return x0 + spacing * frac;
   }
 
-  /** EMA20/60 по закрытым барам выбранного TF (как в движке NB1). */
+  /** EMA по закрытым барам выбранного TF (алгоритм boardChart.emaRollingValues). */
   function engineEmaLineData(chartBars, chartInterval, period) {
     const BC = window.boardChart;
     if (!chartBars?.length || !BC?.closedBarsForEngine || !BC?.emaRollingValues) {
@@ -3043,56 +3046,34 @@
     return out;
   }
 
-  function ensureNb1Ema1hSeries(el) {
-    if (!chartApi || ema20H1Series) return;
-    ema20H1Series = chartApi.addLineSeries({
-      color: "#38bdf8",
-      lineWidth: 2,
-      priceLineVisible: false,
-      lastValueVisible: true,
-      title: "EMA20 1h",
-    });
-    ema60H1Series = chartApi.addLineSeries({
-      color: "#f0b429",
-      lineWidth: 2,
-      priceLineVisible: false,
-      lastValueVisible: true,
-      title: "EMA60 1h",
-    });
+  function ensureChartEmaSeries() {
+    if (!chartApi) return;
+    for (const cfg of CHART_EMA_OVERLAYS) {
+      if (emaChartSeries[cfg.period]) continue;
+      emaChartSeries[cfg.period] = chartApi.addLineSeries({
+        color: cfg.color,
+        lineWidth: cfg.period === 200 ? 2 : 1.5,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        title: cfg.title,
+      });
+    }
   }
 
-  function applyNb1Ema1hOverlay(plotBars, chartInterval) {
-    if (chartInterval !== "60") {
-      if (ema20H1Series) ema20H1Series.setData([]);
-      if (ema60H1Series) ema60H1Series.setData([]);
-      return;
+  function applyChartEmaOverlays(plotBars, chartInterval) {
+    ensureChartEmaSeries();
+    for (const cfg of CHART_EMA_OVERLAYS) {
+      const series = emaChartSeries[cfg.period];
+      if (!series) continue;
+      const line = engineEmaLineData(plotBars, chartInterval, cfg.period);
+      series.setData(line);
     }
-    ensureNb1Ema1hSeries();
-    const e20 = engineEmaLineData(plotBars, "60", 20);
-    const e60 = engineEmaLineData(plotBars, "60", 60);
-    if (ema20H1Series) ema20H1Series.setData(e20);
-    if (ema60H1Series) ema60H1Series.setData(e60);
   }
 
-  /** Линия EMA60 (entry TF) на таймлайне графика. */
-  function ema60LineOnChart(chartBars, bars5, chartInterval) {
-    const BC = window.boardChart;
-    if (!chartBars?.length || !bars5?.length || !BC?.ema333EngineLineData) return [];
-    const arrowIv = entryArrowInterval();
-    const src5 = chartInterval === arrowIv ? chartBars : bars5;
-    const { center } = BC.ema333EngineLineData(src5, { interval: arrowIv });
-    if (!center.length) return [];
-    if (chartInterval === arrowIv) return center;
-    let j = 0;
-    const out = [];
-    for (const bar of chartBars) {
-      const tk = timeSortKey(bar.time);
-      while (j + 1 < center.length && timeSortKey(center[j + 1].time) <= tk) j += 1;
-      if (timeSortKey(center[j].time) <= tk) {
-        out.push({ time: bar.time, value: center[j].value });
-      }
+  function clearChartEmaOverlays() {
+    for (const s of Object.values(emaChartSeries)) {
+      if (s) s.setData([]);
     }
-    return out;
   }
 
   async function resolveEma60(symbol, ctx, forceRefresh) {
@@ -3194,7 +3175,9 @@
     const priceFormat = chartPriceFormatFromSamples(samples);
     const opts = { priceFormat };
     chartSeries.applyOptions(opts);
-    if (ema60Series) ema60Series.applyOptions(opts);
+    for (const s of Object.values(emaChartSeries)) {
+      if (s) s.applyOptions(opts);
+    }
     if (nwSmootherSeries) nwSmootherSeries.applyOptions(opts);
     for (const s of lineSeries) {
       if (!s || s === stochKSeries || s === stochDSeries) continue;
@@ -3475,6 +3458,7 @@
       refitChartViewportAfterDataReset(live);
     }
     applyStochasticOverlay(live);
+    applyChartEmaOverlays(live, chartInterval);
     const base = chartLiveCtx();
     if (!base) return;
     lastChartCtx = base;
@@ -3784,13 +3768,7 @@
       wickUpColor: "#26a69a",
       wickDownColor: "#ef5350",
     });
-    ema60Series = chartApi.addLineSeries({
-      color: "#f0b429",
-      lineWidth: 2,
-      priceLineVisible: false,
-      lastValueVisible: true,
-      title: "EMA60 5m",
-    });
+    emaChartSeries = {};
     const resize = () => {
       if (chartApi && el.clientWidth > 0) chartApi.resize(el.clientWidth, CHART_HEIGHT);
       syncEntryVerticalLine();
@@ -3968,7 +3946,7 @@
       }
     });
     priceLines = [];
-    if (ema60Series) ema60Series.setData([]);
+    clearChartEmaOverlays();
     if (chartSeries) {
       try {
         chartSeries.applyOptions({ scaleMargins: { top: 0.08, bottom: 0.12 } });
@@ -4108,20 +4086,21 @@
       base.kind === "open" && base.unrealised_pnl != null
         ? ` · uPnL $${num(base.unrealised_pnl)} (${pct(base.roe_pct)})`
         : "";
+    const emaHint = " · EMA50/100/200";
     title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
       showNwBands
         ? smootherUi
           ? " · NW Smoothers (repaint)"
           : " · NW bands"
-        : " · EMA60 (5m) + сетка"
-    }${upnlHint}`;
+        : " · сетка"
+    }${emaHint}${upnlHint}`;
     if (!resetView && bars.length) {
       applyCandleBarUpdates(bars);
       lastCandleBars = bars;
     }
     const plotBars = bars.length ? bars : barsForChart;
     applyStochasticOverlay(plotBars);
-    applyNb1Ema1hOverlay(plotBars, chartInterval);
+    applyChartEmaOverlays(plotBars, chartInterval);
 
     const mark =
       Number(base.mark_price || 0) > 0
@@ -4130,7 +4109,6 @@
 
     let nwOverlayPending = false;
     if (showNwBands) {
-      if (ema60Series) ema60Series.setData([]);
       if (smootherUi) {
         nwOverlayPending = true;
       } else {
@@ -4140,13 +4118,10 @@
         if (bands.lower > 0) addPriceLine(bands.lower, "#51cf66", "Lower");
       }
     } else {
-    const emaLine = ema60LineOnChart(plotBars, bars5, chartInterval);
-    if (ema60Series && emaLine.length) {
-      ema60Series.setData(emaLine);
-    }
+    const ema50Line = engineEmaLineData(plotBars, chartInterval, 50);
     const ema =
-      emaLine.length > 0
-        ? Number(emaLine[emaLine.length - 1].value)
+      ema50Line.length > 0
+        ? Number(ema50Line[ema50Line.length - 1].value)
         : await resolveEma60(base.symbol, base, refresh);
 
     const side = base.side || "short";
