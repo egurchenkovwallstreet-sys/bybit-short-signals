@@ -484,13 +484,20 @@ class StochNwUniverseScan:
 def _stoch_flat_from_watch_prefill(
     stoch_prefill: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    if not stoch_prefill.get("stoch_ok") or stoch_prefill.get("flat_block"):
+    if stoch_prefill.get("flat_block"):
+        return None
+    m30_mode = stoch_prefill.get("watch_mode") == "nb1_m30_pretender"
+    if not m30_mode and not stoch_prefill.get("stoch_ok"):
+        return None
+    if m30_mode and not stoch_prefill.get("stoch_kd_entry_ok"):
         return None
     stoch = {
         k: stoch_prefill[k]
         for k in stoch_prefill
-        if k.startswith("stoch") or k == "stoch_ok"
+        if k.startswith("stoch") or k in ("stoch_ok", "stoch_kd_entry_ok")
     }
+    if m30_mode:
+        stoch.setdefault("stoch_ok", True)
     flat_meta = {k: stoch_prefill[k] for k in stoch_prefill if k.startswith("flat")}
     return stoch, flat_meta
 
@@ -582,6 +589,15 @@ def nw_last_closed_arrow_signal(
     i, arrow, side, bar_ts = hit
     cur_nw = float(out_line[i])
     bars_ago = i_last - i
+    m30_mode = (
+        stoch_prefill is not None
+        and stoch_prefill.get("watch_mode") == "nb1_m30_pretender"
+    )
+    entry_logic = (
+        f"nb1_m30_pretender_kd_nw_{arrow_interval}"
+        if m30_mode
+        else f"stoch_m15_d_nw_{arrow_interval}"
+    )
     return NwArrowSignal(
         symbol=symbol,
         side=side,
@@ -597,10 +613,15 @@ def nw_last_closed_arrow_signal(
             "stoch_tf": stoch_tf,
             "arrow_tf": arrow_interval,
             "signal_tf": arrow_interval,
-            "entry_logic": f"stoch_m15_d_nw_{arrow_interval}",
+            "entry_logic": entry_logic,
             "nw_out": cur_nw,
             "entry_arrow_lookback_bars": lookback,
             "entry_arrow_bars_ago": bars_ago,
+            **(
+                {"watch_mode": "nb1_m30_pretender", "nb1_ok": True}
+                if m30_mode
+                else {}
+            ),
         },
     )
 
@@ -653,11 +674,15 @@ def scan_stoch_entries_for_watch(
         len(watch),
         arrow_iv,
     )
-    from signal_engine.live.em6_bybit.nb1_pretender import verify_nb1_pretender_http
+    from signal_engine.live.em6_bybit.nb1_m30_pretender import (
+        verify_nb1_m30_pretender_http,
+    )
 
     entries: list[NwArrowSignal] = []
+    max_age = config.em6_bybit_smoother_signal_max_age_ms()
+    bar_ms = config.em6_bybit_arrow_bar_ms()
     for cand in watch:
-        pret_ok, pret_meta = verify_nb1_pretender_http(
+        pret_ok, pret_meta = verify_nb1_m30_pretender_http(
             http, cand.symbol, cand.side, now_ms
         )
         if not pret_ok:
@@ -669,8 +694,6 @@ def scan_stoch_entries_for_watch(
         s_closes, s_stamps, s_highs, s_lows = pack15
         a_closes, a_stamps, a_highs, a_lows = pack5
         prefill = dict(pret_meta)
-        prefill["flat_block"] = False
-        prefill.setdefault("stoch_ok", True)
         prefill["signal_tf"] = stoch_iv
         sig = nw_last_closed_arrow_signal(
             cand.symbol,
@@ -690,11 +713,13 @@ def scan_stoch_entries_for_watch(
         )
         if sig is None:
             continue
+        bar_close_ms = int(sig.bar_ts) + bar_ms
+        if now_ms > bar_close_ms + max_age:
+            continue
         ef = dict(sig.entry_filters)
         ef["watch_entry_filters"] = dict(cand.entry_filters or {})
-        for k, v in (cand.entry_filters or {}).items():
-            if str(k).startswith("htf"):
-                ef[k] = v
+        ef["pretender_rules_at_entry"] = dict(pret_meta)
+        ef["entry_rules_version"] = config.em6_bybit_entry_rules_version()
         entries.append(
             NwArrowSignal(
                 symbol=sig.symbol,

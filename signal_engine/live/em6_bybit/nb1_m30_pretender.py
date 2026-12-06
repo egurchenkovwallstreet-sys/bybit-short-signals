@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+import config
 from signal_engine.indicators import ema
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
+from signal_engine.live.em6_bybit.nw_entry_filters import (
+    em6_entry_flat_blocked,
+    stochastic_d_smoothed,
+    stochastic_k_smoothed,
+)
+from signal_engine.state import Bar
+from signal_engine.swing_highs import closed_bars
 
 M30_STOCH_LONG_MAX = 20.0
 M30_STOCH_SHORT_MIN = 80.0
@@ -68,3 +76,119 @@ def nb1_m30_pretender_ok(side: Side, closes: list[float]) -> tuple[bool, dict[st
             meta["nb1_reason"] = "m30_short_ema_stack"
     meta["nb1_ok"] = ok
     return ok, meta
+
+
+def m30_stoch_k_vs_d_ok(side: Side, k: float | None, d: float | None) -> bool:
+    if k is None or d is None:
+        return False
+    fk, fd = float(k), float(d)
+    if side == "long":
+        return fk > fd + 1e-12
+    return fk < fd - 1e-12
+
+
+def m30_stoch_kd_last_closed(
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    *,
+    bar_index: int | None = None,
+) -> dict[str, Any]:
+    i = len(closes) - 1 if bar_index is None else bar_index
+    if i < 0 or len(closes) < config.em6_bybit_stoch_k_len():
+        return {
+            "stoch_k_m30": None,
+            "stoch_d_m30": None,
+            "stoch_kd_entry_ok": False,
+        }
+    k = stochastic_k_smoothed(highs, lows, closes, i)
+    d = stochastic_d_smoothed(highs, lows, closes, i)
+    return {
+        "stoch_k_m30": round(k, 2) if k is not None else None,
+        "stoch_d_m30": round(d, 2) if d is not None else None,
+        "stoch_k": round(k, 2) if k is not None else None,
+        "stoch_d": round(d, 2) if d is not None else None,
+    }
+
+
+def verify_nb1_m30_pretender_http(
+    http: Any,
+    symbol: str,
+    side: Side,
+    now_ms: int,
+) -> tuple[bool, dict[str, Any]]:
+    """Повтор претендента на момент входа: флэт M15 + зона/EMA M30 + K vs D на M30."""
+    from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
+
+    stoch_iv = config.em6_bybit_entry_interval()
+    need = config.em6_bybit_nw_kline_limit()
+    m30_need = max(need, 260)
+
+    pack15 = fetch_klines_ohlc(http, symbol, interval=stoch_iv, limit=need)
+    pack30 = fetch_klines_ohlc(http, symbol, interval="30", limit=m30_need)
+    if pack15 is None or pack30 is None:
+        return False, {"nb1_reason": "no_klines", "nb1_ok": False}
+
+    def _closed(pack: tuple, iv: str):
+        closes, stamps, highs, lows = pack
+        bars = [
+            Bar(stamps[i], closes[i], highs[i], lows[i], closes[i], 0.0)
+            for i in range(len(closes))
+        ]
+        closed = closed_bars(bars, iv, now_ms)
+        if not closed:
+            return None
+        return (
+            [b.high for b in closed],
+            [b.low for b in closed],
+            [b.close for b in closed],
+            [int(b.timestamp) for b in closed],
+        )
+
+    m15 = _closed(pack15, stoch_iv)
+    m30 = _closed(pack30, "30")
+    if m15 is None or m30 is None:
+        return False, {"nb1_reason": "insufficient_bars", "nb1_ok": False}
+    mh, ml, mc, _ = m15
+    h30, l30, c30, _ = m30
+    if len(mc) < config.em6_bybit_stoch_k_len() or len(c30) < config.em6_bybit_stoch_k_len():
+        return False, {"nb1_reason": "warmup", "nb1_ok": False}
+
+    i15 = len(mc) - 1
+    flat_block, flat_meta = em6_entry_flat_blocked(mh, ml, i15, interval=stoch_iv)
+    meta: dict[str, Any] = {
+        "nb1_ok": False,
+        "watch_mode": "nb1_m30_pretender",
+        "flat_block": flat_block,
+        **flat_meta,
+    }
+    if flat_block:
+        meta["nb1_reason"] = "flat_m15"
+        return False, meta
+
+    i30 = len(c30) - 1
+    d30 = stochastic_d_smoothed(h30, l30, c30, i30)
+    zone_side = m30_stoch_watch_side(d30)
+    if zone_side is None or zone_side != side:
+        meta["nb1_reason"] = "m30_stoch_zone"
+        meta["stoch_d_m30"] = round(float(d30), 2) if d30 is not None else None
+        return False, meta
+
+    pret_ok, pret_meta = nb1_m30_pretender_ok(side, c30)
+    meta.update(pret_meta)
+    if not pret_ok:
+        return False, meta
+
+    kd = m30_stoch_kd_last_closed(h30, l30, c30, bar_index=i30)
+    meta.update(kd)
+    kd_ok = m30_stoch_k_vs_d_ok(side, kd.get("stoch_k_m30"), kd.get("stoch_d_m30"))
+    meta["stoch_kd_entry_ok"] = kd_ok
+    meta["stoch_ok"] = kd_ok
+    if not kd_ok:
+        meta["nb1_reason"] = "m30_stoch_kd"
+        meta["nb1_ok"] = False
+        return False, meta
+
+    meta["nb1_ok"] = True
+    meta["signal_tf"] = stoch_iv
+    return True, meta
