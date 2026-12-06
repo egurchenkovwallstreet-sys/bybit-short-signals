@@ -10,16 +10,15 @@ from typing import Any, Callable
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
+from signal_engine.live.em6_bybit.nb1_pretender import nb1_pretender_checks
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
-    stoch_meta_last_closed,
     stoch_watch_side,
     stochastic_d_smoothed,
 )
 from signal_engine.live.em6_bybit.rest_nw_universe import (
     StochWatchCandidate,
     fetch_klines_ohlc,
-    htf_confirms_last_arrow,
     stoch_d_from_ohlc_pack,
     watch_universe_symbols,
 )
@@ -165,19 +164,43 @@ def scan_unified_watch_universe(
         pack_htf = fetch_klines_ohlc(http, sym, interval=htf_iv, limit=need)
         if pack_htf is None:
             continue
-        htf_closes, htf_stamps, _, _ = pack_htf
-        ok, hmeta = htf_confirms_last_arrow(htf_closes, htf_stamps, expected)
-        if not ok:
+        htf_closes, htf_stamps, htf_highs, htf_lows = pack_htf
+        htf_bars = [
+            Bar(htf_stamps[j], htf_closes[j], htf_highs[j], htf_lows[j], htf_closes[j], 0.0)
+            for j in range(len(htf_closes))
+        ]
+        htf_closed = closed_bars(htf_bars, htf_iv, now_ms)
+        if not htf_closed:
             continue
-        stoch = stoch_meta_last_closed(expected, h_list, l_list, c_list, bar_index=i)
+        h1_h = [b.high for b in htf_closed]
+        h1_l = [b.low for b in htf_closed]
+        h1_c = [b.close for b in htf_closed]
+        h1_stamps = [int(b.timestamp) for b in htf_closed]
+        m15_bar_ts = int(closed[-1].timestamp) if closed else 0
+        h1_bar_ts = int(htf_closed[-1].timestamp)
+        pret_ok, pret_meta = nb1_pretender_checks(
+            side=expected,
+            m15_highs=h_list,
+            m15_lows=l_list,
+            m15_closes=c_list,
+            h1_closes=h1_c,
+            h1_timestamps=h1_stamps,
+            h1_highs=h1_h,
+            h1_lows=h1_l,
+            m15_bar_ts=m15_bar_ts,
+            h1_bar_ts=h1_bar_ts,
+            m15_interval=stoch_iv,
+        )
+        if not pret_ok:
+            log.debug("em6 nb1 skip %s: %s", sym, pret_meta.get("nb1_reason"))
+            continue
         filt = _watch_filt(
             sym,
             expected,
             {
-                **stoch,
-                **hmeta,
+                **pret_meta,
                 "signal_tf": stoch_iv,
-                "watch_mode": "stoch_m15_d",
+                "watch_mode": "nb1_pretender_v2",
                 "arrow_tf": arrow_iv,
                 "expected_side": expected,
             },

@@ -653,17 +653,25 @@ def scan_stoch_entries_for_watch(
         len(watch),
         arrow_iv,
     )
+    from signal_engine.live.em6_bybit.nb1_pretender import verify_nb1_pretender_http
+
     entries: list[NwArrowSignal] = []
     for cand in watch:
+        pret_ok, pret_meta = verify_nb1_pretender_http(
+            http, cand.symbol, cand.side, now_ms
+        )
+        if not pret_ok:
+            continue
         pack15 = fetch_klines_ohlc(http, cand.symbol, interval=stoch_iv, limit=need)
         pack5 = fetch_klines_ohlc(http, cand.symbol, interval=arrow_iv, limit=need)
         if pack15 is None or pack5 is None:
             continue
         s_closes, s_stamps, s_highs, s_lows = pack15
         a_closes, a_stamps, a_highs, a_lows = pack5
-        prefill = None
-        if use_watch_stoch_prefill and (cand.entry_filters or {}).get("stoch_ok"):
-            prefill = dict(cand.entry_filters or {})
+        prefill = dict(pret_meta)
+        prefill["flat_block"] = False
+        prefill.setdefault("stoch_ok", True)
+        prefill["signal_tf"] = stoch_iv
         sig = nw_last_closed_arrow_signal(
             cand.symbol,
             now_ms,

@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-07 — NB1 претендент полный: флэт, 1h NW, EMA, K/D; повтор на входе + M5
+
+- **`nb1_pretender.py`**, `unified_watch`, `scan_stoch_entries_for_watch`; `HTF_INTERVAL=60`; UI 1h.
+
 ### 2026-12-06 — флэт 6h, без флэта на NB1 watch, сняты 3TF/4TF, вход ≤6 мин
 
 - **Код:** `EM6_BYBIT_FLAT_LOOKBACK_HOURS=6`; претендент NB1 без флэта; `unified_watch` без 3TF/4TF; `SMOOTHER_SIGNAL_MAX_AGE_MS=360000`.

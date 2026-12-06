@@ -1786,7 +1786,10 @@
           : c.phase || "—";
     const htfOk =
       c.htf_ok === true || c.entry_json?.htf_ok === true || c.entry_json?.htf_would_ok === true;
-    const htfLbl = htfOk ? "4h ✓" : "4h —";
+    const htfIv =
+      c.htf_interval || c.entry_json?.htf_interval || "60";
+    const htfName = htfIv === "240" ? "4h" : htfIv === "60" ? "1h" : `${htfIv}m`;
+    const htfLbl = htfOk ? `${htfName} ✓` : `${htfName} —`;
     const sd =
       c.stoch_d != null
         ? c.stoch_d
