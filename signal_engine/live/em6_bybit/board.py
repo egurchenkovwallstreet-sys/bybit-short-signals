@@ -279,20 +279,23 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
         summ["nb2_closed_trades"] = 0
         summ["nb2_pnl_closed"] = 0
         summ["nb2_unrealised_pnl"] = 0
-    combined = nb1_closed + (nb2_closed if nb2_live else [])
-    summ.update(summary_from_closed(combined))
-    summ["closed_trades"] = len(combined)
-    summ["total_pnl_closed"] = round(
-        float(summ.get("nb1_pnl_closed") or 0)
-        + (float(summ.get("nb2_pnl_closed") or 0) if nb2_live else 0),
-        2,
-    )
-    summ["open_trades"] = len(nb1_open) + (len(nb2_open) if nb2_live else 0)
-    summ["total_unrealised_pnl"] = round(
-        float(summ.get("nb1_unrealised_pnl") or 0)
-        + (float(summ.get("nb2_unrealised_pnl") or 0) if nb2_live else 0),
-        2,
-    )
+    summ.update(summary_from_closed(nb1_for_stats))
+    summ["closed_trades"] = int(nb1_stats.get("closed_trades") or len(nb1_for_stats))
+    summ["total_pnl_closed"] = round(float(summ.get("nb1_pnl_closed") or 0), 2)
+    summ["open_trades"] = len(nb1_open)
+    summ["total_unrealised_pnl"] = round(float(summ.get("nb1_unrealised_pnl") or 0), 2)
+    perf_nb1 = summ.get("nb1_performance") or {}
+    if perf_nb1:
+        summ["performance"] = perf_nb1
+    p0 = summ.get("nb1_period_unreal_open")
+    if p0:
+        summ["period_unreal_open"] = p0
+    summ["nb2_open_trades"] = 0
+    summ["nb2_closed_trades"] = 0
+    summ["nb2_pnl_closed"] = 0
+    summ["nb2_unrealised_pnl"] = 0
+    summ["nb2_queue_count"] = 0
+    summ["nb3_enabled"] = False
 
 
 def _apply_stop_rule_label(row: dict[str, Any]) -> None:
