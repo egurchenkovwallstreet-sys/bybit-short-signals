@@ -71,6 +71,7 @@
     "nb3_candidate_columns",
     "nb3_open_trades",
     "nb3_closed_trades",
+    "nb1_funnel_columns",
   ];
 
   function boardListsScanBusy(summary) {
@@ -1832,6 +1833,70 @@
     return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
   }
 
+  function funnelGridListItem(c) {
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const arrow = c.side === "long" ? "▲" : "▼";
+    const sd = candStochD(c);
+    const dLbl = sd != null ? `D ${sd.toFixed(1)}` : "D —";
+    const flat = c.flat_range_pct ?? ej.flat_range_pct;
+    const flatLbl =
+      flat != null && flat !== "" ? `rng ${Number(flat).toFixed(2)}%` : "rng —";
+    const htfSide = c.htf_last_side ?? ej.htf_last_side ?? "—";
+    const htfLbl = `1h NW ${htfSide}`;
+    const em15 =
+      c.ema_m15_ok === true || ej.ema_m15?.ema_ok === true
+        ? "EMA15 ✓"
+        : "EMA15 ✗";
+    const em1h =
+      c.ema_1h_ok === true || ej.ema_1h?.ema_ok === true ? "EMA1h ✓" : "EMA1h ✗";
+    const sym = String(c.symbol || "").replace(/"/g, "");
+    const hint = `${arrow} ${dLbl} · ${flatLbl} · ${htfLbl} · ${em15} · ${em1h}`;
+    return `<li class="em6b-cand-pick" role="button" tabindex="0" data-symbol="${sym}"><strong>${c.symbol}</strong> <span class="hint">${hint}</span></li>`;
+  }
+
+  function renderNb1Funnel(data) {
+    const grid = document.getElementById("em6b-nb1-funnel-grid");
+    const statusEl = document.getElementById("em6b-funnel-status");
+    if (!grid) return;
+    const cols = (data.nb1_funnel_columns || []).map((col) => ({
+      label: col.label,
+      candidates: sortCandidatesByStoch(col.candidates || []),
+    }));
+    while (cols.length < 4) {
+      cols.push({ label: "—", candidates: [] });
+    }
+    const panels = cols.slice(0, 4).map((col) => ({
+      ...col,
+      candidates: col.candidates,
+    }));
+    const sig = candPanelsSignature(panels);
+    if (grid.dataset.funnelSig !== sig) {
+      grid.dataset.funnelSig = sig;
+      grid.innerHTML = panels
+        .map(
+          (col) => `<div class="em6b-cand-pane" data-funnel-panel>
+        <h4><span class="em6b-pane-label">${col.label}</span> <span class="hint">(${col.candidates.length})</span></h4>
+        <div class="em6b-cand-col-scroll" tabindex="0">
+          <ul>${(col.candidates || [])
+            .map((c) => funnelGridListItem(c))
+            .join("") || "<li class='quiet em6b-pane-empty'>—</li>"}</ul>
+        </div>
+      </div>`
+        )
+        .join("");
+    }
+    const s = data.summary || {};
+    const scanMs = Number(s.nb1_funnel_scan_ms) || 0;
+    const busy = !!s.watch_scan_in_progress;
+    let status = "воронка пуста — дождитесь watch-скана";
+    if (busy) status = "watch-скан… воронка обновится по батчам";
+    else if (scanMs > 0) {
+      const total = panels.reduce((n, p) => n + (p.candidates?.length || 0), 0);
+      status = `последний полный скан ${ts(scanMs)} · в окнах ${total} шт`;
+    }
+    if (statusEl && statusEl.textContent !== status) statusEl.textContent = status;
+  }
+
   function mtfStochListItem(c, { include4h } = {}) {
     const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
     const d15 = c.stoch_d_m15 ?? ej.stoch_d_m15;
@@ -2468,6 +2533,13 @@
     for (const sym of firstCandidateSymbolsFromPanels(
       data?.nb3_candidates,
       data?.nb3_candidate_columns,
+      n
+    )) {
+      out.add(sym);
+    }
+    for (const sym of firstCandidateSymbolsFromPanels(
+      [],
+      data?.nb1_funnel_columns,
       n
     )) {
       out.add(sym);
@@ -4333,6 +4405,7 @@
       }
       lastData = data;
       renderSummary(data);
+      renderNb1Funnel(data);
       renderCandidates(data);
       renderTables(data);
       patchLiveFinancialsDom(data);

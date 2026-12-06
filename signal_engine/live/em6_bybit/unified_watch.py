@@ -11,6 +11,13 @@ import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nb1_pretender import nb1_pretender_checks
+from signal_engine.live.em6_bybit.nb1_watch_funnel import (
+    NB1_FUNNEL_STAGE_FAIL_EMA_1H,
+    NB1_FUNNEL_STAGE_FAIL_EMA_M15,
+    NB1_FUNNEL_STAGE_FAIL_HTF,
+    NB1_FUNNEL_STAGE_WATCH_OK,
+    nb1_funnel_stage_from_pretender,
+)
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
     stoch_watch_side,
@@ -34,6 +41,7 @@ class UnifiedWatchScanResult:
     triple_stoch: list[StochWatchCandidate]
     quad_stoch: list[StochWatchCandidate]
     nb3_watch: list[StochWatchCandidate]
+    nb1_funnel: dict[str, list[StochWatchCandidate]]
 
 
 def scan_unified_watch_universe(
@@ -80,6 +88,12 @@ def scan_unified_watch_universe(
 
     nb1_watch: list[StochWatchCandidate] = []
     nb3_watch: list[StochWatchCandidate] = []
+    nb1_funnel: dict[str, list[StochWatchCandidate]] = {
+        NB1_FUNNEL_STAGE_WATCH_OK: [],
+        NB1_FUNNEL_STAGE_FAIL_HTF: [],
+        NB1_FUNNEL_STAGE_FAIL_EMA_M15: [],
+        NB1_FUNNEL_STAGE_FAIL_EMA_1H: [],
+    }
 
     sym_list = watch_universe_symbols(http, limit=lim, symbols=symbols)
     if symbols is not None:
@@ -190,7 +204,23 @@ def scan_unified_watch_universe(
             m15_bar_ts=m15_bar_ts,
             h1_bar_ts=h1_bar_ts,
             m15_interval=stoch_iv,
+            require_stoch_kd=False,
         )
+        funnel_stage = nb1_funnel_stage_from_pretender(pret_ok, pret_meta)
+        if funnel_stage is not None:
+            funnel_raw = {
+                **pret_meta,
+                "signal_tf": stoch_iv,
+                "expected_side": expected,
+            }
+            nb1_funnel[funnel_stage].append(
+                StochWatchCandidate(
+                    symbol=sym,
+                    side=expected,
+                    close=close,
+                    entry_filters=funnel_raw,
+                )
+            )
         if not pret_ok:
             log.debug("em6 nb1 skip %s: %s", sym, pret_meta.get("nb1_reason"))
             continue
@@ -231,4 +261,5 @@ def scan_unified_watch_universe(
         triple_stoch=[],
         quad_stoch=[],
         nb3_watch=nb3_watch,
+        nb1_funnel=nb1_funnel,
     )

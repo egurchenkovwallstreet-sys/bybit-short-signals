@@ -38,11 +38,17 @@
     <section class="paper-panel em6b-strategy-stack em6b-strategy-nb1" aria-labelledby="em6b-nb1-heading">
       <header class="em6b-strategy-head">
         <h2 id="em6b-nb1-heading">Watch M15 + 1h · вход NW M5</h2>
-        <p class="quiet em6b-strategy-tagline">Флэт 6h, %D M15, NW/EMA/K·D на 1h, повтор на входе + M5.</p>
+        <p class="quiet em6b-strategy-tagline">Флэт 6h, %D M15, NW+EMA (watch); K/D M15+1h и M5 — на входе.</p>
       </header>
       <section class="em6b-strategy-stats-wrap">
         <h3 class="em6b-block-subhead">Доходность и сделки</h3>
         <div id="em6b-nb1-stats-body" class="em6b-strategy-stats-body"></div>
+      </section>
+      <section class="em6b-strategy-section em6b-funnel-zone em6b-pretenders-nb1">
+        <h3 class="em6b-block-subhead">Воронка watch (последний скан)</h3>
+        <p id="em6b-funnel-status" class="em6b-section-status quiet">—</p>
+        <p class="quiet em6b-section-note">Клик по монете — график <strong>3m / 5m / 15m / 30m / 1h / 4h</strong>. K/D только перед сделкой.</p>
+        <div id="em6b-nb1-funnel-grid" class="em6b-cand-grid em6b-funnel-grid" aria-label="Воронка NB1"></div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-nb1">
         <h3 class="em6b-block-subhead">Претенденты</h3>
@@ -103,7 +109,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261203entryv"></script>
-  <script src="/static/em6_bybit.js?v=20261207watchbatch50"></script>
+  <script src="/static/em6_bybit.js?v=20261207funnelkd"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>

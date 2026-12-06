@@ -11,6 +11,11 @@
 - VPS: `stats_reset_ms=1796591210229` (~00:06 MSK), baseline **20391.53 USDT**; в БД **390** closed, на UI **0**; скрипт `em6_stats_reset_keep_db.py`.
 - Удалены **6** зависших `status=open` (ALGO, MYX, USUAL, INIT, ICNT, GMT) — `em6_purge_open_journal.py`.
 
+### 2026-12-07 — NB1: K/D на входе; UI воронка watch (4 окна)
+
+- Watch без K/D M15+1h; `verify_nb1_pretender_http` + entry scan с K/D.
+- Snapshot `nb1_funnel_columns`: Watch OK / NW 1h / EMA M15 / EMA 1h.
+
 ### 2026-12-07 — watch-scan батчами по 50: постепенное наполнение претендентов
 
 - Полный top-N: `EM6_BYBIT_WATCH_BATCH_SIZE=50`, merge + снятие только в батче.

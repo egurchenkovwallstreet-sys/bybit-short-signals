@@ -105,6 +105,7 @@ def nb1_pretender_checks(
     m15_bar_ts: int,
     h1_bar_ts: int,
     m15_interval: str,
+    require_stoch_kd: bool = True,
 ) -> tuple[bool, dict[str, Any]]:
     """Все условия претендента NB1 на уже загруженных M15 и 1h."""
     i = len(m15_closes) - 1
@@ -137,17 +138,20 @@ def nb1_pretender_checks(
     if not ok_h1_ema:
         return False, {**ema_h1, "nb1_reason": "ema_1h", **hmeta}
 
-    ok_kd_m15, kd_m15 = stoch_kd_side_ok(
-        side, m15_highs, m15_lows, m15_closes, bar_ts=m15_bar_ts
-    )
-    if not ok_kd_m15:
-        return False, {**kd_m15, "nb1_reason": "stoch_kd_m15", **hmeta}
+    kd_m15: dict[str, Any] = {}
+    kd_h1: dict[str, Any] = {}
+    if require_stoch_kd:
+        ok_kd_m15, kd_m15 = stoch_kd_side_ok(
+            side, m15_highs, m15_lows, m15_closes, bar_ts=m15_bar_ts
+        )
+        if not ok_kd_m15:
+            return False, {**kd_m15, "nb1_reason": "stoch_kd_m15", **hmeta}
 
-    ok_kd_h1, kd_h1 = stoch_kd_side_ok(
-        side, h1_highs, h1_lows, h1_closes, bar_ts=h1_bar_ts
-    )
-    if not ok_kd_h1:
-        return False, {**kd_h1, "nb1_reason": "stoch_kd_1h", **hmeta}
+        ok_kd_h1, kd_h1 = stoch_kd_side_ok(
+            side, h1_highs, h1_lows, h1_closes, bar_ts=h1_bar_ts
+        )
+        if not ok_kd_h1:
+            return False, {**kd_h1, "nb1_reason": "stoch_kd_1h", **hmeta}
 
     meta: dict[str, Any] = {
         "nb1_pretender_ok": True,
@@ -156,9 +160,11 @@ def nb1_pretender_checks(
         **hmeta,
         "ema_m15": ema_m15,
         "ema_1h": ema_h1,
-        "stoch_kd_m15": kd_m15,
-        "stoch_kd_1h": kd_h1,
+        "stoch_kd_watch_skipped": not require_stoch_kd,
     }
+    if require_stoch_kd:
+        meta["stoch_kd_m15"] = kd_m15
+        meta["stoch_kd_1h"] = kd_h1
     return True, meta
 
 
@@ -167,8 +173,10 @@ def verify_nb1_pretender_http(
     symbol: str,
     side: Side,
     now_ms: int,
+    *,
+    require_stoch_kd: bool = True,
 ) -> tuple[bool, dict[str, Any]]:
-    """Повтор всех условий претендента на момент входа (REST M15 + 1h)."""
+    """Повтор условий на момент входа (REST M15 + 1h); K/D по умолчанию обязателен."""
     import config
     from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
     from signal_engine.state import Bar
@@ -221,4 +229,5 @@ def verify_nb1_pretender_http(
         m15_bar_ts=m15_ts,
         h1_bar_ts=h1_ts,
         m15_interval=stoch_iv,
+        require_stoch_kd=require_stoch_kd,
     )
