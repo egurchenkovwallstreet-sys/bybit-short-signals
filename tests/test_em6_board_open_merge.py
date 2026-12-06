@@ -104,6 +104,40 @@ class TestEm6BoardOpenMerge(unittest.TestCase):
             ["CCC"],
         )
 
+    def test_stale_max_roe_not_merged_when_entry_differs(self) -> None:
+        merged = _merge_open_with_engine(
+            [
+                {
+                    "symbol": "HYPEUSDT",
+                    "side": "short",
+                    "entry_price": 62.011,
+                    "mark_price": 61.9,
+                    "roe_pct": 1.8,
+                    "max_roe": 2.0,
+                    "min_roe": -0.5,
+                    "margin": 50.0,
+                    "leverage": 10,
+                    "qty": 8.0,
+                    "unrealised_pnl": 0.9,
+                    "trailing_stop": 0.0,
+                    "stop_loss": 63.8,
+                }
+            ],
+            [
+                {
+                    "symbol": "HYPEUSDT",
+                    "entry_price": 61.054,
+                    "max_roe": 92.31,
+                    "min_roe": -2.79,
+                    "entry_order_id": "e6b-HYPE-1",
+                    "entry_json": {"entry_fill_ms": 1_796_556_272_939},
+                }
+            ],
+        )
+        row = merged[0]
+        self.assertLess(row["max_roe"], 10.0)
+        self.assertGreater(row["max_roe"], 0.0)
+
     def test_strip_stale_signal_keeps_recent(self) -> None:
         ex_ms = 1_796_400_000_000
         sb = ex_ms - 5 * 60_000

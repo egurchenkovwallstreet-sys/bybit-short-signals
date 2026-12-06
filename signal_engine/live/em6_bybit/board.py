@@ -490,6 +490,15 @@ def _parse_open_entry_json(raw: Any) -> dict[str, Any]:
 # Сигнал NW не старше 20 мин до createdTime позиции на бирже.
 _OPEN_SIGNAL_MAX_LAG_MS = 20 * 60 * 1000
 
+# Средняя с биржи vs журнал: выше — не тащим max/min ROE (другая нога).
+_OPEN_ENTRY_ALIGN_REL = 0.002
+
+
+def _open_entry_prices_aligned(ex_entry: float, eng_entry: float) -> bool:
+    if ex_entry <= 0 or eng_entry <= 0:
+        return True
+    return abs(ex_entry - eng_entry) / ex_entry <= _OPEN_ENTRY_ALIGN_REL
+
 
 def _strip_stale_open_meta(row: dict[str, Any], entry_ms: int) -> None:
     """Не тащить в живую позицию старый signal_bar / журнал из прошлых сделок."""
@@ -712,14 +721,19 @@ def _merge_open_with_engine(
             ej_disp["entry_fill_ms"] = fill_ms
             row["entry_json"] = ej_disp
         _strip_stale_open_meta(row, fill_ms)
-        for key in ("max_roe", "min_roe"):
-            if eng.get(key) is None:
-                continue
-            val = float(eng[key])
-            if key == "max_roe":
-                row[key] = max(val, 0.0)
-            else:
-                row[key] = min(val, float(row.get("roe_pct") or 0))
+        ex_entry = float(row.get("entry_price") or 0)
+        eng_entry = float(eng.get("entry_price") or 0)
+        if _open_entry_prices_aligned(ex_entry, eng_entry):
+            for key in ("max_roe", "min_roe"):
+                if eng.get(key) is None:
+                    continue
+                val = float(eng[key])
+                if key == "max_roe":
+                    row[key] = max(val, float(row.get("max_roe") or 0), 0.0)
+                else:
+                    row[key] = min(
+                        val, float(row.get("min_roe") or 0), float(row.get("roe_pct") or 0)
+                    )
         _apply_stop_rule_label(row)
         merged.append(row)
     return merged

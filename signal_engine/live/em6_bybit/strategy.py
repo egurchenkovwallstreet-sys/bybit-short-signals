@@ -359,6 +359,10 @@ class Em6BybitStrategy:
             return
         qty, margin, lev, entry = self._facts_from_exchange_pos(pos)
         if entry > 0:
+            prev_entry = float(live.entry_price or 0)
+            if prev_entry > 0 and abs(entry - prev_entry) / entry > 0.002:
+                live.best_price = entry
+                live.worst_price = entry
             live.entry_price = entry
         if qty > 0:
             live.qty = qty
@@ -1218,6 +1222,7 @@ class Em6BybitStrategy:
         prev = int(ej.get("entry_fill_ms") or live.opened_at or 0)
         if prev == fill_ms and int(live.opened_at or 0) == fill_ms:
             return
+        new_leg = prev > 0 and fill_ms > prev + 60_000
         ej["entry_fill_ms"] = fill_ms
         ej.setdefault("exchange_opened_ms", int(exchange_ms or 0))
         if prev > 0 and fill_ms > prev:
@@ -1227,9 +1232,22 @@ class Em6BybitStrategy:
                 ej.pop("signal_bar_ts", None)
         live.opened_at = fill_ms
         live.entry_json = ej
-        self._update_open_journal(
-            live, {"opened_at": fill_ms, "entry_json": ej}
-        )
+        patch: dict[str, Any] = {"opened_at": fill_ms, "entry_json": ej}
+        if new_leg:
+            ep = float(live.entry_price or 0)
+            if ep > 0:
+                live.best_price = ep
+                live.worst_price = ep
+            patch.update(
+                {
+                    "best_price": live.best_price,
+                    "worst_price": live.worst_price,
+                    "max_roe": 0.0,
+                    "min_roe": 0.0,
+                    "entry_price": live.entry_price,
+                }
+            )
+        self._update_open_journal(live, patch)
 
     def _ensure_open_fill_time(self, live: LiveOpen) -> None:
         """Сверить entry_fill_ms с биржей (последний вход), обновить журнал если свежее."""
