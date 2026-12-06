@@ -4789,9 +4789,11 @@ class Em6BybitStrategy:
                 if self.broker.configured() and closed_from_exchange
                 else ("bybit_wallet" if self.broker.configured() else "local"),
                 "closed_stats_source": closed_stats_source_from_rows(closed),
-                "nb1_funnel_scan_ms": funnel_scan_ms,
-                "ema_m30_trend_scan_ms": ema_m30_trend_scan_ms,
+                "nb1_funnel_scan_ms": funnel_scan_ms
                 if config.em6_bybit_use_nw_smoother() and funnel_scan_ms > 0
+                else None,
+                "ema_m30_trend_scan_ms": ema_m30_trend_scan_ms
+                if config.em6_bybit_use_nw_smoother() and ema_m30_trend_scan_ms > 0
                 else None,
         }
         try:
