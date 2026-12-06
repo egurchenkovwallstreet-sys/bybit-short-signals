@@ -132,9 +132,9 @@ EM6_NB3_ENTRY_ARROW_INTERVAL = _env("EM6_NB3_ENTRY_ARROW_INTERVAL", "3")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "240")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
-# NW smoother: вход только по последней закрытой свече entry_arrow (по умолчанию M5); сигнал старше 9 мин — пропуск.
+# NW smoother: вход только по последней закрытой свече entry_arrow (по умолчанию M5); сигнал старше 6 мин — пропуск.
 EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
-    "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 540_000
+    "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 360_000
 )
 EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS = _env_int("EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS", 3)
 EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 2_000)
@@ -149,7 +149,7 @@ EM6_BYBIT_NW_FLAT_BARS = _env_int("EM6_BYBIT_NW_FLAT_BARS", 24)
 EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 2.8)
 EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT", 0.4)
 # Флэт M15: если за N часов диапазон high–low ≤ pct — не входим.
-EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 48.0)
+EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 6.0)
 EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 6.0)
 # Стохастик M15: зоны по %D (K 14/3, D = сглаживание K).
 EM6_BYBIT_STOCH_K_LEN = _env_int("EM6_BYBIT_STOCH_K_LEN", 14)
