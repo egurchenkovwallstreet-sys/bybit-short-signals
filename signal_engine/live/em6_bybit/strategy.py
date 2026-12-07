@@ -34,9 +34,11 @@ from signal_engine.live.em6_bybit.grid_entry import (
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
 from signal_engine.live.em6_bybit.em6_scan_schedule import (
     entry_scan_slot_key,
+    entry_arrow_bar_open_ms,
     nb2_entry_arrow_bar_open_ms,
     nb3_entry_arrow_bar_open_ms,
     smoother_entry_m5_bar_open_ms,
+    smoother_entry_scan_due,
 )
 from signal_engine.live.em6_bybit.nb3_entry import (
     Nb3QueueState,
@@ -152,6 +154,7 @@ class Em6BybitStrategy:
     _last_watch_slot: str = ""
     _last_entry_slot: str = ""
     _last_entry_m5_bar_ms: int = -1
+    _last_entry_arrow_bar_ms: dict[str, int] = field(default_factory=dict)
     _entry_scan_bar_ms: int = -1
     _last_nb2_entry_bar_ms: int = -1
     _nb2_entry_scan_running: bool = False
@@ -2513,7 +2516,14 @@ class Em6BybitStrategy:
                     bars_ago,
                 )
                 return
-        bar_close_ms = int(sig.bar_ts) + config.em6_bybit_arrow_bar_ms()
+        arrow_tf = str((sig.entry_filters or {}).get("arrow_tf") or "").strip()
+        if not arrow_tf:
+            arrow_tf = str(
+                (sig.entry_filters or {}).get("entry_arrow_chosen") or ""
+            ).strip()
+        if not arrow_tf:
+            arrow_tf = config.em6_bybit_entry_arrow_interval()
+        bar_close_ms = int(sig.bar_ts) + config.em6_bybit_arrow_bar_ms_for(arrow_tf)
         max_age = (
             config.em6_bybit_smoother_signal_max_age_ms()
             if config.em6_bybit_use_nw_smoother()
@@ -3532,11 +3542,13 @@ class Em6BybitStrategy:
             with self._universe_lock:
                 self._entry_scan_running = False
                 self._last_entry_done_ms = int(time.time() * 1000)
-                if (
-                    config.em6_bybit_use_nw_smoother()
-                    and self._entry_scan_bar_ms >= 0
-                ):
-                    self._last_entry_m5_bar_ms = self._entry_scan_bar_ms
+                if config.em6_bybit_use_nw_smoother():
+                    for iv in config.em6_bybit_entry_arrow_try_intervals():
+                        bo = entry_arrow_bar_open_ms(now_ms, iv)
+                        if bo is not None:
+                            self._last_entry_arrow_bar_ms[iv] = bo
+                    if self._entry_scan_bar_ms >= 0:
+                        self._last_entry_m5_bar_ms = self._entry_scan_bar_ms
                     self._entry_scan_bar_ms = -1
 
     def _schedule_watch_scan_if_slot(
@@ -3568,11 +3580,12 @@ class Em6BybitStrategy:
             return
         entry_bar_ms = -1
         if config.em6_bybit_use_nw_smoother():
-            bar_open = smoother_entry_m5_bar_open_ms(now_ms)
-            if bar_open is None or bar_open == self._last_entry_m5_bar_ms:
+            due, slot = smoother_entry_scan_due(now_ms, self._last_entry_arrow_bar_ms)
+            if not due or not slot:
                 return
-            slot = str(bar_open)
-            entry_bar_ms = bar_open
+            primary_iv = config.em6_bybit_entry_arrow_interval()
+            bar_open = entry_arrow_bar_open_ms(now_ms, primary_iv)
+            entry_bar_ms = bar_open if bar_open is not None else -1
         else:
             slot = entry_scan_slot_key(now_ms)
             if slot is None or slot == self._last_entry_slot:
@@ -4555,8 +4568,10 @@ class Em6BybitStrategy:
                 },
             ]
         if config.em6_bybit_use_nw_smoother():
-            arrow_iv = config.em6_bybit_entry_arrow_interval()
-            arrow_lbl = f"{arrow_iv}m" if arrow_iv.isdigit() else arrow_iv
+            arrow_try = config.em6_bybit_entry_arrow_try_intervals()
+            arrow_lbl = "→".join(
+                f"{iv}m" if iv.isdigit() else iv for iv in arrow_try
+            )
             label = f"NB1 M15 pretender · Bybit Demo · флэт M15≤10% · вход {arrow_lbl}"
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
@@ -4655,7 +4670,11 @@ class Em6BybitStrategy:
                     or config.em6_bybit_use_nw_smoother()
                 )
                 else None,
-                "entry_arrow_interval": config.em6_bybit_entry_arrow_interval()
+                "entry_arrow_interval": config.em6_bybit_entry_arrow_interval(),
+                "entry_arrow_fallback_interval": config.em6_bybit_entry_arrow_fallback_interval(),
+                "entry_arrow_try_intervals": list(
+                    config.em6_bybit_entry_arrow_try_intervals()
+                ),
                 if config.em6_bybit_use_nw_smoother()
                 else None,
                 "stretch_floor_pct": config.EM6_BYBIT_STRETCH_FLOOR_PCT,

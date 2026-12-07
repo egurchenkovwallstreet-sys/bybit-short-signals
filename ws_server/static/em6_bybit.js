@@ -1378,7 +1378,7 @@
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Profit factor</span><div class="value em6b-patch-pf">${pf}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-card--cand-nb1"><span class="label">Претенденты</span><div class="value em6b-patch-cand-nb1">${cand.nb1Count}</div><span class="hint em6b-patch-cand-nb1-hint">${cand.nb1Hint}</span></div>
-      <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-nw"><span class="label">NW · номинал</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}× · вход ${chartTfLabel(s.entry_arrow_interval || "3")}</span></div>`;
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile em6b-metric-nw"><span class="label">NW · номинал</span><div class="value">top ${s.nw_universe_top ?? 500}</div><span class="hint">$${num(s.notional_usd ?? 500)} · ${s.leverage ?? 10}× · вход ${(s.entry_arrow_try_intervals || [s.entry_arrow_interval || "3", s.entry_arrow_fallback_interval || "5"]).map((iv) => chartTfLabel(String(iv))).join(" → ")}</span></div>`;
   }
 
   function tripleStochStatusText(s, rows) {

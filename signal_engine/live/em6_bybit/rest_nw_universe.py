@@ -654,6 +654,63 @@ def scan_stoch_watch_universe(
     return res.nb1_watch, res.triple_stoch, res.quad_stoch
 
 
+def _nb1_entry_on_arrow_tf(
+    cand: StochWatchCandidate,
+    *,
+    arrow_iv: str,
+    now_ms: int,
+    stoch_iv: str,
+    pack15: tuple[list[float], list[int], list[float], list[float]],
+    pack_arrow: tuple[list[float], list[int], list[float], list[float]],
+    pret_meta: dict[str, Any],
+) -> tuple[NwArrowSignal | None, str | None]:
+    """K/D + NW-стрелка на последнем закрытом баре arrow_iv. None + drop_reason при отказе."""
+    from signal_engine.live.em6_bybit.nb1_m15_pretender import m5_stoch_kd_cross_entry_ok
+
+    s_closes, s_stamps, s_highs, s_lows = pack15
+    a_closes, a_stamps, a_highs, a_lows = pack_arrow
+    a_bars = [
+        Bar(a_stamps[i], a_closes[i], a_highs[i], a_lows[i], a_closes[i], 0.0)
+        for i in range(len(a_closes))
+    ]
+    a_closed = closed_bars(a_bars, arrow_iv, now_ms)
+    if not a_closed:
+        return None, "entry_arrow_warmup"
+    ah = [b.high for b in a_closed]
+    al = [b.low for b in a_closed]
+    ac = [b.close for b in a_closed]
+    bar_ts = int(a_closed[-1].timestamp)
+    kd_ok, kd_meta = m5_stoch_kd_cross_entry_ok(cand.side, ah, al, ac, bar_ts=bar_ts)
+    if not kd_ok:
+        cross = kd_meta.get("kd_cross")
+        return None, f"entry_stoch_kd_{arrow_iv}_{cross or 'no_cross'}"
+    prefill = dict(pret_meta)
+    prefill.update(kd_meta)
+    prefill["stoch_kd_entry_ok"] = True
+    prefill["stoch_ok"] = True
+    prefill["signal_tf"] = stoch_iv
+    prefill["entry_kd_tf"] = arrow_iv
+    sig = nw_last_closed_arrow_signal(
+        cand.symbol,
+        now_ms,
+        required_side=cand.side,
+        stoch_interval=stoch_iv,
+        stoch_closes=s_closes,
+        stoch_timestamps=s_stamps,
+        stoch_highs=s_highs,
+        stoch_lows=s_lows,
+        arrow_interval=arrow_iv,
+        arrow_closes=a_closes,
+        arrow_timestamps=a_stamps,
+        arrow_highs=a_highs,
+        arrow_lows=a_lows,
+        stoch_prefill=prefill,
+    )
+    if sig is None:
+        return None, f"no_{arrow_iv}m_arrow"
+    return sig, None
+
+
 def scan_stoch_entries_for_watch(
     http: Any,
     *,
@@ -662,7 +719,7 @@ def scan_stoch_entries_for_watch(
     arrow_interval: str | None = None,
     use_watch_stoch_prefill: bool = False,
 ) -> tuple[list[NwArrowSignal], dict[str, Any]]:
-    """Лёгкий проход: M5 NW только для символов в watch."""
+    """Entry scan: претендент M15 + K/D и NW на M3, при отсутствии стрелки — на M5."""
     import time as _time
 
     from signal_engine.live.em6_bybit.em6_scan_schedule import (
@@ -686,22 +743,19 @@ def scan_stoch_entries_for_watch(
         return [], entry_funnel
     counts["entry_scanned"] = len(watch)
     t0 = _time.time()
+    del use_watch_stoch_prefill, arrow_interval
     stoch_iv = config.em6_bybit_entry_interval()
-    arrow_iv = str(arrow_interval or config.em6_bybit_entry_arrow_interval())
+    arrow_try = config.em6_bybit_entry_arrow_try_intervals()
     need = config.em6_bybit_nw_kline_limit()
     log.info(
-        "em6 entry scan start: %s symbols (%sm NW)",
+        "em6 entry scan start: %s symbols (NW %s)",
         len(watch),
-        arrow_iv,
+        "→".join(f"{iv}m" for iv in arrow_try),
     )
-    from signal_engine.live.em6_bybit.nb1_m15_pretender import (
-        m5_stoch_kd_cross_entry_ok,
-        verify_nb1_m15_pretender_http,
-    )
+    from signal_engine.live.em6_bybit.nb1_m15_pretender import verify_nb1_m15_pretender_http
 
     entries: list[NwArrowSignal] = []
     max_age = config.em6_bybit_smoother_signal_max_age_ms()
-    bar_ms = config.em6_bybit_arrow_bar_ms()
     for cand in watch:
         pret_ok, pret_meta = verify_nb1_m15_pretender_http(
             http, cand.symbol, cand.side, now_ms
@@ -711,64 +765,56 @@ def scan_stoch_entries_for_watch(
             continue
         counts["entry_pret_ok"] = int(counts.get("entry_pret_ok", 0)) + 1
         pack15 = fetch_klines_ohlc(http, cand.symbol, interval=stoch_iv, limit=need)
-        pack5 = fetch_klines_ohlc(http, cand.symbol, interval=arrow_iv, limit=need)
-        if pack15 is None or pack5 is None:
+        packs: dict[str, tuple[list[float], list[int], list[float], list[float]] | None] = {
+            iv: fetch_klines_ohlc(http, cand.symbol, interval=iv, limit=need)
+            for iv in arrow_try
+        }
+        if pack15 is None or any(packs[iv] is None for iv in arrow_try):
             _drop("no_klines_entry")
             continue
-        s_closes, s_stamps, s_highs, s_lows = pack15
-        a_closes, a_stamps, a_highs, a_lows = pack5
-        a_bars = [
-            Bar(a_stamps[i], a_closes[i], a_highs[i], a_lows[i], a_closes[i], 0.0)
-            for i in range(len(a_closes))
-        ]
-        a_closed = closed_bars(a_bars, arrow_iv, now_ms)
-        if not a_closed:
-            _drop("entry_arrow_warmup")
+        assert pack15 is not None
+        sig: NwArrowSignal | None = None
+        used_iv: str | None = None
+        for idx, arrow_iv in enumerate(arrow_try):
+            pack_a = packs[arrow_iv]
+            assert pack_a is not None
+            candidate_sig, reason = _nb1_entry_on_arrow_tf(
+                cand,
+                arrow_iv=arrow_iv,
+                now_ms=now_ms,
+                stoch_iv=stoch_iv,
+                pack15=pack15,
+                pack_arrow=pack_a,
+                pret_meta=pret_meta,
+            )
+            if candidate_sig is not None:
+                sig = candidate_sig
+                used_iv = arrow_iv
+                break
+            if reason:
+                _drop(reason)
+            if (
+                reason == f"no_{arrow_iv}m_arrow"
+                and idx == 0
+                and len(arrow_try) > 1
+            ):
+                continue
+            break
+        if sig is None or used_iv is None:
             continue
-        ah = [b.high for b in a_closed]
-        al = [b.low for b in a_closed]
-        ac = [b.close for b in a_closed]
-        m5_ts = int(a_closed[-1].timestamp)
-        kd_ok, kd_meta = m5_stoch_kd_cross_entry_ok(
-            cand.side, ah, al, ac, bar_ts=m5_ts
-        )
-        if not kd_ok:
-            cross = kd_meta.get("kd_cross")
-            _drop(f"entry_stoch_kd_{cross or 'no_cross'}")
-            continue
-        prefill = dict(pret_meta)
-        prefill.update(kd_meta)
-        prefill["stoch_kd_entry_ok"] = True
-        prefill["stoch_ok"] = True
-        prefill["signal_tf"] = stoch_iv
-        sig = nw_last_closed_arrow_signal(
-            cand.symbol,
-            now_ms,
-            required_side=cand.side,
-            stoch_interval=stoch_iv,
-            stoch_closes=s_closes,
-            stoch_timestamps=s_stamps,
-            stoch_highs=s_highs,
-            stoch_lows=s_lows,
-            arrow_interval=arrow_iv,
-            arrow_closes=a_closes,
-            arrow_timestamps=a_stamps,
-            arrow_highs=a_highs,
-            arrow_lows=a_lows,
-            stoch_prefill=prefill,
-        )
-        if sig is None:
-            _drop("no_m5_arrow")
-            continue
+        bar_ms = config.em6_bybit_arrow_bar_ms_for(used_iv)
         bar_close_ms = int(sig.bar_ts) + bar_ms
         if now_ms > bar_close_ms + max_age:
             _drop("signal_too_old")
             continue
-        counts["entry_m5_signal"] = int(counts.get("entry_m5_signal", 0)) + 1
+        key = f"entry_{used_iv}m_signal"
+        counts[key] = int(counts.get(key, 0)) + 1
         ef = dict(sig.entry_filters)
         ef["watch_entry_filters"] = dict(cand.entry_filters or {})
         ef["pretender_rules_at_entry"] = dict(pret_meta)
         ef["entry_rules_version"] = config.em6_bybit_entry_rules_version()
+        ef["entry_arrow_try_order"] = list(arrow_try)
+        ef["entry_arrow_chosen"] = used_iv
         entries.append(
             NwArrowSignal(
                 symbol=sig.symbol,

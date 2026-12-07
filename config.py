@@ -123,7 +123,12 @@ EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
 EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
-    "EM6_BYBIT_ENTRY_RULES_VERSION", "nb1-20261207-m15-pretender-m3-cross"
+    "EM6_BYBIT_ENTRY_RULES_VERSION",
+    "nb1-20261208-m15-pretender-m3-m5-arrow",
+)
+# NW-стрелка входа: сначала последний закрытый M3, при отсутствии — последний M5 (равный приоритет по TF).
+EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
+    "EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL", "5"
 )
 # NB2/NB3 сняты с прода; флаги оставлены для legacy-кода, функции enabled() → False.
 EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 0)
@@ -138,7 +143,7 @@ EM6_NB3_ENTRY_ARROW_INTERVAL = _env("EM6_NB3_ENTRY_ARROW_INTERVAL", "3")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "60")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
-# NW smoother: вход только по последней закрытой свече entry_arrow (по умолчанию M3); сигнал старше 5 мин — пропуск.
+# NW smoother: стрелка на последнем закрытом M3, иначе M5; сигнал старше 5 мин — пропуск.
 EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
     "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 300_000
 )
@@ -363,6 +368,33 @@ def em6_bybit_entry_arrow_interval() -> str:
     return iv if iv in ("3", "5", "15", "30") else "5"
 
 
+def em6_bybit_entry_arrow_fallback_interval() -> str:
+    iv = str(EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL or "5").strip()
+    return iv if iv in ("3", "5", "15", "30") else "5"
+
+
+def em6_bybit_entry_arrow_try_intervals() -> tuple[str, ...]:
+    primary = em6_bybit_entry_arrow_interval()
+    fallback = em6_bybit_entry_arrow_fallback_interval()
+    out: list[str] = [primary]
+    if fallback != primary and fallback not in out:
+        out.append(fallback)
+    return tuple(out)
+
+
+def em6_bybit_arrow_bar_ms_for(interval: str) -> int:
+    step = {
+        "3": 180_000,
+        "5": 300_000,
+        "15": 900_000,
+        "30": 1_800_000,
+        "60": 3_600_000,
+        "240": 14_400_000,
+        "D": 86_400_000,
+    }
+    return step.get(str(interval).strip(), 300_000)
+
+
 def em6_bybit_htf_interval() -> str:
     iv = str(EM6_BYBIT_HTF_INTERVAL or "240").strip()
     return iv if iv in ("60", "240", "D") else "240"
@@ -382,17 +414,8 @@ def em6_bybit_entry_bar_ms() -> int:
 
 
 def em6_bybit_arrow_bar_ms() -> int:
-    """Длительность бара TF, на котором ищем NW-стрелку входа."""
-    step = {
-        "3": 180_000,
-        "5": 300_000,
-        "15": 900_000,
-        "30": 1_800_000,
-        "60": 3_600_000,
-        "240": 14_400_000,
-        "D": 86_400_000,
-    }
-    return step.get(em6_bybit_entry_arrow_interval(), 300_000)
+    """Длительность бара primary entry_arrow (legacy; для сигнала смотри arrow_tf)."""
+    return em6_bybit_arrow_bar_ms_for(em6_bybit_entry_arrow_interval())
 
 
 def em6_bybit_nw_flat_bars() -> int:
