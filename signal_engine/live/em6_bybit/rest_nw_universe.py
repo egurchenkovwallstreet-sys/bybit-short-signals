@@ -664,6 +664,7 @@ def scan_stoch_entries_for_watch(
     import time as _time
 
     if not watch:
+        log.info("em6 entry scan skip: 0 watch candidates")
         return []
     t0 = _time.time()
     stoch_iv = config.em6_bybit_entry_interval()

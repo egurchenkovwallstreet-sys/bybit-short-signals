@@ -2819,9 +2819,17 @@ class Em6BybitStrategy:
                     len(built),
                 )
 
+    def _nb1_watch_phases(self, line: Nb1LineId = "nb1") -> frozenset[str]:
+        if line == "nb1":
+            return frozenset({"nb1_m30_pretender", "stoch_watch"})
+        if line == "nb3":
+            return frozenset({"nb3_stoch_watch"})
+        return frozenset({"stoch_watch"})
+
     def _stoch_watch_for_entry_scan(
         self, line: Nb1LineId = "nb1"
     ) -> list[StochWatchCandidate]:
+        phases = self._nb1_watch_phases(line)
         out: list[StochWatchCandidate] = []
         watch_map = nb1_line_bundle(self, line).watch
         with self._universe_lock:
@@ -2830,7 +2838,7 @@ class Em6BybitStrategy:
                     continue
                 if not isinstance(w, NwCandidateWatch):
                     continue
-                if w.phase != "stoch_watch":
+                if w.phase not in phases:
                     continue
                 out.append(
                     StochWatchCandidate(
@@ -4365,12 +4373,13 @@ class Em6BybitStrategy:
             )
             watch_scan = self._universe_scan_running
             last_watch = list(self._last_universe_watch.values())
+            nb1_phases = self._nb1_watch_phases("nb1")
             live_stoch = [
                 w
                 for w in self._watch.values()
                 if w.symbol not in self.open_trades
                 and isinstance(w, NwCandidateWatch)
-                and w.phase == "stoch_watch"
+                and w.phase in nb1_phases
             ]
             if live_stoch:
                 watch_snapshot = list(live_stoch)
