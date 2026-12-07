@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-07 — NB1: зоны стох M15 30 / 70 (было 28 / 72)
+
+- `EM6_BYBIT_STOCH_LONG_MAX=30`, `EM6_BYBIT_STOCH_SHORT_MIN=70`; rules `nb1-20261207-flat-6-stoch-30-70`.
+
 ### 2026-12-07 — NB1: флэт M15 6h порог 6% (было 7% / 10%)
 
 - `EM6_BYBIT_FLAT_MAX_RANGE_PCT=6`; rules `nb1-20261207-flat-6-stoch-28-72`.
