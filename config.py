@@ -124,7 +124,7 @@ EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261207-flat-6-stoch-30-70",
+    "nb1-20261207-flat-6-stoch-30-70-nw-entry-no-kd",
 )
 # NW-стрелка входа: сначала последний закрытый M3, при отсутствии — последний M5 (равный приоритет по TF).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(

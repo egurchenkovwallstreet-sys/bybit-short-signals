@@ -491,8 +491,6 @@ def _stoch_flat_from_watch_prefill(
     pret_mode = m15_mode or m30_mode
     if not pret_mode and not stoch_prefill.get("stoch_ok"):
         return None
-    if pret_mode and not stoch_prefill.get("stoch_kd_entry_ok"):
-        return None
     stoch = {
         k: stoch_prefill[k]
         for k in stoch_prefill
@@ -594,9 +592,9 @@ def nw_last_closed_arrow_signal(
     wm = (stoch_prefill or {}).get("watch_mode")
     nb1_pret = wm in ("nb1_m15_pretender", "nb1_m30_pretender")
     entry_logic = (
-        f"nb1_m15_pretender_kd_cross_nw_{arrow_interval}"
+        f"nb1_m15_pretender_nw_{arrow_interval}"
         if wm == "nb1_m15_pretender"
-        else f"nb1_m30_pretender_kd_nw_{arrow_interval}"
+        else f"nb1_m30_pretender_nw_{arrow_interval}"
         if wm == "nb1_m30_pretender"
         else f"stoch_m15_d_nw_{arrow_interval}"
     )
@@ -664,7 +662,7 @@ def _nb1_entry_on_arrow_tf(
     pack_arrow: tuple[list[float], list[int], list[float], list[float]],
     pret_meta: dict[str, Any],
 ) -> tuple[NwArrowSignal | None, str | None]:
-    """K/D + NW-стрелка на последнем закрытом баре arrow_iv. None + drop_reason при отказе."""
+    """NW-стрелка на последнем закрытом баре arrow_iv (претендент уже проверен)."""
     from signal_engine.live.em6_bybit.nb1_m15_pretender import m5_stoch_kd_cross_entry_ok
 
     s_closes, s_stamps, s_highs, s_lows = pack15
@@ -680,13 +678,10 @@ def _nb1_entry_on_arrow_tf(
     al = [b.low for b in a_closed]
     ac = [b.close for b in a_closed]
     bar_ts = int(a_closed[-1].timestamp)
-    kd_ok, kd_meta = m5_stoch_kd_cross_entry_ok(cand.side, ah, al, ac, bar_ts=bar_ts)
-    if not kd_ok:
-        cross = kd_meta.get("kd_cross")
-        return None, f"entry_stoch_kd_{arrow_iv}_{cross or 'no_cross'}"
     prefill = dict(pret_meta)
+    _, kd_meta = m5_stoch_kd_cross_entry_ok(cand.side, ah, al, ac, bar_ts=bar_ts)
     prefill.update(kd_meta)
-    prefill["stoch_kd_entry_ok"] = True
+    prefill["stoch_kd_entry_required"] = False
     prefill["stoch_ok"] = True
     prefill["signal_tf"] = stoch_iv
     prefill["entry_kd_tf"] = arrow_iv
@@ -719,7 +714,7 @@ def scan_stoch_entries_for_watch(
     arrow_interval: str | None = None,
     use_watch_stoch_prefill: bool = False,
 ) -> tuple[list[NwArrowSignal], dict[str, Any]]:
-    """Entry scan: претендент M15 + K/D и NW на одном TF (M3 или M5 — отдельные слоты)."""
+    """Entry scan: претендент M15 + NW на закрытом баре (M3 или M5 — отдельные слоты)."""
     import time as _time
 
     from signal_engine.live.em6_bybit.em6_scan_schedule import entry_arrow_bar_open_ms
