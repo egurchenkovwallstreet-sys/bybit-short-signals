@@ -2219,11 +2219,15 @@
   let chartScaleSubscribed = false;
   let nwArrowMarkers = [];
   let entryNwArrowMarker = null;
+  let signalSeenChartMarker = null;
   let entryChartMarker = null;
-  const ENTRY_NW_ARROW_COLOR = "#fbbf24";
+  const ENTRY_NW_ARROW_COLOR = "#ef4444";
+  const SIGNAL_SEEN_LINE_COLOR = "#ef4444";
   const NW_SMOOTHER_LINE_COLOR = "#ff1a1a";
   let entryVLineEl = null;
   let entryVLineLabelEl = null;
+  let signalVLineEl = null;
+  let signalVLineLabelEl = null;
   let exitVLineEl = null;
   let exitVLineLabelEl = null;
   let exitChartMarker = null;
@@ -2878,6 +2882,61 @@
     return ts > 0 ? ts : 0;
   }
 
+  function entrySignalArrowTf(base) {
+    const ej = parseEntryJson(base);
+    return String(
+      ej.entry_arrow_chosen ||
+        ej.arrow_tf ||
+        ej.signal_tf ||
+        (ej.m5_entry && ej.m5_entry.arrow_tf) ||
+        entryArrowInterval()
+    ).trim();
+  }
+
+  function entryBarMsForTf(tf) {
+    const n = parseInt(String(tf), 10);
+    if (Number.isFinite(n) && n > 0) return n * 60 * 1000;
+    if (tf === "60") return 3_600_000;
+    if (tf === "240") return 14_400_000;
+    return 180_000;
+  }
+
+  function parseOpenRequestMsFromLink(base) {
+    const ej = parseEntryJson(base);
+    const oid = String(base.entry_order_id || ej.entry_order_id || "");
+    const m = oid.match(/-(\d{13,})$/);
+    return m ? Number(m[1]) : 0;
+  }
+
+  /** Когда entry-scan увидел NW на закрытой M3/M5 (до/в момент отправки заявки). */
+  function entrySignalSeenMs(base) {
+    if (!base) return 0;
+    const ej = parseEntryJson(base);
+    const seen = Number(ej.entry_signal_seen_ms || 0);
+    if (seen > 0) return seen;
+    const req = Number(ej.entry_open_request_ms || 0) || parseOpenRequestMsFromLink(base);
+    if (req > 0) return req;
+    const barTs = entryNwSignalBarTs(base);
+    if (barTs > 0) {
+      return barTs + entryBarMsForTf(entrySignalArrowTf(base)) + 1000;
+    }
+    return 0;
+  }
+
+  function entryOpenRequestMs(base) {
+    if (!base) return 0;
+    const ej = parseEntryJson(base);
+    const req = Number(ej.entry_open_request_ms || 0) || parseOpenRequestMsFromLink(base);
+    if (req > 0) return req;
+    return openPositionEventMs(base);
+  }
+
+  function entryFillEventMs(base) {
+    if (!base) return 0;
+    const ej = parseEntryJson(base);
+    return Number(ej.entry_fill_ms || 0) || openPositionEventMs(base);
+  }
+
   function entryNwArrowSide(base) {
     if (!base) return "";
     const side = String(base.side || "").toLowerCase();
@@ -2919,18 +2978,42 @@
       color: ENTRY_NW_ARROW_COLOR,
       shape: isLong ? "arrowUp" : "arrowDown",
       size: NW_INDICATOR_ARROW_SIZE,
-      text: "NW вход",
+      text: `Сигнал ${chartTfLabel(entrySignalArrowTf(base))}`,
       entryNw: true,
+    };
+  }
+
+  function buildSignalSeenChartMarker(base, chartIv) {
+    if (!shouldShowEntryNwArrow(base)) return null;
+    const rawMs = entrySignalSeenMs(base);
+    if (!rawMs) return null;
+    const iv = String(chartIv || chartInterval);
+    let time = barTimeForEventMs(rawMs, iv);
+    if (!time) time = snapToChartBarTime(rawMs, iv);
+    if (!time) time = candleTime(rawMs, iv);
+    if (!time) return null;
+    const tfLbl = chartTfLabel(entrySignalArrowTf(base));
+    return {
+      time,
+      eventMs: rawMs,
+      side: entryNwArrowSide(base),
+      position: "inBar",
+      color: SIGNAL_SEEN_LINE_COLOR,
+      shape: "circle",
+      size: 1,
+      text: `Скан ${tfLbl}`,
+      signalSeen: true,
     };
   }
 
   function refreshEntryNwArrowMarker(base, chartIv) {
     entryNwArrowMarker = buildEntryNwArrowMarker(base, chartIv);
+    signalSeenChartMarker = buildSignalSeenChartMarker(base, chartIv);
     syncChartMarkers();
   }
 
   function entryMarkerRawMs(base) {
-    return chartEntryEventMs(base);
+    return entryFillEventMs(base) || chartEntryEventMs(base);
   }
 
   function chartEntryBarTime(base, interval) {
@@ -3203,7 +3286,7 @@
       color: ENTRY_MARKER_COLOR,
       shape: "circle",
       size: 2,
-      text: `Вход ${fmtEntryPrice(entry)}`,
+      text: `Fill ${fmtEntryPrice(entry)}`,
     };
   }
 
@@ -3259,6 +3342,7 @@
       }
       merged.push(entryNwArrowMarker);
     }
+    if (signalSeenChartMarker) merged.push(signalSeenChartMarker);
     if (entryChartMarker) merged.push(entryChartMarker);
     if (exitChartMarker) merged.push(exitChartMarker);
     merged.sort((a, b) => timeSortKey(a.time) - timeSortKey(b.time));
@@ -3279,13 +3363,23 @@
       overlay.className = "em6b-chart-overlay";
       chartEl.appendChild(overlay);
     }
+    if (!signalVLineEl) {
+      signalVLineEl = document.createElement("div");
+      signalVLineEl.className = "em6b-signal-vline";
+      signalVLineEl.hidden = true;
+      signalVLineLabelEl = document.createElement("span");
+      signalVLineLabelEl.className = "em6b-signal-vline-label";
+      signalVLineLabelEl.textContent = "Сигнал";
+      signalVLineEl.appendChild(signalVLineLabelEl);
+      overlay.appendChild(signalVLineEl);
+    }
     if (!entryVLineEl) {
       entryVLineEl = document.createElement("div");
       entryVLineEl.className = "em6b-entry-vline";
       entryVLineEl.hidden = true;
       entryVLineLabelEl = document.createElement("span");
       entryVLineLabelEl.className = "em6b-entry-vline-label";
-      entryVLineLabelEl.textContent = "Вход";
+      entryVLineLabelEl.textContent = "Заявка";
       entryVLineEl.appendChild(entryVLineLabelEl);
       overlay.appendChild(entryVLineEl);
     }
@@ -3302,6 +3396,7 @@
   }
 
   function clearEntryVerticalLine() {
+    if (signalVLineEl) signalVLineEl.hidden = true;
     if (entryVLineEl) entryVLineEl.hidden = true;
     if (exitVLineEl) exitVLineEl.hidden = true;
   }
@@ -3342,13 +3437,35 @@
       clearEntryVerticalLine();
       return;
     }
-    if (!canShowChartEntry(lastChartCtx || {})) {
+    const ctx = lastChartCtx || {};
+    const showSignal =
+      isNwMode(lastData) &&
+      (ctx.kind === "open" || ctx.kind === "closed") &&
+      entrySignalSeenMs(ctx) > 0 &&
+      (shouldShowEntryNwArrow(ctx) || isBotRuleEntry(ctx));
+    if (showSignal && signalVLineEl) {
+      const tfLbl = chartTfLabel(entrySignalArrowTf(ctx));
+      syncTradeVLine(
+        signalVLineEl,
+        signalVLineLabelEl,
+        entrySignalSeenMs(ctx),
+        SIGNAL_SEEN_LINE_COLOR,
+        `Сигнал ${tfLbl}`
+      );
+    } else if (signalVLineEl) {
+      signalVLineEl.hidden = true;
+    }
+    if (!canShowChartEntry(ctx)) {
       if (entryVLineEl) entryVLineEl.hidden = true;
     } else {
-      const entryMs =
-        Number(entryChartMarker?.eventMs || 0) ||
-        entryMarkerRawMs(lastChartCtx || {});
-      syncTradeVLine(entryVLineEl, entryVLineLabelEl, entryMs, ENTRY_MARKER_COLOR, "Вход");
+      const orderMs = entryOpenRequestMs(ctx);
+      syncTradeVLine(
+        entryVLineEl,
+        entryVLineLabelEl,
+        orderMs,
+        ENTRY_MARKER_COLOR,
+        "Заявка"
+      );
     }
     if (lastChartCtx?.kind === "closed" && exitVLineEl) {
       const exitMs =
@@ -3414,11 +3531,13 @@
       return;
     }
     const sideCls = base.side === "long" ? "long" : base.side === "short" ? "short" : "";
-    const opened = chartEntryEventMs(base);
-    const nwBar = entryNwSignalBarTs(base);
+    const opened = entryFillEventMs(base) || chartEntryEventMs(base);
+    const signalMs = entrySignalSeenMs(base);
+    const orderMs = entryOpenRequestMs(base);
+    const tfLbl = chartTfLabel(entrySignalArrowTf(base));
     const nwHud =
-      shouldShowEntryNwArrow(base) && nwBar > 0
-        ? `<span class="em6b-chart-hud-nw">Сигнал NW <strong>${chartTfLabel(entryArrowInterval())}</strong>${entryNwArrowMarker ? "" : " (нет на графике)"} · ${ts(nwBar)}</span>`
+      shouldShowEntryNwArrow(base) && signalMs > 0
+        ? `<span class="em6b-chart-hud-signal">Сигнал <strong>${tfLbl}</strong> · ${ts(signalMs)}${orderMs > signalMs ? ` → заявка ${ts(orderMs)}` : ""}${opened ? ` → fill ${ts(opened)}` : ""}</span>`
         : "";
     if (base.kind === "closed") {
       const closedAt = chartExitEventMs(base);

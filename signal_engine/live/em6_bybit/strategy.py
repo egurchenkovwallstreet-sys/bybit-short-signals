@@ -3788,6 +3788,10 @@ class Em6BybitStrategy:
         else:
             oid_prefix = ORDER_PREFIX["nb1"]
         link = f"{oid_prefix}-{symbol}-{now_ms}"[:36]
+        if nw_arrow:
+            entry_json = dict(entry_json or {})
+            entry_json.setdefault("entry_signal_seen_ms", int(now_ms))
+            entry_json["entry_open_request_ms"] = int(now_ms)
         try:
             resp, qty, margin, notional = self.broker.open_market_fixed_notional(
                 symbol, side, price, link
