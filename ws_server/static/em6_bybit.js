@@ -24,18 +24,6 @@
     return "flat";
   };
 
-  /** Цвет баланса = та же «День» PnL, что в карточке доходности (после reconcile). */
-  const equityDayHighlightClass = (summary) => {
-    const s = summary || {};
-    const dayPnl = Number(
-      s.performance?.day?.pnl_usd ?? s.wallet_equity_day_delta ?? NaN
-    );
-    if (!Number.isFinite(dayPnl)) return "";
-    if (dayPnl > 0.004) return "pos";
-    if (dayPnl < -0.004) return "neg";
-    return "flat";
-  };
-
   function liveEquityFromSummary(summary) {
     const s = summary || {};
     const walletUsdt = Number(s.wallet_usdt ?? 0);
@@ -45,6 +33,38 @@
     }
     const eq = Number(s.wallet_equity ?? 0);
     return eq > 0 ? eq : 0;
+  }
+
+  /** Баланс: зелёный если equity > открытие суток (MSK), красный если ниже. */
+  function equityDayHighlightClass(summary) {
+    const s = summary || {};
+    const equity = liveEquityFromSummary(s);
+    const dayBase = Number(s.wallet_equity_day_baseline ?? 0);
+    let diff = NaN;
+    if (equity > 0 && dayBase > 0) {
+      diff = equity - dayBase;
+    } else {
+      const dayPnl = Number(
+        s.wallet_equity_day_delta ?? s.performance?.day?.pnl_usd ?? NaN
+      );
+      if (Number.isFinite(dayPnl)) diff = dayPnl;
+    }
+    if (!Number.isFinite(diff)) return "";
+    if (diff > 0.004) return "pos";
+    if (diff < -0.004) return "neg";
+    return "flat";
+  }
+
+  function patchEquityBalanceNode(root, summary) {
+    if (!root) return;
+    const s = summary || {};
+    const equity = liveEquityFromSummary(s);
+    const eqNode = root.querySelector(".em6b-patch-equity");
+    if (!eqNode) return;
+    const eqText = equity > 0 ? `$${num(equity)}` : "—";
+    const equityCls = `value em6b-patch-equity ${equityDayHighlightClass(s)}`;
+    if (eqNode.textContent !== eqText) eqNode.textContent = eqText;
+    if (eqNode.className !== equityCls) eqNode.className = equityCls;
   }
 
   const sideLabel = (side) => {
@@ -676,8 +696,10 @@
   function flushLiveUpnlUi(data) {
     if (!data?.summary) return;
     syncSummaryUnrealFromOpenRows(data);
-    recomputeLivePerformance(data.summary);
+    reconcileSummaryFinancials(data);
     patchLineUpnlCards(data);
+    const sumEl = document.getElementById("em6b-summary");
+    if (sumEl && summaryLayoutReady()) patchEquityBalanceNode(sumEl, data.summary);
     patchStrategyStats(data, "nb1");
     const statsEl = document.getElementById("em6b-stats-body");
     if (statsEl && statsEl.dataset.built === "1") {
@@ -710,12 +732,7 @@
     flushLiveUpnlUi(data);
     const el = document.getElementById("em6b-summary");
     if (el && summaryLayoutReady()) {
-      const equity = liveEquityFromSummary(data.summary);
-      const eqNode = el.querySelector(".em6b-patch-equity");
-      if (eqNode && equity > 0) {
-        const eqText = `$${num(equity)}`;
-        if (eqNode.textContent !== eqText) eqNode.textContent = eqText;
-      }
+      patchEquityBalanceNode(el, data.summary);
       const pnlOpen = Number(data.summary.total_unrealised_pnl || 0);
       const upnlNode = el.querySelector(".em6b-patch-upnl");
       if (upnlNode) {
@@ -783,15 +800,8 @@
     const el = document.getElementById("em6b-summary");
     const pnlOpen = Number(s.total_unrealised_pnl || 0);
     const walletUsdt = Number(s.wallet_usdt ?? 0);
-    const equity = liveEquityFromSummary(s);
     if (el && summaryLayoutReady()) {
-      const equityCls = `value em6b-patch-equity ${equityDayHighlightClass(s)}`;
-      const eqNode = el.querySelector(".em6b-patch-equity");
-      if (eqNode) {
-        const eqText = equity > 0 ? `$${num(equity)}` : "—";
-        if (eqNode.textContent !== eqText) eqNode.textContent = eqText;
-        if (eqNode.className !== equityCls) eqNode.className = equityCls;
-      }
+      patchEquityBalanceNode(el, s);
       const hintEl = el.querySelector(".em6b-balance-hint");
       if (hintEl) {
         const statsSrc =
