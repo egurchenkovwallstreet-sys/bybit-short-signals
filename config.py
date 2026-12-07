@@ -124,7 +124,7 @@ EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261208-m15-pretender-m3-m5-arrow",
+    "nb1-20261207-m15-no-ema200-pierce-1h",
 )
 # NW-стрелка входа: сначала последний закрытый M3, при отсутствии — последний M5 (равный приоритет по TF).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
@@ -163,6 +163,10 @@ EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_
 # Флэт M15: если за N часов диапазон high–low ≤ pct — не входим.
 EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 6.0)
 EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 10.0)
+# NB1: не брать в претенденты / вход, если на M15 цена пересекала EMA200 за последние N часов.
+EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS = _env_float(
+    "EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS", 1.0
+)
 # EMA100 M30: списки «растут / падают»; |изменение EMA за lookback| ≤ flat_pct — ни в один список.
 EM6_BYBIT_EMA_M30_TREND_FLAT_PCT = _env_float("EM6_BYBIT_EMA_M30_TREND_FLAT_PCT", 5.0)
 EM6_BYBIT_EMA_M30_TREND_LOOKBACK_BARS = _env_int("EM6_BYBIT_EMA_M30_TREND_LOOKBACK_BARS", 48)
@@ -436,6 +440,17 @@ def em6_bybit_flat_lookback_hours() -> float:
 
 def em6_bybit_flat_max_range_pct() -> float:
     return max(0.1, float(EM6_BYBIT_FLAT_MAX_RANGE_PCT))
+
+
+def em6_bybit_ema200_pierce_lookback_hours() -> float:
+    return max(0.25, float(EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS))
+
+
+def em6_bybit_ema200_pierce_lookback_bars(interval: str | None = None) -> int:
+    iv = str(interval or em6_bybit_entry_interval()).strip()
+    bar_min = int(iv) if iv.isdigit() else 15
+    hours = em6_bybit_ema200_pierce_lookback_hours()
+    return max(1, int(round(hours * 60 / bar_min)))
 
 
 def em6_bybit_ema_m30_trend_flat_pct() -> float:

@@ -29,7 +29,61 @@ def m15_stoch_watch_side(stoch_d: float | None) -> Side | None:
     return None
 
 
-def nb1_m15_pretender_ok(side: Side, closes: list[float]) -> tuple[bool, dict[str, Any]]:
+def m15_ema200_pierced_recently(
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+    *,
+    bar_index: int | None = None,
+) -> tuple[bool, dict[str, Any]]:
+    """
+    True — на M15 за lookback (дефолт 1h) было пересечение close относительно EMA200
+    или свеча прошила EMA200 (low < EMA200 < high) с close по другую сторону от пред. бара.
+    """
+    if not closes:
+        return False, {"ema200_pierced": False}
+    i = len(closes) - 1 if bar_index is None else int(bar_index)
+    lookback = config.em6_bybit_ema200_pierce_lookback_bars()
+    meta: dict[str, Any] = {
+        "ema200_pierced": False,
+        "ema200_pierce_lookback_bars": lookback,
+        "ema200_pierce_lookback_hours": config.em6_bybit_ema200_pierce_lookback_hours(),
+    }
+    if i < 1 or len(highs) <= i or len(lows) <= i:
+        return False, {**meta, "ema200_pierce_reason": "warmup"}
+    e200s = ema(closes, 200)
+    start = max(1, i - lookback + 1)
+    for j in range(start, i + 1):
+        e_prev = e200s[j - 1]
+        e = e200s[j]
+        if e_prev is None or e is None:
+            continue
+        fp, f = float(e_prev), float(e)
+        c_prev = float(closes[j - 1])
+        c = float(closes[j])
+        h = float(highs[j])
+        l = float(lows[j])
+        close_cross = (c_prev - fp) * (c - f) < -1e-18
+        wick_pierce = (
+            l < f < h
+            and ((c_prev > fp and c < f) or (c_prev < fp and c > f))
+        )
+        if close_cross or wick_pierce:
+            meta["ema200_pierced"] = True
+            meta["ema200_pierce_bar_index"] = j
+            meta["ema200_pierce_close_cross"] = close_cross
+            meta["ema200_pierce_wick"] = wick_pierce
+            meta["ema200_at_pierce"] = round(f, 8)
+            return True, meta
+    return False, meta
+
+
+def nb1_m15_pretender_ok(
+    side: Side,
+    closes: list[float],
+    highs: list[float] | None = None,
+    lows: list[float] | None = None,
+) -> tuple[bool, dict[str, Any]]:
     need = 201
     if len(closes) < need:
         return False, {"nb1_reason": "m15_ema_warmup", "nb1_ok": False}
@@ -43,6 +97,15 @@ def nb1_m15_pretender_ok(side: Side, closes: list[float]) -> tuple[bool, dict[st
     e200_prev = e200s[i - 1]
     if e50 is None or e100 is None or e200 is None or e200_prev is None:
         return False, {"nb1_reason": "ema_warmup", "nb1_ok": False}
+    h_list = highs if highs is not None else closes
+    l_list = lows if lows is not None else closes
+    pierced, pierce_meta = m15_ema200_pierced_recently(h_list, l_list, closes, bar_index=i)
+    if pierced:
+        return False, {
+            "nb1_reason": "m15_ema200_pierced_1h",
+            "nb1_ok": False,
+            **pierce_meta,
+        }
     close = float(closes[i])
     meta: dict[str, Any] = {
         "nb1_ok": False,
@@ -145,7 +208,7 @@ def verify_nb1_m15_pretender_http(
         meta["stoch_d"] = round(float(d15), 2) if d15 is not None else None
         return False, meta
 
-    pret_ok, pret_meta = nb1_m15_pretender_ok(side, mc)
+    pret_ok, pret_meta = nb1_m15_pretender_ok(side, mc, mh, ml)
     meta.update(pret_meta)
     if not pret_ok:
         return False, meta

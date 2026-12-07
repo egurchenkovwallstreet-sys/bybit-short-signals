@@ -161,7 +161,9 @@ def scan_unified_watch_universe(
         expected = m15_stoch_watch_side(d15)
         if expected is None:
             continue
-        pret_ok, pret_meta = nb1_m15_pretender_ok(expected, c15_list)
+        pret_ok, pret_meta = nb1_m15_pretender_ok(
+            expected, c15_list, h15_list, l15_list
+        )
         if not pret_ok:
             log.debug("em6 nb1 skip %s: %s", sym, pret_meta.get("nb1_reason"))
             continue

@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-07 — NB1: блок претендента/входа после пробоя EMA200 (M15, 1h)
+
+- `m15_ema200_pierced_recently` + проверка в `nb1_m15_pretender_ok` / `verify_nb1_m15_pretender_http` / `unified_watch`.
+- Конфиг `EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS` (дефолт 1); rules version `nb1-20261207-m15-no-ema200-pierce-1h`.
+
 ### 2026-12-07 — сброс статистики NB1 (журнал в БД сохранён)
 
 - VPS: `stats_reset_ms=1796591210229` (~00:06 MSK), baseline **20391.53 USDT**; в БД **390** closed, на UI **0**; скрипт `em6_stats_reset_keep_db.py`.
