@@ -2225,19 +2225,9 @@
   const CHART_OPEN_VISIBLE_BARS = 175;
   /** Пустое место справа от последней (текущей) свечи, в барах. */
   const CHART_RIGHT_MARGIN_BARS = 16;
-  const CHART_VISIBLE_BARS_4H = 180;
-  const CHART_FETCH_BARS_4H = 500;
-  const CHART_HISTORY_DAYS_BELOW_4H = 25;
-  const CHART_BAR_MINUTES = { 3: 3, 5: 5, 15: 15, 30: 30, 60: 60, 240: 240 };
-
-  function chartIs4h(iv) {
-    return String(iv || "") === "240";
-  }
-
-  function chartBarsForDays(interval, days) {
-    const m = CHART_BAR_MINUTES[String(interval)] || 60;
-    return Math.max(10, Math.ceil((days * 24 * 60) / m));
-  }
+  const CHART_FETCH_BARS_NW = 500;
+  const CHART_FETCH_BARS_M1 = 360;
+  const CHART_FETCH_BARS_DEFAULT = 240;
 
   function chartOpenVisibleBarCount(barCount) {
     const n = Math.max(0, Number(barCount) || 0);
@@ -2431,19 +2421,17 @@
     if (!forceRefresh && candleCacheFresh(key)) {
       return candleCache.get(key);
     }
+    const barLimit =
+      iv === "1"
+        ? CHART_FETCH_BARS_M1
+        : isNwChartInterval(iv)
+          ? CHART_FETCH_BARS_NW
+          : CHART_FETCH_BARS_DEFAULT;
     const q = new URLSearchParams({
       interval: iv,
+      bars: String(barLimit),
       refresh: forceRefresh ? "1" : "0",
     });
-    if (chartIs4h(iv)) {
-      q.set("bars", String(CHART_FETCH_BARS_4H));
-    } else if (iv === "1") {
-      q.set("days", String(CHART_HISTORY_DAYS_BELOW_4H));
-    } else if (isNwChartInterval(iv)) {
-      q.set("days", String(CHART_HISTORY_DAYS_BELOW_4H));
-    } else {
-      q.set("bars", "240");
-    }
     const resp = await fetch(`/api/klines/${encodeURIComponent(symbol)}?${q}`);
     if (!resp.ok) return candleCache.get(key) || [];
     const payload = await resp.json();
@@ -3806,12 +3794,10 @@
   async function fetchNwOverlay(symbol, interval) {
     const iv = String(interval || chartInterval);
     try {
-      const q = new URLSearchParams({ interval: iv });
-      if (chartIs4h(iv)) {
-        q.set("limit", String(CHART_FETCH_BARS_4H));
-      } else {
-        q.set("days", String(CHART_HISTORY_DAYS_BELOW_4H));
-      }
+      const q = new URLSearchParams({
+        limit: String(CHART_FETCH_BARS_NW),
+        interval: iv,
+      });
       const resp = await fetch(
         `/api/em6-bybit/nw-chart/${encodeURIComponent(symbol)}?${q}`
       );
