@@ -124,7 +124,7 @@ EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261207-flat-7-stoch-28-72",
+    "nb1-20261207-flat-6-stoch-28-72",
 )
 # NW-стрелка входа: сначала последний закрытый M3, при отсутствии — последний M5 (равный приоритет по TF).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
@@ -162,7 +162,7 @@ EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 
 EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT", 0.4)
 # Флэт M15: если за N часов диапазон high–low ≤ pct — не входим.
 EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 6.0)
-EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 7.0)
+EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 6.0)
 # NB1: не брать в претенденты / вход, если на M15 цена пересекала EMA200 за последние N часов.
 EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS = _env_float(
     "EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS", 1.0
