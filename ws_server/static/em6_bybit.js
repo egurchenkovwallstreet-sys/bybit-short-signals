@@ -2209,6 +2209,8 @@
   }
   let chartRefreshTimer = null;
   let chartViewKey = "";
+  /** Смена строки (другая сделка) — сброс TF на входной; клик по кнопкам TF — нет. */
+  let lastChartCtxKey = "";
   let lastCandleBars = [];
   let priceLines = [];
   let lastChartVisualRefresh = 0;
@@ -3484,6 +3486,28 @@
     if (prot.px > 0) addPriceLine(prot.px, "#f97316", prot.label);
   }
 
+  function chartCtxKey(base) {
+    if (!base) return "";
+    if (base.kind === "closed") {
+      return `closed:${base.closed_id || closedRowKey(base)}`;
+    }
+    return `${base.kind || "x"}:${base.symbol || ""}`;
+  }
+
+  function applyDefaultChartIntervalForCtx(base) {
+    const nw = isNwMode(lastData);
+    if (
+      nw &&
+      (base.kind === "closed" ||
+        base.kind === "open" ||
+        entryNwSignalBarTs(base) > 0)
+    ) {
+      chartInterval = entryArrowInterval();
+    } else if (nw && !isNwChartInterval(chartInterval)) {
+      chartInterval = "60";
+    }
+  }
+
   function markChartSelectedRow(symbol, closedId) {
     document.querySelectorAll(".em6b-chart-selected").forEach((el) => el.classList.remove("em6b-chart-selected"));
     const cid = closedId != null ? closedId : selectedClosedId;
@@ -4115,16 +4139,11 @@
         : base.kind === "closed"
           ? "закрыта"
           : "позиция";
-    const nw = isNwMode(lastData);
-    if (
-      nw &&
-      (base.kind === "closed" ||
-        base.kind === "open" ||
-        entryNwSignalBarTs(base) > 0)
-    ) {
-      chartInterval = entryArrowInterval();
-    } else if (nw && !isNwChartInterval(chartInterval)) {
-      chartInterval = "60";
+    const ctxKey = chartCtxKey(base);
+    if (ctxKey !== lastChartCtxKey) {
+      lastChartCtxKey = ctxKey;
+      applyDefaultChartIntervalForCtx(base);
+      syncChartTfButtons();
     }
     const tfLabel = chartTfLabel(chartInterval);
     const viewKey = `${base.symbol}:${chartInterval}`;
@@ -4416,7 +4435,6 @@
         const closedId = tr.getAttribute("data-closed-id");
         const row = findClosedTrade(sym, closedId);
         if (row) {
-          if (isNwMode(lastData)) chartInterval = entryArrowInterval();
           showEm6Chart(
             { ...row, kind: "closed", closed_id: closedId || closedRowKey(row) },
             true
