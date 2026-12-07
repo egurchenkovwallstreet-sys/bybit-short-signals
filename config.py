@@ -120,10 +120,10 @@ EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
 # Таймфрейм стоха/флэта/претендента (M15) и отдельно NW-стрелка входа NB1 (по умолчанию M5).
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
-EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
+EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
-    "EM6_BYBIT_ENTRY_RULES_VERSION", "nb1-20261207-m15-pretender-m5-cross"
+    "EM6_BYBIT_ENTRY_RULES_VERSION", "nb1-20261207-m15-pretender-m3-cross"
 )
 # NB2/NB3 сняты с прода; флаги оставлены для legacy-кода, функции enabled() → False.
 EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 0)
@@ -138,7 +138,7 @@ EM6_NB3_ENTRY_ARROW_INTERVAL = _env("EM6_NB3_ENTRY_ARROW_INTERVAL", "3")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "60")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
-# NW smoother: вход только по последней закрытой свече entry_arrow (по умолчанию M5); сигнал старше 5 мин — пропуск.
+# NW smoother: вход только по последней закрытой свече entry_arrow (по умолчанию M3); сигнал старше 5 мин — пропуск.
 EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
     "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 300_000
 )
@@ -359,7 +359,7 @@ def em6_bybit_entry_interval() -> str:
 
 
 def em6_bybit_entry_arrow_interval() -> str:
-    iv = str(EM6_BYBIT_ENTRY_ARROW_INTERVAL or "5").strip()
+    iv = str(EM6_BYBIT_ENTRY_ARROW_INTERVAL or "3").strip()
     return iv if iv in ("3", "5", "15", "30") else "5"
 
 

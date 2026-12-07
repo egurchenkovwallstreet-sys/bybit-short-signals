@@ -594,7 +594,7 @@ def nw_last_closed_arrow_signal(
     wm = (stoch_prefill or {}).get("watch_mode")
     nb1_pret = wm in ("nb1_m15_pretender", "nb1_m30_pretender")
     entry_logic = (
-        f"nb1_m15_pretender_m5_cross_nw_{arrow_interval}"
+        f"nb1_m15_pretender_kd_cross_nw_{arrow_interval}"
         if wm == "nb1_m15_pretender"
         else f"nb1_m30_pretender_kd_nw_{arrow_interval}"
         if wm == "nb1_m30_pretender"
@@ -723,7 +723,7 @@ def scan_stoch_entries_for_watch(
         ]
         a_closed = closed_bars(a_bars, arrow_iv, now_ms)
         if not a_closed:
-            _drop("m5_warmup")
+            _drop("entry_arrow_warmup")
             continue
         ah = [b.high for b in a_closed]
         al = [b.low for b in a_closed]
@@ -734,7 +734,7 @@ def scan_stoch_entries_for_watch(
         )
         if not kd_ok:
             cross = kd_meta.get("kd_cross")
-            _drop(f"m5_stoch_kd_{cross or 'no_cross'}")
+            _drop(f"entry_stoch_kd_{cross or 'no_cross'}")
             continue
         prefill = dict(pret_meta)
         prefill.update(kd_meta)
