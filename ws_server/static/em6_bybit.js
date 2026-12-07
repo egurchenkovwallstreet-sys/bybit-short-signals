@@ -3836,8 +3836,8 @@
     }
     stochPriceLines = [];
     for (const [price, title, color] of [
-      [80, "перекуп", "rgba(239, 68, 68, 0.7)"],
-      [20, "перепрод", "rgba(34, 197, 94, 0.7)"],
+      [STOCH_SHORT_MIN, `short ≥${STOCH_SHORT_MIN}`, "rgba(239, 68, 68, 0.7)"],
+      [STOCH_LONG_MAX, `long ≤${STOCH_LONG_MAX}`, "rgba(34, 197, 94, 0.7)"],
     ]) {
       try {
         stochPriceLines.push(
