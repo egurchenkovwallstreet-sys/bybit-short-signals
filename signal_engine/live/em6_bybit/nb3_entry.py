@@ -308,10 +308,11 @@ def scan_nb3_arrow_entries(
 ) -> list[Any]:
     if not candidates:
         return []
-    return scan_stoch_entries_for_watch(
+    entries, _funnel = scan_stoch_entries_for_watch(
         http,
         now_ms=now_ms,
         watch=candidates,
         arrow_interval=config.em6_nb3_entry_arrow_interval(),
         use_watch_stoch_prefill=True,
     )
+    return entries

@@ -13,6 +13,10 @@ from signal_engine.live.em6_bybit.nb1_m30_pretender import (
     m30_stoch_watch_side,
     nb1_m30_pretender_ok,
 )
+from signal_engine.live.em6_bybit.nb1_selection_pyramid import (
+    Nb1PyramidBatch,
+    _sym_row,
+)
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
@@ -36,6 +40,7 @@ class UnifiedWatchScanResult:
     triple_stoch: list[StochWatchCandidate]
     quad_stoch: list[StochWatchCandidate]
     nb3_watch: list[StochWatchCandidate]
+    nb1_pyramid_batch: Nb1PyramidBatch | None = None
 
 
 def scan_unified_watch_universe(
@@ -81,6 +86,7 @@ def scan_unified_watch_universe(
 
     nb1_watch: list[StochWatchCandidate] = []
     nb3_watch: list[StochWatchCandidate] = []
+    pyramid = Nb1PyramidBatch()
 
     sym_list = watch_universe_symbols(http, limit=lim, symbols=symbols)
     if symbols is not None:
@@ -91,8 +97,10 @@ def scan_unified_watch_universe(
         )
 
     for sym in sym_list:
+        pyramid.bump("universe")
         pack15 = fetch_klines_ohlc(http, sym, interval=stoch_iv, limit=need)
         if pack15 is None:
+            pyramid.drop("no_klines_m15")
             continue
         c15, s15, h15, l15 = pack15
         bars15 = [
@@ -101,6 +109,7 @@ def scan_unified_watch_universe(
         ]
         closed15 = closed_bars(bars15, stoch_iv, now_ms)
         if len(closed15) < config.em6_bybit_stoch_k_len():
+            pyramid.drop("warmup_m15")
             continue
         h15_list = [b.high for b in closed15]
         l15_list = [b.low for b in closed15]
@@ -113,6 +122,7 @@ def scan_unified_watch_universe(
             h15_list, l15_list, i15, interval=stoch_iv
         )
         if flat_block:
+            pyramid.drop("flat_m15")
             log.debug(
                 "em6 flat skip %s: range %.2f%% <= %.2f%%",
                 sym,
@@ -120,6 +130,15 @@ def scan_unified_watch_universe(
                 flat_meta.get("flat_max_range_pct"),
             )
             continue
+        pyramid.bump("pass_flat")
+        flat_row = _sym_row(
+            sym,
+            extra={
+                "flat_range_pct": flat_meta.get("flat_range_pct"),
+                "stoch_d_m15": round(float(d15), 2) if d15 is not None else None,
+            },
+        )
+        pyramid.add_symbol("pass_flat", flat_row)
 
         if nb3_on and d15 is not None:
             m15_nb3_zone = d15 <= long_max + 1e-9 or d15 + 1e-9 >= short_min
@@ -160,6 +179,7 @@ def scan_unified_watch_universe(
 
         pack30 = fetch_klines_ohlc(http, sym, interval="30", limit=m30_need)
         if pack30 is None:
+            pyramid.drop("no_klines_m30")
             continue
         c30, s30, h30, l30 = pack30
         bars30 = [
@@ -168,6 +188,7 @@ def scan_unified_watch_universe(
         ]
         closed30 = closed_bars(bars30, "30", now_ms)
         if len(closed30) < config.em6_bybit_stoch_k_len():
+            pyramid.drop("warmup_m30")
             continue
         h30 = [b.high for b in closed30]
         l30 = [b.low for b in closed30]
@@ -176,11 +197,35 @@ def scan_unified_watch_universe(
         d30 = stochastic_d_smoothed(h30, l30, c30_list, i30)
         expected = m30_stoch_watch_side(d30)
         if expected is None:
+            pyramid.drop("m30_stoch_mid")
             continue
+        pyramid.bump("pass_m30_zone")
+        zone_row = _sym_row(
+            sym,
+            side=expected,
+            extra={
+                "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+            },
+        )
+        pyramid.add_symbol("pass_m30_zone", zone_row)
         pret_ok, pret_meta = nb1_m30_pretender_ok(expected, c30_list)
         if not pret_ok:
+            reason = str(pret_meta.get("nb1_reason") or "m30_ema")
+            pyramid.drop(reason)
             log.debug("em6 nb1 skip %s: %s", sym, pret_meta.get("nb1_reason"))
             continue
+        pyramid.bump("pass_m30_ema")
+        pyramid.add_symbol(
+            "pass_m30_ema",
+            _sym_row(
+                sym,
+                side=expected,
+                extra={
+                    "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+                    "ema200_m30": pret_meta.get("ema200_m30"),
+                },
+            ),
+        )
         filt = _watch_filt(
             sym,
             expected,
@@ -202,6 +247,7 @@ def scan_unified_watch_universe(
             close=float(c30_list[i30]),
             entry_filters=filt,
         )
+        pyramid.bump("pretender")
         nb1_watch.append(cand)
         if on_nb1_found is not None:
             try:
@@ -222,4 +268,5 @@ def scan_unified_watch_universe(
         triple_stoch=[],
         quad_stoch=[],
         nb3_watch=nb3_watch,
+        nb1_pyramid_batch=pyramid,
     )

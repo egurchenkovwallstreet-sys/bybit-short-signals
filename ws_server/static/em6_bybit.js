@@ -1042,7 +1042,13 @@
   function patchCandGridPanels(panels, gridEl) {
     const grid = gridEl || document.getElementById("em6b-candidates-grid");
     if (!grid) return;
-    const list = panels && panels.length === 4 ? panels : buildFourCandPanels([], []);
+    const onMainGrid = grid.id === "em6b-candidates-grid";
+    const list =
+      panels && panels.length
+        ? panels
+        : onMainGrid
+          ? buildFourCandPanels([], [])
+          : [];
     let panelEls = grid.querySelectorAll("[data-cand-panel]");
     if (!panelEls.length) {
       grid.innerHTML = list.map((col) => candPanelHtml(col)).join("");
@@ -1077,7 +1083,7 @@
 
   function preserveUiScroll(run) {
     const nodes = document.querySelectorAll(
-      "#view-em6-bybit .em6b-cand-col-scroll, #view-em6-bybit .table-wrap.paper-scroll"
+      "#view-em6-bybit .em6b-cand-col-scroll, #view-em6-bybit .table-wrap.paper-scroll, #em6b-pyramid-charts-grid .em6b-cand-col-scroll"
     );
     const saved = [...nodes].map((el) => ({
       el,
@@ -2480,9 +2486,124 @@
     return ordered.slice(0, limit);
   }
 
+  const PYRAMID_CHART_PREFETCH_LIMIT = 8;
+
+  function pyramidPrefetchSymbols(data) {
+    const out = [];
+    const seen = new Set();
+    const panels = data?.nb1_pyramid?.chart_panels || [];
+    for (const panel of panels) {
+      for (const row of panel.symbols || []) {
+        const sym = String(row.symbol || "");
+        if (!sym || seen.has(sym)) continue;
+        seen.add(sym);
+        out.push(sym);
+        if (out.length >= PYRAMID_CHART_PREFETCH_LIMIT) return out;
+      }
+    }
+    return out;
+  }
+
+  function formatPyramidTime(ms) {
+    const n = Number(ms);
+    if (!n || Number.isNaN(n)) return "—";
+    try {
+      return new Date(n).toLocaleString("ru-RU", {
+        hour: "2-digit",
+        minute: "2-digit",
+        day: "2-digit",
+        month: "2-digit",
+      });
+    } catch (_) {
+      return "—";
+    }
+  }
+
+  function pyramidStepCard(step) {
+    const drop =
+      step.dropped_from_prev > 0
+        ? `<span class="em6b-pyramid-drop">−${step.dropped_from_prev} с прошлой ступени</span>`
+        : "";
+    return `<div class="em6b-pyramid-step"><span>${step.label}</span><strong>${step.count}</strong>${drop}</div>`;
+  }
+
+  function renderPyramid(data) {
+    const p = data?.nb1_pyramid;
+    const meta = document.getElementById("em6b-pyramid-meta");
+    const watchEl = document.getElementById("em6b-pyramid-watch-steps");
+    const entryEl = document.getElementById("em6b-pyramid-entry-steps");
+    const dropEl = document.getElementById("em6b-pyramid-dropouts");
+    const grid = document.getElementById("em6b-pyramid-charts-grid");
+    if (!watchEl || !entryEl) return;
+    if (!p) {
+      if (meta) meta.textContent = "Нет данных пирамиды";
+      watchEl.innerHTML = "";
+      entryEl.innerHTML = "";
+      if (dropEl) dropEl.textContent = "";
+      if (grid) grid.innerHTML = "";
+      return;
+    }
+    if (meta) {
+      const w = formatPyramidTime(p.watch_completed_ms || p.watch_started_ms);
+      const e = formatPyramidTime(p.entry_updated_ms);
+      meta.textContent = `Watch: ${w} · Entry: ${e}`;
+    }
+    const watchSteps = p.watch_steps || [];
+    const entrySteps = p.entry_steps || [];
+    const watchSig = JSON.stringify(watchSteps);
+    if (watchEl.dataset.sig !== watchSig) {
+      watchEl.dataset.sig = watchSig;
+      watchEl.innerHTML = watchSteps.map((s) => pyramidStepCard(s)).join("");
+    }
+    const entrySig = JSON.stringify(entrySteps);
+    if (entryEl.dataset.sig !== entrySig) {
+      entryEl.dataset.sig = entrySig;
+      entryEl.innerHTML = entrySteps.map((s) => pyramidStepCard(s)).join("");
+    }
+    if (dropEl) {
+      const parts = [];
+      const wd = p.watch_dropouts || [];
+      const ed = p.entry_dropouts || [];
+      if (wd.length) {
+        parts.push(
+          "Watch: " +
+            wd.map((d) => `${d.label || d.reason} (${d.count})`).join(", ")
+        );
+      }
+      if (ed.length) {
+        parts.push(
+          "Entry: " +
+            ed.map((d) => `${d.label || d.reason} (${d.count})`).join(", ")
+        );
+      }
+      dropEl.textContent = parts.length ? parts.join(" · ") : "Отсевы: —";
+    }
+    if (grid) {
+      const panels = (p.chart_panels || []).map((col) => ({
+        label: col.title || col.stage,
+        candidates: (col.symbols || []).map((row) => ({
+          symbol: row.symbol,
+          side: row.side,
+          stoch_d: row.stoch_d_m30,
+          close: row.flat_range_pct,
+          phase: "nb1_pyramid",
+          entry_json: row,
+        })),
+      }));
+      while (panels.length < 3) {
+        panels.push({ label: "—", candidates: [] });
+      }
+      patchCandGridPanels(panels.slice(0, 3), grid);
+      bindChartClicks();
+    }
+  }
+
   function collectPrefetchCandidateSymbols(data) {
     const n = PRETENDER_CHART_PREFETCH_LIMIT;
     const out = new Set();
+    for (const sym of pyramidPrefetchSymbols(data)) {
+      out.add(sym);
+    }
     for (const sym of firstCandidateSymbolsFromPanels(
       data?.candidates,
       data?.candidate_columns,
@@ -4381,6 +4502,7 @@
       lastData = data;
       renderSummary(data);
       renderCandidates(data);
+      renderPyramid(data);
       renderTables(data);
       patchLiveFinancialsDom(data);
       flushLiveUpnlUi(data);

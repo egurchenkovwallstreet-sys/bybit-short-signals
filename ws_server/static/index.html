@@ -79,6 +79,22 @@
       </section>
     </section>
 
+    <section class="paper-panel em6b-pyramid-panel" id="em6b-pyramid-panel" aria-labelledby="em6b-pyramid-heading">
+      <header class="em6b-strategy-head">
+        <h2 id="em6b-pyramid-heading">Пирамида</h2>
+        <p class="quiet em6b-strategy-tagline">Воронка отбора NB1: watch (топ-N) и последний entry scan M5. Счётчики — что режет на каждом шаге.</p>
+      </header>
+      <p id="em6b-pyramid-meta" class="quiet em6b-section-status">—</p>
+      <h3 class="em6b-block-subhead">Watch · полный проход</h3>
+      <div id="em6b-pyramid-watch-steps" class="em6b-pyramid-steps" aria-label="Ступени watch"></div>
+      <h3 class="em6b-block-subhead">Entry · последний M5</h3>
+      <div id="em6b-pyramid-entry-steps" class="em6b-pyramid-steps em6b-pyramid-steps--entry" aria-label="Ступени entry"></div>
+      <div id="em6b-pyramid-dropouts" class="em6b-pyramid-dropouts quiet"></div>
+      <h3 class="em6b-block-subhead">Монеты · 3 ступени перед претендентом</h3>
+      <p class="quiet em6b-section-note">Клик по символу — график (как у претендентов).</p>
+      <div id="em6b-pyramid-charts-grid" class="em6b-funnel-grid em6b-pyramid-charts-grid" aria-label="Символы пирамиды"></div>
+    </section>
+
     <section class="paper-panel em6b-chart-panel">
       <div id="em6b-chart-wrap" class="em6b-chart-wrap" hidden>
         <div class="em6b-chart-head">
@@ -103,7 +119,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261203entryv"></script>
-  <script src="/static/em6_bybit.js?v=20261207chart175"></script>
+  <script src="/static/em6_bybit.js?v=20261207pyramid"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>

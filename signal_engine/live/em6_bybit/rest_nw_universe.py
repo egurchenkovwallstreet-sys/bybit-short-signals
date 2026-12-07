@@ -659,13 +659,30 @@ def scan_stoch_entries_for_watch(
     watch: list[StochWatchCandidate],
     arrow_interval: str | None = None,
     use_watch_stoch_prefill: bool = False,
-) -> list[NwArrowSignal]:
+) -> tuple[list[NwArrowSignal], dict[str, Any]]:
     """Лёгкий проход: M5 NW только для символов в watch."""
     import time as _time
 
+    from signal_engine.live.em6_bybit.em6_scan_schedule import (
+        smoother_entry_m5_bar_open_ms,
+    )
+
+    entry_funnel: dict[str, Any] = {
+        "counts": {},
+        "dropouts": {},
+        "bar_open_ms": smoother_entry_m5_bar_open_ms(now_ms),
+    }
+    counts: dict[str, int] = entry_funnel["counts"]
+    drops: dict[str, int] = entry_funnel["dropouts"]
+
+    def _drop(reason: str) -> None:
+        drops[reason] = int(drops.get(reason, 0)) + 1
+
     if not watch:
         log.info("em6 entry scan skip: 0 watch candidates")
-        return []
+        counts["entry_scanned"] = 0
+        return [], entry_funnel
+    counts["entry_scanned"] = len(watch)
     t0 = _time.time()
     stoch_iv = config.em6_bybit_entry_interval()
     arrow_iv = str(arrow_interval or config.em6_bybit_entry_arrow_interval())
@@ -687,10 +704,13 @@ def scan_stoch_entries_for_watch(
             http, cand.symbol, cand.side, now_ms
         )
         if not pret_ok:
+            _drop(str(pret_meta.get("nb1_reason") or "entry_pret_fail"))
             continue
+        counts["entry_pret_ok"] = int(counts.get("entry_pret_ok", 0)) + 1
         pack15 = fetch_klines_ohlc(http, cand.symbol, interval=stoch_iv, limit=need)
         pack5 = fetch_klines_ohlc(http, cand.symbol, interval=arrow_iv, limit=need)
         if pack15 is None or pack5 is None:
+            _drop("no_klines_entry")
             continue
         s_closes, s_stamps, s_highs, s_lows = pack15
         a_closes, a_stamps, a_highs, a_lows = pack5
@@ -713,10 +733,13 @@ def scan_stoch_entries_for_watch(
             stoch_prefill=prefill,
         )
         if sig is None:
+            _drop("no_m5_arrow")
             continue
         bar_close_ms = int(sig.bar_ts) + bar_ms
         if now_ms > bar_close_ms + max_age:
+            _drop("signal_too_old")
             continue
+        counts["entry_m5_signal"] = int(counts.get("entry_m5_signal", 0)) + 1
         ef = dict(sig.entry_filters)
         ef["watch_entry_filters"] = dict(cand.entry_filters or {})
         ef["pretender_rules_at_entry"] = dict(pret_meta)
@@ -741,7 +764,8 @@ def scan_stoch_entries_for_watch(
         len(watch),
         elapsed,
     )
-    return entries
+    counts["entry_open_signal"] = len(entries)
+    return entries, entry_funnel
 
 
 def scan_stoch_nw_universe(
@@ -754,5 +778,5 @@ def scan_stoch_nw_universe(
     watch, _triple, _quad = scan_stoch_watch_universe(
         http, now_ms=now_ms, symbol_limit=symbol_limit
     )
-    entries = scan_stoch_entries_for_watch(http, now_ms=now_ms, watch=watch)
+    entries, _ef = scan_stoch_entries_for_watch(http, now_ms=now_ms, watch=watch)
     return StochNwUniverseScan(watch=watch, entries=entries)
