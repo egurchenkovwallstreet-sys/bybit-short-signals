@@ -2222,6 +2222,10 @@
   const NW_SMOOTHER_LINE_COLOR = "#ff1a1a";
   let entryVLineEl = null;
   let entryVLineLabelEl = null;
+  let exitVLineEl = null;
+  let exitVLineLabelEl = null;
+  let exitChartMarker = null;
+  let selectedClosedId = null;
   const CHART_LIVE_MS = 60_000;
   const NW_OVERLAY_MS = 120_000;
   const NW_CHART_INTERVALS = new Set(["3", "5", "15", "30", "60", "240"]);
@@ -2409,16 +2413,25 @@
       if (chartLiveTailKey === tail) return;
       chartLiveTailKey = tail;
       applyCandleBarUpdates(bars);
-      const trade = findOpenTrade(symbol);
-      if (trade && lastChartCtx) {
-        const mark =
-          Number(trade.mark_price) > 0
-            ? Number(trade.mark_price)
-            : Number(bars[bars.length - 1].close);
-        clearPriceLinesOnly();
-        paintTradePriceLines({ ...lastChartCtx, ...trade, kind: "open" }, mark);
+      if (lastChartCtx?.kind === "closed" && lastChartCtx.symbol === symbol) {
+        const closed = chartLiveCtx();
+        if (closed) {
+          const mark = Number(bars[bars.length - 1].close);
+          clearPriceLinesOnly();
+          paintTradePriceLines(closed, mark);
+        }
+      } else {
+        const trade = findOpenTrade(symbol);
+        if (trade && lastChartCtx) {
+          const mark =
+            Number(trade.mark_price) > 0
+              ? Number(trade.mark_price)
+              : Number(bars[bars.length - 1].close);
+          clearPriceLinesOnly();
+          paintTradePriceLines({ ...lastChartCtx, ...trade, kind: "open" }, mark);
+        }
       }
-      syncEntryVerticalLine();
+      syncTradeVerticalLines();
     }
   }
 
@@ -2814,6 +2827,10 @@
 
   function chartEntryEventMs(base) {
     if (!base) return 0;
+    if (base.kind === "closed") {
+      const ms = closedPositionOpenedMs(base);
+      if (ms > 0) return ms;
+    }
     if (base.kind === "open" || (Number(base.entry_price) > 0 && base.mark_price != null)) {
       return openPositionEventMs(base);
     }
@@ -2821,6 +2838,21 @@
     const signalTs = Number(ej.signal_bar_ts || base.signal_bar_ts || 0);
     if (signalTs > 0) return signalTs;
     return openPositionEventMs(base);
+  }
+
+  function chartExitEventMs(base) {
+    if (!base || base.kind !== "closed") return 0;
+    return Number(base.closed_at || 0);
+  }
+
+  function chartExitBarTime(base, interval) {
+    const ms = chartExitEventMs(base);
+    if (!ms) return 0;
+    return (
+      barTimeForEventMs(ms, interval) ||
+      snapToChartBarTime(ms, interval) ||
+      candleTime(ms, interval)
+    );
   }
 
   function canShowChartEntry(base) {
@@ -3068,7 +3100,9 @@
         ctx.closed_at != null
           ? ctx
           : findClosedTrade(sym, ctx.closed_id || ctx.dataClosedId);
-      return { ...(closed || {}), ...ctx, kind: "closed" };
+      const out = { ...(closed || {}), ...ctx, kind: "closed" };
+      out.closed_id = ctx.closed_id || closedRowKey(out);
+      return out;
     }
     const out = { ...ctx, kind };
     if (open && kind !== "candidate") {
@@ -3171,6 +3205,37 @@
     };
   }
 
+  function closedExitMarkerColor(base) {
+    const pnl = base?.pnl_usd;
+    if (pnl == null || pnl === "") return "#94a3b8";
+    const n = Number(pnl);
+    if (Number.isNaN(n)) return "#94a3b8";
+    return n >= 0 ? "#3fd68c" : "#ff5d73";
+  }
+
+  function buildExitChartMarker(base, interval) {
+    if (!base || base.kind !== "closed") return null;
+    const rawMs = chartExitEventMs(base);
+    const exitPx = Number(base.exit_price || 0);
+    if (!rawMs || exitPx <= 0) return null;
+    let time = barTimeForEventMs(rawMs, interval);
+    if (!time) time = snapToChartBarTime(rawMs, interval);
+    if (!time) time = candleTime(rawMs, interval);
+    if (!time) return null;
+    const isLong = base.side === "long";
+    const color = closedExitMarkerColor(base);
+    return {
+      time,
+      eventMs: rawMs,
+      side: base.side,
+      position: isLong ? "aboveBar" : "belowBar",
+      color,
+      shape: "square",
+      size: 2,
+      text: `Выход ${fmtEntryPrice(exitPx)}`,
+    };
+  }
+
   function entryBarLogicalIndex(bars, entryTime) {
     if (!bars?.length || !entryTime) return -1;
     const key = timeSortKey(entryTime);
@@ -3193,16 +3258,17 @@
       merged.push(entryNwArrowMarker);
     }
     if (entryChartMarker) merged.push(entryChartMarker);
+    if (exitChartMarker) merged.push(exitChartMarker);
     merged.sort((a, b) => timeSortKey(a.time) - timeSortKey(b.time));
     try {
       chartSeries.setMarkers(merged);
     } catch (_) {
       /* ignore */
     }
-    syncEntryVerticalLine();
+    syncTradeVerticalLines();
   }
 
-  function ensureEntryVLineDom(chartEl) {
+  function ensureChartVLineDom(chartEl) {
     if (!chartEl) return;
     chartEl.style.position = "relative";
     let overlay = chartEl.querySelector(".em6b-chart-overlay");
@@ -3211,37 +3277,36 @@
       overlay.className = "em6b-chart-overlay";
       chartEl.appendChild(overlay);
     }
-    if (entryVLineEl) return;
-    entryVLineEl = document.createElement("div");
-    entryVLineEl.className = "em6b-entry-vline";
-    entryVLineEl.hidden = true;
-    entryVLineLabelEl = document.createElement("span");
-    entryVLineLabelEl.className = "em6b-entry-vline-label";
-    entryVLineLabelEl.textContent = "Вход";
-    entryVLineEl.appendChild(entryVLineLabelEl);
-    overlay.appendChild(entryVLineEl);
+    if (!entryVLineEl) {
+      entryVLineEl = document.createElement("div");
+      entryVLineEl.className = "em6b-entry-vline";
+      entryVLineEl.hidden = true;
+      entryVLineLabelEl = document.createElement("span");
+      entryVLineLabelEl.className = "em6b-entry-vline-label";
+      entryVLineLabelEl.textContent = "Вход";
+      entryVLineEl.appendChild(entryVLineLabelEl);
+      overlay.appendChild(entryVLineEl);
+    }
+    if (!exitVLineEl) {
+      exitVLineEl = document.createElement("div");
+      exitVLineEl.className = "em6b-exit-vline";
+      exitVLineEl.hidden = true;
+      exitVLineLabelEl = document.createElement("span");
+      exitVLineLabelEl.className = "em6b-exit-vline-label";
+      exitVLineLabelEl.textContent = "Выход";
+      exitVLineEl.appendChild(exitVLineLabelEl);
+      overlay.appendChild(exitVLineEl);
+    }
   }
 
   function clearEntryVerticalLine() {
     if (entryVLineEl) entryVLineEl.hidden = true;
+    if (exitVLineEl) exitVLineEl.hidden = true;
   }
 
-  function syncEntryVerticalLine() {
-    const chartEl = document.getElementById("em6b-chart");
-    ensureEntryVLineDom(chartEl);
-    if (!entryVLineEl || !chartApi) {
-      clearEntryVerticalLine();
-      return;
-    }
-    if (lastChartCtx?.kind === "candidate" || !canShowChartEntry(lastChartCtx || {})) {
-      clearEntryVerticalLine();
-      return;
-    }
-    const rawMs =
-      Number(entryChartMarker?.eventMs || 0) ||
-      entryMarkerRawMs(lastChartCtx || {});
-    if (!rawMs) {
-      clearEntryVerticalLine();
+  function syncTradeVLine(el, labelEl, rawMs, color, labelPrefix) {
+    if (!el || !chartApi || !rawMs) {
+      if (el) el.hidden = true;
       return;
     }
     let x = null;
@@ -3251,21 +3316,51 @@
       x = null;
     }
     if (x == null || !Number.isFinite(x)) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.style.left = `${Math.round(x)}px`;
+    el.style.borderLeftColor = color;
+    if (labelEl) {
+      labelEl.style.color = color;
+      labelEl.style.borderColor = color;
+      labelEl.textContent = `${labelPrefix} ${ts(rawMs)}`;
+    }
+  }
+
+  function syncTradeVerticalLines() {
+    const chartEl = document.getElementById("em6b-chart");
+    ensureChartVLineDom(chartEl);
+    if (!chartApi) {
       clearEntryVerticalLine();
       return;
     }
-    const color = ENTRY_MARKER_COLOR;
-    entryVLineEl.hidden = false;
-    entryVLineEl.style.left = `${Math.round(x)}px`;
-    entryVLineEl.style.borderLeftColor = color;
-    if (entryVLineLabelEl) {
-      entryVLineLabelEl.style.color = color;
-      entryVLineLabelEl.style.borderColor = color;
-      const exMs =
+    if (lastChartCtx?.kind === "candidate") {
+      clearEntryVerticalLine();
+      return;
+    }
+    if (!canShowChartEntry(lastChartCtx || {})) {
+      if (entryVLineEl) entryVLineEl.hidden = true;
+    } else {
+      const entryMs =
         Number(entryChartMarker?.eventMs || 0) ||
         entryMarkerRawMs(lastChartCtx || {});
-      entryVLineLabelEl.textContent = exMs ? `Вход ${ts(exMs)}` : "Вход";
+      syncTradeVLine(entryVLineEl, entryVLineLabelEl, entryMs, ENTRY_MARKER_COLOR, "Вход");
     }
+    if (lastChartCtx?.kind === "closed" && exitVLineEl) {
+      const exitMs =
+        Number(exitChartMarker?.eventMs || 0) ||
+        chartExitEventMs(lastChartCtx || {});
+      const exitColor = closedExitMarkerColor(lastChartCtx);
+      syncTradeVLine(exitVLineEl, exitVLineLabelEl, exitMs, exitColor, "Выход");
+    } else if (exitVLineEl) {
+      exitVLineEl.hidden = true;
+    }
+  }
+
+  function syncEntryVerticalLine() {
+    syncTradeVerticalLines();
   }
 
   function chartTrailArmed(trade) {
@@ -3316,18 +3411,36 @@
       if (hudEl) hudEl.hidden = true;
       return;
     }
-    const upnl = base.unrealised_pnl;
-    const roe = base.roe_pct;
-    const u = upnl == null || upnl === "" ? null : Number(upnl);
-    const r = roe == null || roe === "" ? null : Number(roe);
     const sideCls = base.side === "long" ? "long" : base.side === "short" ? "short" : "";
     const opened = chartEntryEventMs(base);
-    const protHud = chartProtectivePrice(base);
     const nwBar = entryNwSignalBarTs(base);
     const nwHud =
       shouldShowEntryNwArrow(base) && nwBar > 0
         ? `<span class="em6b-chart-hud-nw">Сигнал NW <strong>${chartTfLabel(entryArrowInterval())}</strong>${entryNwArrowMarker ? "" : " (нет на графике)"} · ${ts(nwBar)}</span>`
         : "";
+    if (base.kind === "closed") {
+      const closedAt = chartExitEventMs(base);
+      const exitPx = Number(base.exit_price || 0);
+      const pnl = base.pnl_usd;
+      const u = pnl == null || pnl === "" ? null : Number(pnl);
+      const r = base.roe_pct == null || base.roe_pct === "" ? null : Number(base.roe_pct);
+      if (hudEl) {
+        hudEl.hidden = false;
+        hudEl.innerHTML = `
+        <span class="em6b-chart-hud-entry ${sideCls}">Вход · ${base.side === "long" ? "LONG" : base.side === "short" ? "SHORT" : "—"} · <strong>${fmtEntryPrice(base.entry_price)}</strong>${opened ? ` · ${ts(opened)}` : ""}</span>
+        <span class="em6b-chart-hud-exit">Выход · <strong>${exitPx > 0 ? fmtEntryPrice(exitPx) : "—"}</strong>${closedAt ? ` · ${ts(closedAt)}` : ""}</span>
+        ${nwHud}
+        <span class="em6b-chart-hud-pnl ${pnlClass(u)}">${
+          u != null && !Number.isNaN(u) ? `$${num(u)} (${pct(r)})` : "—"
+        }</span>`;
+      }
+      return;
+    }
+    const upnl = base.unrealised_pnl;
+    const roe = base.roe_pct;
+    const u = upnl == null || upnl === "" ? null : Number(upnl);
+    const r = roe == null || roe === "" ? null : Number(roe);
+    const protHud = chartProtectivePrice(base);
     if (hudEl) {
       hudEl.hidden = false;
       hudEl.innerHTML = `
@@ -3343,6 +3456,8 @@
   function paintTradePriceLines(base, mark) {
     const entry = Number(base.entry_price || 0);
     const showEntryMarks = canShowChartEntry(base);
+    entryChartMarker = null;
+    exitChartMarker = null;
     if (entry > 0 && (base.kind === "open" || base.kind === "closed")) {
       const isLong = base.side === "long";
       const title = isLong
@@ -3352,37 +3467,60 @@
       entryChartMarker = showEntryMarks
         ? buildEntryChartMarker(base, chartInterval)
         : null;
-      syncChartMarkers();
-    } else {
-      entryChartMarker = null;
-      syncChartMarkers();
     }
+    if (base.kind === "closed") {
+      const exitPx = Number(base.exit_price || 0);
+      if (exitPx > 0) {
+        const color = closedExitMarkerColor(base);
+        addPriceLine(exitPx, color, `Выход ${fmtEntryPrice(exitPx)}`, { lineWidth: 2 });
+        exitChartMarker = buildExitChartMarker(base, chartInterval);
+      }
+      syncChartMarkers();
+      return;
+    }
+    syncChartMarkers();
     if (mark > 0) addPriceLine(mark, "#58a6ff", "Mark");
     const prot = chartProtectivePrice(base);
     if (prot.px > 0) addPriceLine(prot.px, "#f97316", prot.label);
   }
 
-  function markChartSelectedRow(symbol) {
+  function markChartSelectedRow(symbol, closedId) {
     document.querySelectorAll(".em6b-chart-selected").forEach((el) => el.classList.remove("em6b-chart-selected"));
+    const cid = closedId != null ? closedId : selectedClosedId;
+    if (cid) {
+      const esc =
+        typeof CSS !== "undefined" && CSS.escape
+          ? CSS.escape(String(cid))
+          : String(cid).replace(/"/g, '\\"');
+      document
+        .querySelectorAll(`tr.em6b-closed-row[data-closed-id="${esc}"]`)
+        .forEach((el) => el.classList.add("em6b-chart-selected"));
+    }
     if (!symbol) return;
-    document
-      .querySelectorAll(
-        `tr.em6b-open-row[data-symbol="${symbol}"], tr.em6b-cand-row[data-symbol="${symbol}"], li.em6b-cand-pick[data-symbol="${symbol}"]`
-      )
-      .forEach((el) => {
-        el.classList.add("em6b-chart-selected");
-      });
+    if (!cid) {
+      document
+        .querySelectorAll(
+          `tr.em6b-open-row[data-symbol="${symbol}"], tr.em6b-cand-row[data-symbol="${symbol}"], li.em6b-cand-pick[data-symbol="${symbol}"]`
+        )
+        .forEach((el) => {
+          el.classList.add("em6b-chart-selected");
+        });
+    }
   }
 
   function chartLiveCtx() {
     if (!selectedChartSymbol || !lastChartCtx) return null;
     const sym = selectedChartSymbol;
+    if (lastChartCtx.kind === "closed" && lastChartCtx.symbol === sym) {
+      const closed = findClosedTrade(
+        sym,
+        lastChartCtx.closed_id || selectedClosedId || closedRowKey(lastChartCtx)
+      );
+      return enrichChartCtx({ ...(closed || lastChartCtx), kind: "closed" });
+    }
     const trade = findOpenTrade(sym);
     if (trade) {
       return enrichChartCtx({ ...lastChartCtx, ...trade, kind: "open" });
-    }
-    if (lastChartCtx.kind === "closed" && lastChartCtx.symbol === sym) {
-      return enrichChartCtx({ ...lastChartCtx, kind: "closed" });
     }
     const cand = findCandidate(sym);
     if (cand) {
@@ -3618,16 +3756,21 @@
     });
   }
 
-  function applyChartDefaultView(barCount, entryTime) {
+  function applyChartDefaultView(barCount, entryTime, exitTime) {
     if (!chartApi || barCount <= 0) return;
     try {
       const lastIdx = barCount - 1;
       const vis = chartOpenVisibleBarCount(barCount);
       let from = Math.max(0, lastIdx - vis + 1);
       let to = lastIdx + CHART_RIGHT_MARGIN_BARS;
-      const idx = entryBarLogicalIndex(lastCandleBars, entryTime);
-      if (idx >= 0 && idx < from) {
-        from = Math.max(0, idx - Math.min(24, Math.floor(vis / 6)));
+      const entryIdx = entryBarLogicalIndex(lastCandleBars, entryTime);
+      const exitIdx = exitTime ? entryBarLogicalIndex(lastCandleBars, exitTime) : -1;
+      if (entryIdx >= 0 && exitIdx >= 0) {
+        const pad = Math.max(12, Math.min(40, Math.floor(vis / 5)));
+        from = Math.max(0, Math.min(entryIdx, exitIdx) - pad);
+        to = Math.min(lastIdx + CHART_RIGHT_MARGIN_BARS, Math.max(entryIdx, exitIdx) + pad);
+      } else if (entryIdx >= 0 && entryIdx < from) {
+        from = Math.max(0, entryIdx - Math.min(24, Math.floor(vis / 6)));
       }
       chartApi.timeScale().setVisibleLogicalRange({ from, to });
       chartApi.applyOptions({
@@ -3677,19 +3820,19 @@
     }
   }
 
-  function syncChartViewport(el, bars, loadSeq, resetView, viewKey, extraPrices, entryTime) {
+  function syncChartViewport(el, bars, loadSeq, resetView, viewKey, extraPrices, entryTime, exitTime) {
     if (loadSeq !== chartLoadSeq || !chartApi) return;
     resizeChartEl(el);
     if (!resetView) return;
     applyVisiblePriceScale(bars, extraPrices);
-    applyChartDefaultView(bars.length, entryTime);
+    applyChartDefaultView(bars.length, entryTime, exitTime);
     chartViewKey = viewKey;
     requestAnimationFrame(() => {
       if (loadSeq !== chartLoadSeq) return;
       resizeChartEl(el);
       applyVisiblePriceScale(bars, extraPrices);
-      applyChartDefaultView(bars.length, entryTime);
-      syncEntryVerticalLine();
+      applyChartDefaultView(bars.length, entryTime, exitTime);
+      syncTradeVerticalLines();
     });
   }
 
@@ -3731,7 +3874,7 @@
       if (chartApi && el.clientWidth > 0) chartApi.resize(el.clientWidth, CHART_HEIGHT);
       syncEntryVerticalLine();
     };
-    ensureEntryVLineDom(el);
+    ensureChartVLineDom(el);
     if (typeof ResizeObserver !== "undefined") new ResizeObserver(resize).observe(el);
     requestAnimationFrame(resize);
   }
@@ -3744,21 +3887,25 @@
         ? chartEntryBarTime(lastChartCtx, chartInterval)
         : 0) ||
       0;
+    const exitTime =
+      lastChartCtx?.kind === "closed"
+        ? chartExitBarTime(lastChartCtx, chartInterval)
+        : 0;
     try {
       const ts = chartApi.timeScale();
       const vr = ts.getVisibleLogicalRange();
       if (vr && bars.length > 0 && vr.to > bars.length + 2) {
-        applyChartDefaultView(bars.length, entryTime);
+        applyChartDefaultView(bars.length, entryTime, exitTime);
         return;
       }
       if (vr && bars.length > 0 && vr.from >= bars.length) {
-        applyChartDefaultView(bars.length, entryTime);
+        applyChartDefaultView(bars.length, entryTime, exitTime);
         return;
       }
     } catch (_) {
       /* ignore */
     }
-    applyChartDefaultView(bars.length, entryTime);
+    applyChartDefaultView(bars.length, entryTime, exitTime);
   }
 
   function applyCandleBarUpdates(bars) {
@@ -3883,6 +4030,7 @@
     nwArrowMarkers = [];
     entryNwArrowMarker = null;
     entryChartMarker = null;
+    exitChartMarker = null;
     clearEntryVerticalLine();
     nwSmootherSeries = null;
     for (const s of [stochKSeries, stochDSeries]) {
@@ -3952,7 +4100,12 @@
     const base = enrichChartCtx(ctx);
     lastChartCtx = base;
     selectedChartSymbol = base.symbol;
-    markChartSelectedRow(base.symbol);
+    if (base.kind === "closed") {
+      selectedClosedId = base.closed_id || closedRowKey(base);
+    } else {
+      selectedClosedId = null;
+    }
+    markChartSelectedRow(base.symbol, selectedClosedId);
     bindChartTf();
     syncChartTfButtons();
     wrap.hidden = false;
@@ -3963,7 +4116,16 @@
           ? "закрыта"
           : "позиция";
     const nw = isNwMode(lastData);
-    if (nw && !isNwChartInterval(chartInterval)) chartInterval = "60";
+    if (
+      nw &&
+      (base.kind === "closed" ||
+        base.kind === "open" ||
+        entryNwSignalBarTs(base) > 0)
+    ) {
+      chartInterval = entryArrowInterval();
+    } else if (nw && !isNwChartInterval(chartInterval)) {
+      chartInterval = "60";
+    }
     const tfLabel = chartTfLabel(chartInterval);
     const viewKey = `${base.symbol}:${chartInterval}`;
     const resetView = !!forceRefresh || viewKey !== chartViewKey;
@@ -4094,9 +4256,11 @@
   }
 
     const entry = Number(base.entry_price || 0);
-    const trailPx = chartTrailPrice(base);
-  applyChartPriceFormat([
+    const exitPx = base.kind === "closed" ? Number(base.exit_price || 0) : 0;
+    const trailPx = base.kind === "closed" ? 0 : chartTrailPrice(base);
+    applyChartPriceFormat([
       entry,
+      exitPx,
       mark,
       trailPx,
       ...candlePriceSamples(plotBars),
@@ -4125,7 +4289,14 @@
       return;
     }
 
-    const scaleExtras = [entry, mark, trailPx];
+    const scaleExtras =
+      base.kind === "closed"
+        ? [entry, exitPx].filter((p) => p > 0)
+        : [entry, mark, trailPx];
+    const entryBarT =
+      entryChartMarker?.time || chartEntryBarTime(base, chartInterval) || 0;
+    const exitBarT =
+      base.kind === "closed" ? chartExitBarTime(base, chartInterval) || 0 : 0;
     if (resetView) {
       syncChartViewport(
         el,
@@ -4134,7 +4305,8 @@
         true,
         viewKey,
         scaleExtras,
-        entryChartMarker?.time || chartEntryBarTime(base, chartInterval) || 0
+        entryBarT,
+        exitBarT
       );
     } else if (prevVisibleRange) {
       try {
@@ -4244,8 +4416,11 @@
         const closedId = tr.getAttribute("data-closed-id");
         const row = findClosedTrade(sym, closedId);
         if (row) {
-          if (entryNwSignalBarTs(row) > 0) chartInterval = entryArrowInterval();
-          showEm6Chart({ ...row, kind: "closed" }, false);
+          if (isNwMode(lastData)) chartInterval = entryArrowInterval();
+          showEm6Chart(
+            { ...row, kind: "closed", closed_id: closedId || closedRowKey(row) },
+            true
+          );
         } else {
           openChartForSymbol(sym);
         }
@@ -4364,6 +4539,8 @@
         11,
         closedRowKey
       );
+      bindChartClicks();
+      markChartSelectedRow(selectedChartSymbol, selectedClosedId);
     }
   }
 
