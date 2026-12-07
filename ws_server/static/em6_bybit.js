@@ -283,19 +283,36 @@
     return { n, upnl };
   }
 
+  /** Не затирать серверный PnL закрытых, если в UI ещё неполный список сделок. */
+  function closedRowsCoverServerSummary(rowStats, summaryCount) {
+    const srvN = Number(summaryCount ?? 0);
+    if (srvN <= 0) return true;
+    return Number(rowStats.n) >= srvN;
+  }
+
   function reconcileLineCardStats(data) {
     if (!data?.summary) return;
     const s = data.summary;
     const trust = !!data._financialsTrustSummaryUnreal;
     const nb1c = lineClosedStatsFromRows(data.closed_trades);
-    if (Array.isArray(data.closed_trades)) {
+    if (
+      Array.isArray(data.closed_trades) &&
+      closedRowsCoverServerSummary(nb1c, s.nb1_closed_trades)
+    ) {
       s.nb1_pnl_closed = nb1c.pnl;
       s.nb1_closed_trades = nb1c.n;
     }
     const nb2c = lineClosedStatsFromRows(data.nb2_closed_trades);
-    if (Array.isArray(data.nb2_closed_trades)) {
+    if (
+      Array.isArray(data.nb2_closed_trades) &&
+      closedRowsCoverServerSummary(nb2c, s.nb2_closed_trades)
+    ) {
       s.nb2_pnl_closed = nb2c.pnl;
       s.nb2_closed_trades = nb2c.n;
+    }
+    if (s.nb2_enabled === false) {
+      s.total_pnl_closed = Math.round(Number(s.nb1_pnl_closed ?? 0) * 100) / 100;
+      if (s.nb1_closed_trades != null) s.closed_trades = s.nb1_closed_trades;
     }
     const nb1o = lineOpenStatsFromRows(
       data.open_trades,
@@ -435,7 +452,9 @@
       if (!p) continue;
       const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
       const realized = periodRealizedUsd(p);
-      const live = Math.round((realized + uNow) * 100) / 100;
+      const u0 = periodUnrealOpenUsd(summary, p, key, openMap);
+      const uDelta = Math.round((uNow - u0) * 100) / 100;
+      const live = Math.round((realized + uDelta) * 100) / 100;
       p.pnl_usd = live;
       const denom = eq - live;
       p.return_pct =
@@ -444,7 +463,7 @@
           : base > 0
             ? Math.round((10000 * live) / base) / 100
             : 0;
-      p.unrealised_pnl_usd = Math.round(uNow * 100) / 100;
+      p.unrealised_pnl_usd = uDelta;
     }
     if (perfKey === "nb1_performance" && perf.total) {
       const closed = Number(summary.nb1_pnl_closed ?? periodRealizedUsd(perf.total));
@@ -2615,6 +2634,22 @@
     "nb1_period_unreal_open",
     "nb2_period_unreal_open",
     "performance",
+    "total_pnl_closed",
+    "nb1_pnl_closed",
+    "nb2_pnl_closed",
+    "closed_trades",
+    "nb1_closed_trades",
+    "nb2_closed_trades",
+    "win_rate",
+    "profit_factor",
+    "profit_factor_infinite",
+    "closed_stats_source",
+  ];
+
+  const LIVE_CLOSED_LIST_KEYS = [
+    "closed_trades",
+    "nb2_closed_trades",
+    "nb3_closed_trades",
   ];
 
   /** Сделки и деньги — всегда с последнего пакета с сервера; списки претендентов могут «держаться». */
@@ -2629,6 +2664,9 @@
       if (shouldHoldOpenTradesList(fresh[key], prev, fresh.summary)) continue;
       out[key] = fresh[key];
       boardListsStable[key] = fresh[key];
+    }
+    for (const key of LIVE_CLOSED_LIST_KEYS) {
+      if (Array.isArray(fresh[key])) out[key] = fresh[key];
     }
     if (fresh.summary?.data_source === "bybit") {
       out._financialsTrustSummaryUnreal = true;
