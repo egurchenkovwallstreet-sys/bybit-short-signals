@@ -486,17 +486,19 @@ def _stoch_flat_from_watch_prefill(
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     if stoch_prefill.get("flat_block"):
         return None
+    m15_mode = stoch_prefill.get("watch_mode") == "nb1_m15_pretender"
     m30_mode = stoch_prefill.get("watch_mode") == "nb1_m30_pretender"
-    if not m30_mode and not stoch_prefill.get("stoch_ok"):
+    pret_mode = m15_mode or m30_mode
+    if not pret_mode and not stoch_prefill.get("stoch_ok"):
         return None
-    if m30_mode and not stoch_prefill.get("stoch_kd_entry_ok"):
+    if pret_mode and not stoch_prefill.get("stoch_kd_entry_ok"):
         return None
     stoch = {
         k: stoch_prefill[k]
         for k in stoch_prefill
-        if k.startswith("stoch") or k in ("stoch_ok", "stoch_kd_entry_ok")
+        if k.startswith("stoch") or k in ("stoch_ok", "stoch_kd_entry_ok", "kd_cross")
     }
-    if m30_mode:
+    if pret_mode:
         stoch.setdefault("stoch_ok", True)
     flat_meta = {k: stoch_prefill[k] for k in stoch_prefill if k.startswith("flat")}
     return stoch, flat_meta
@@ -589,13 +591,13 @@ def nw_last_closed_arrow_signal(
     i, arrow, side, bar_ts = hit
     cur_nw = float(out_line[i])
     bars_ago = i_last - i
-    m30_mode = (
-        stoch_prefill is not None
-        and stoch_prefill.get("watch_mode") == "nb1_m30_pretender"
-    )
+    wm = (stoch_prefill or {}).get("watch_mode")
+    nb1_pret = wm in ("nb1_m15_pretender", "nb1_m30_pretender")
     entry_logic = (
-        f"nb1_m30_pretender_kd_nw_{arrow_interval}"
-        if m30_mode
+        f"nb1_m15_pretender_m5_cross_nw_{arrow_interval}"
+        if wm == "nb1_m15_pretender"
+        else f"nb1_m30_pretender_kd_nw_{arrow_interval}"
+        if wm == "nb1_m30_pretender"
         else f"stoch_m15_d_nw_{arrow_interval}"
     )
     return NwArrowSignal(
@@ -618,8 +620,8 @@ def nw_last_closed_arrow_signal(
             "entry_arrow_lookback_bars": lookback,
             "entry_arrow_bars_ago": bars_ago,
             **(
-                {"watch_mode": "nb1_m30_pretender", "nb1_ok": True}
-                if m30_mode
+                {"watch_mode": wm, "nb1_ok": True}
+                if nb1_pret and wm
                 else {}
             ),
         },
@@ -692,15 +694,16 @@ def scan_stoch_entries_for_watch(
         len(watch),
         arrow_iv,
     )
-    from signal_engine.live.em6_bybit.nb1_m30_pretender import (
-        verify_nb1_m30_pretender_http,
+    from signal_engine.live.em6_bybit.nb1_m15_pretender import (
+        m5_stoch_kd_cross_entry_ok,
+        verify_nb1_m15_pretender_http,
     )
 
     entries: list[NwArrowSignal] = []
     max_age = config.em6_bybit_smoother_signal_max_age_ms()
     bar_ms = config.em6_bybit_arrow_bar_ms()
     for cand in watch:
-        pret_ok, pret_meta = verify_nb1_m30_pretender_http(
+        pret_ok, pret_meta = verify_nb1_m15_pretender_http(
             http, cand.symbol, cand.side, now_ms
         )
         if not pret_ok:
@@ -714,7 +717,29 @@ def scan_stoch_entries_for_watch(
             continue
         s_closes, s_stamps, s_highs, s_lows = pack15
         a_closes, a_stamps, a_highs, a_lows = pack5
+        a_bars = [
+            Bar(a_stamps[i], a_closes[i], a_highs[i], a_lows[i], a_closes[i], 0.0)
+            for i in range(len(a_closes))
+        ]
+        a_closed = closed_bars(a_bars, arrow_iv, now_ms)
+        if not a_closed:
+            _drop("m5_warmup")
+            continue
+        ah = [b.high for b in a_closed]
+        al = [b.low for b in a_closed]
+        ac = [b.close for b in a_closed]
+        m5_ts = int(a_closed[-1].timestamp)
+        kd_ok, kd_meta = m5_stoch_kd_cross_entry_ok(
+            cand.side, ah, al, ac, bar_ts=m5_ts
+        )
+        if not kd_ok:
+            cross = kd_meta.get("kd_cross")
+            _drop(f"m5_stoch_kd_{cross or 'no_cross'}")
+            continue
         prefill = dict(pret_meta)
+        prefill.update(kd_meta)
+        prefill["stoch_kd_entry_ok"] = True
+        prefill["stoch_ok"] = True
         prefill["signal_tf"] = stoch_iv
         sig = nw_last_closed_arrow_signal(
             cand.symbol,

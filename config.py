@@ -123,7 +123,7 @@ EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
 EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
-    "EM6_BYBIT_ENTRY_RULES_VERSION", "nb1-20261207-m30-entry-kd-m5"
+    "EM6_BYBIT_ENTRY_RULES_VERSION", "nb1-20261207-m15-pretender-m5-cross"
 )
 # NB2/NB3 сняты с прода; флаги оставлены для legacy-кода, функции enabled() → False.
 EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 0)
@@ -143,7 +143,7 @@ EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
     "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 300_000
 )
 EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS = _env_int("EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS", 3)
-EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 2_000)
+EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 1_000)
 # Снимок входа: хранить не больше N стрелок на TF в JSON (на символ).
 EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS = _env_int(
     "EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS", 800
@@ -157,7 +157,7 @@ EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 
 EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT", 0.4)
 # Флэт M15: если за N часов диапазон high–low ≤ pct — не входим.
 EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 6.0)
-EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 6.0)
+EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 10.0)
 # EMA100 M30: списки «растут / падают»; |изменение EMA за lookback| ≤ flat_pct — ни в один список.
 EM6_BYBIT_EMA_M30_TREND_FLAT_PCT = _env_float("EM6_BYBIT_EMA_M30_TREND_FLAT_PCT", 5.0)
 EM6_BYBIT_EMA_M30_TREND_LOOKBACK_BARS = _env_int("EM6_BYBIT_EMA_M30_TREND_LOOKBACK_BARS", 48)

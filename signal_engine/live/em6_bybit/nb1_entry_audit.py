@@ -7,7 +7,7 @@ from typing import Any
 
 import config
 from signal_engine.live.em6_bybit.history import resolve_stats_since_ms
-from signal_engine.live.em6_bybit.nb1_m30_pretender import verify_nb1_m30_pretender_http
+from signal_engine.live.em6_bybit.nb1_m15_pretender import verify_nb1_m15_pretender_http
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
 
 
@@ -20,12 +20,12 @@ def build_nb1_entry_audit(
     entry_json: dict[str, Any] | None = None,
     watch_entry_filters: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Снимок в момент открытия: M30 претендент + K/D + M5 + версия."""
+    """Снимок в момент открытия: M15 претендент + M5 cross/NW + версия."""
     now_ms = int(now_ms if now_ms is not None else time.time() * 1000)
     trade_side: Side = "long" if side == "long" else "short"
     ej = dict(entry_json or {})
     nw = dict(ej.get("nw_entry_filters") or {})
-    pret_ok, pret_open = verify_nb1_m30_pretender_http(
+    pret_ok, pret_open = verify_nb1_m15_pretender_http(
         http, symbol, trade_side, now_ms
     )
     arrow_iv = str(
@@ -34,7 +34,7 @@ def build_nb1_entry_audit(
         or config.em6_bybit_entry_arrow_interval()
     )
     audit: dict[str, Any] = {
-        "schema": 2,
+        "schema": 3,
         "captured_ms": now_ms,
         "entry_rules_version": config.em6_bybit_entry_rules_version(),
         "stats_since_ms": resolve_stats_since_ms(),
@@ -45,11 +45,13 @@ def build_nb1_entry_audit(
         "flat_lookback_hours": config.em6_bybit_flat_lookback_hours(),
         "flat_max_range_pct": config.em6_bybit_flat_max_range_pct(),
         "smoother_signal_max_age_ms": config.em6_bybit_smoother_signal_max_age_ms(),
+        "entry_m5_settle_ms": config.em6_bybit_entry_m5_settle_ms(),
         "m5_entry": {
             "arrow_tf": arrow_iv,
             "signal_bar_ts": ej.get("signal_bar_ts"),
             "arrow": ej.get("arrow"),
             "entry_arrow_bars_ago": nw.get("entry_arrow_bars_ago"),
+            "kd_cross": nw.get("kd_cross"),
             "nw_out": ej.get("nw_out"),
             "close": ej.get("close"),
         },
@@ -85,14 +87,15 @@ def attach_nb1_entry_audit_to_json(
             "flat_bars_used",
             "stoch_d",
             "stoch_k",
-            "stoch_d_m30",
-            "stoch_k_m30",
+            "stoch_d_m5",
+            "stoch_k_m5",
+            "kd_cross",
             "stoch_kd_entry_ok",
             "nb1_ok",
             "watch_mode",
-            "ema50_m30",
-            "ema100_m30",
-            "ema200_m30",
+            "ema50_m15",
+            "ema100_m15",
+            "ema200_m15",
             "entry_arrow_bars_ago",
             "arrow_tf",
             "entry_logic",

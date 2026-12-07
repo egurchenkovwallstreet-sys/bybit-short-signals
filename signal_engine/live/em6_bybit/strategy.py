@@ -31,7 +31,6 @@ from signal_engine.live.em6_bybit.grid_entry import (
     stretch_at_price,
     stretch_column_label,
 )
-from signal_engine.live.em6_bybit.nb1_selection_pyramid import Nb1PyramidState
 from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
 from signal_engine.live.em6_bybit.em6_scan_schedule import (
     entry_scan_slot_key,
@@ -159,7 +158,6 @@ class Em6BybitStrategy:
     _last_nb3_entry_bar_ms: int = -1
     _nb3_entry_scan_running: bool = False
     _entry_scan_bar_ms_nb3: int = -1
-    _nb1_pyramid: Nb1PyramidState = field(default_factory=Nb1PyramidState)
     _nb3_entry_queue: dict[str, Nb3QueueState] = field(default_factory=dict)
     _last_entry_fill_sync_ms: dict[str, int] = field(default_factory=dict)
     _acted_signal_bar_nb2: dict[str, int] = field(default_factory=dict)
@@ -2596,7 +2594,7 @@ class Em6BybitStrategy:
         stoch_phase = (
             "nb3_stoch_watch"
             if line == "nb3"
-            else "nb1_m30_pretender"
+            else "nb1_m15_pretender"
             if line == "nb1"
             else "stoch_watch"
         )
@@ -2626,7 +2624,9 @@ class Em6BybitStrategy:
             since = prev.since_ms if isinstance(prev, NwCandidateWatch) else now_ms
             phase = "stoch_watch"
             wm = (cand.entry_filters or {}).get("watch_mode")
-            if wm == "nb1_m30_pretender":
+            if wm == "nb1_m15_pretender":
+                phase = "nb1_m15_pretender"
+            elif wm == "nb1_m30_pretender":
                 phase = "nb1_m30_pretender"
             elif line == "nb3" or wm == "nb3_stoch_m3_m5_m15":
                 phase = "nb3_stoch_watch"
@@ -2823,7 +2823,7 @@ class Em6BybitStrategy:
 
     def _nb1_watch_phases(self, line: Nb1LineId = "nb1") -> frozenset[str]:
         if line == "nb1":
-            return frozenset({"nb1_m30_pretender", "stoch_watch"})
+            return frozenset({"nb1_m15_pretender", "nb1_m30_pretender", "stoch_watch"})
         if line == "nb3":
             return frozenset({"nb3_stoch_watch"})
         return frozenset({"stoch_watch"})
@@ -3266,7 +3266,6 @@ class Em6BybitStrategy:
                         n_sym,
                         batch_sz,
                     )
-                    self._nb1_pyramid.begin_watch_cycle(now_ms)
                     for i in range(0, n_sym, batch_sz):
                         chunk = sym_list[i : i + batch_sz]
                         with self._universe_lock:
@@ -3278,14 +3277,9 @@ class Em6BybitStrategy:
                             symbols=chunk,
                             include_nb3=config.em6_nb3_enabled(),
                         )
-                        if unified.nb1_pyramid_batch is not None:
-                            self._nb1_pyramid.merge_watch_batch(
-                                unified.nb1_pyramid_batch
-                            )
                         _apply_unified_scan(
                             unified, batch_scope=set(chunk)
                         )
-                    self._nb1_pyramid.finish_watch_cycle(now_ms)
                     if config.em6_nb3_enabled():
                         try:
                             self._nb3_refresh_entry_queues(client, now_ms)
@@ -3524,12 +3518,11 @@ class Em6BybitStrategy:
         try:
             http = self._em6_async_http()
             watch = self._stoch_watch_for_entry_scan("nb1")  # type: ignore[arg-type]
-            entries, entry_funnel = scan_stoch_entries_for_watch(
+            entries, _entry_funnel = scan_stoch_entries_for_watch(
                 http,
                 now_ms=now_ms,
                 watch=watch,
             )
-            self._nb1_pyramid.apply_entry_stats(entry_funnel, now_ms)
             for sig in entries:
                 with self._pending_entry_lock:
                     self._pending_entry_arrows.append(("nb1", sig, now_ms))
@@ -4564,7 +4557,7 @@ class Em6BybitStrategy:
         if config.em6_bybit_use_nw_smoother():
             arrow_iv = config.em6_bybit_entry_arrow_interval()
             arrow_lbl = f"{arrow_iv}m" if arrow_iv.isdigit() else arrow_iv
-            label = f"NB1 M30 pretender · Bybit Demo · флэт M15 · вход {arrow_lbl}"
+            label = f"NB1 M15 pretender · Bybit Demo · флэт M15≤10% · вход {arrow_lbl}"
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
         else:
@@ -4723,5 +4716,4 @@ class Em6BybitStrategy:
             else [],
             "nb3_open_trades": nb3_open_rows if nb3_on else [],
             "nb3_closed_trades": closed_nb3[:200] if nb3_on else [],
-            "nb1_pyramid": self._nb1_pyramid.to_snapshot(),
         }

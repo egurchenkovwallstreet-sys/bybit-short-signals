@@ -37,8 +37,8 @@
 
     <section class="paper-panel em6b-strategy-stack em6b-strategy-nb1" aria-labelledby="em6b-nb1-heading">
       <header class="em6b-strategy-head">
-        <h2 id="em6b-nb1-heading">Претенденты M30 · флэт M15</h2>
-        <p class="quiet em6b-strategy-tagline">Стох M30 20/80 + EMA50/100/200; вход в сделку отключён (торговля off).</p>
+        <h2 id="em6b-nb1-heading">Претенденты M15 · флэт M15</h2>
+        <p class="quiet em6b-strategy-tagline">Стох M15 20/80 + EMA50/100/200; торговля включается по команде «запускай».</p>
       </header>
       <section class="em6b-strategy-stats-wrap">
         <h3 class="em6b-block-subhead">Доходность и сделки</h3>
@@ -47,22 +47,14 @@
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-nb1">
         <h3 class="em6b-block-subhead">Претенденты</h3>
         <p id="em6b-cand-status" class="em6b-section-status quiet">—</p>
-        <p class="quiet em6b-section-note">Флэт M15 6h; стох M30; EMA50/100/цена vs EMA200. Клик — график <strong>3m … 4h</strong>.</p>
-        <div id="em6b-candidates-grid" class="em6b-cand-grid" aria-label="Претенденты NB1">
+        <p class="quiet em6b-section-note">Флэт M15 6h ≤10%; стох M15; EMA50/100/цена vs EMA200. Сортировка по экстремуму %D. Клик — график <strong>3m … 4h</strong>.</p>
+        <div id="em6b-candidates-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Претенденты NB1">
           <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">M30 ▼ short</span> <span class="hint">(0)</span></h4>
+            <h4><span class="em6b-pane-label">M15 ▼ short</span> <span class="hint">(0)</span></h4>
             <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
           </div>
           <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">M30 ▲ long</span> <span class="hint">(0)</span></h4>
-            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
-          </div>
-          <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">—</span> <span class="hint">(0)</span></h4>
-            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
-          </div>
-          <div class="em6b-cand-pane" data-cand-panel>
-            <h4><span class="em6b-pane-label">—</span> <span class="hint">(0)</span></h4>
+            <h4><span class="em6b-pane-label">M15 ▲ long</span> <span class="hint">(0)</span></h4>
             <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
           </div>
         </div>
@@ -77,22 +69,6 @@
         <h3 class="em6b-block-subhead">Закрытые</h3>
         <div class="table-wrap paper-scroll em6b-trades-scroll em6b-trades-scroll--closed"><table id="em6b-closed" class="paper-table"></table></div>
       </section>
-    </section>
-
-    <section class="paper-panel em6b-pyramid-panel" id="em6b-pyramid-panel" aria-labelledby="em6b-pyramid-heading">
-      <header class="em6b-strategy-head">
-        <h2 id="em6b-pyramid-heading">Пирамида</h2>
-        <p class="quiet em6b-strategy-tagline">Воронка отбора NB1: watch (топ-N) и последний entry scan M5. Счётчики — что режет на каждом шаге.</p>
-      </header>
-      <p id="em6b-pyramid-meta" class="quiet em6b-section-status">—</p>
-      <h3 class="em6b-block-subhead">Watch · полный проход</h3>
-      <div id="em6b-pyramid-watch-steps" class="em6b-pyramid-steps" aria-label="Ступени watch"></div>
-      <h3 class="em6b-block-subhead">Entry · последний M5</h3>
-      <div id="em6b-pyramid-entry-steps" class="em6b-pyramid-steps em6b-pyramid-steps--entry" aria-label="Ступени entry"></div>
-      <div id="em6b-pyramid-dropouts" class="em6b-pyramid-dropouts quiet"></div>
-      <h3 class="em6b-block-subhead">Монеты · 3 ступени перед претендентом</h3>
-      <p class="quiet em6b-section-note">Клик по символу — график (как у претендентов).</p>
-      <div id="em6b-pyramid-charts-grid" class="em6b-funnel-grid em6b-pyramid-charts-grid" aria-label="Символы пирамиды"></div>
     </section>
 
     <section class="paper-panel em6b-chart-panel">
@@ -119,7 +95,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261203entryv"></script>
-  <script src="/static/em6_bybit.js?v=20261207pyramid"></script>
+  <script src="/static/em6_bybit.js?v=20261207m15"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>
