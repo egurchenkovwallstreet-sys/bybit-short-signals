@@ -4685,8 +4685,6 @@ class Em6BybitStrategy:
                 "entry_arrow_try_intervals": list(
                     config.em6_bybit_entry_arrow_try_intervals()
                 ),
-                if config.em6_bybit_use_nw_smoother()
-                else None,
                 "stretch_floor_pct": config.EM6_BYBIT_STRETCH_FLOOR_PCT,
                 "data_source": "bybit"
                 if self.broker.configured() and closed_from_exchange
