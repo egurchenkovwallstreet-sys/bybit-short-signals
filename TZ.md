@@ -66,8 +66,8 @@
 
 | Сторона | %D на последней закрытой M15 |
 |---------|------------------------------|
-| long | **≤ 25** (`EM6_BYBIT_STOCH_LONG_MAX`) |
-| short | **≥ 75** (`EM6_BYBIT_STOCH_SHORT_MIN`) |
+| long | **≤ 28** (`EM6_BYBIT_STOCH_LONG_MAX`) |
+| short | **≥ 72** (`EM6_BYBIT_STOCH_SHORT_MIN`) |
 
 **Nadaraya–Watson (HTF): `EM6_BYBIT_HTF_INTERVAL` = 1h (60), не 4h**
 

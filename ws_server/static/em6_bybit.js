@@ -934,8 +934,8 @@
     return Number(p.profit_factor).toFixed(2);
   };
 
-  const STOCH_LONG_MAX = 25;
-  const STOCH_SHORT_MIN = 75;
+  const STOCH_LONG_MAX = 28;
+  const STOCH_SHORT_MIN = 72;
 
   function candStochD(c) {
     const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};

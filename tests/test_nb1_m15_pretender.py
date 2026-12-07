@@ -11,6 +11,9 @@ from signal_engine.live.em6_bybit.stoch_htf_cross import classify_kd_cross
 class Nb1M15PretenderTests(unittest.TestCase):
     def test_stoch_side(self) -> None:
         self.assertEqual(m15_stoch_watch_side(15.0), "long")
+        self.assertEqual(m15_stoch_watch_side(28.0), "long")
+        self.assertIsNone(m15_stoch_watch_side(29.0))
+        self.assertEqual(m15_stoch_watch_side(72.0), "short")
         self.assertEqual(m15_stoch_watch_side(85.0), "short")
         self.assertIsNone(m15_stoch_watch_side(50.0))
 
