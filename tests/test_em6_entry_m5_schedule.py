@@ -9,6 +9,7 @@ from signal_engine.live.em6_bybit.em6_scan_schedule import (
     entry_arrow_bar_open_ms,
     smoother_entry_arrow_bar_open_ms,
     smoother_entry_scan_due,
+    smoother_entry_scans_due,
 )
 
 
@@ -33,18 +34,18 @@ class TestEm6EntryArrowSchedule(unittest.TestCase):
 
     def test_scan_due_on_m3_or_m5(self) -> None:
         last: dict[str, int] = {}
-        due, slot = smoother_entry_scan_due(self._ms(10, 0, 3), last)
-        self.assertTrue(due)
-        self.assertIn("3:", slot)
+        due_list = smoother_entry_scans_due(self._ms(10, 0, 3), last)
+        self.assertEqual([iv for iv, _ in due_list], ["3", "5"])
         last = {
             "3": self._ms(9, 57, 0),
             "5": self._ms(9, 55, 0),
         }
-        due2, _ = smoother_entry_scan_due(self._ms(10, 0, 3), last)
-        self.assertFalse(due2)
-        due3, slot3 = smoother_entry_scan_due(self._ms(10, 5, 3), last)
-        self.assertTrue(due3)
-        self.assertIn("5:", slot3)
+        self.assertEqual(smoother_entry_scans_due(self._ms(10, 0, 3), last), [])
+        due5 = smoother_entry_scans_due(self._ms(10, 5, 3), last)
+        self.assertIn("5", [iv for iv, _ in due5])
+        ok, slot = smoother_entry_scan_due(self._ms(10, 5, 3), last)
+        self.assertTrue(ok)
+        self.assertIn("5:", slot)
 
 
 if __name__ == "__main__":

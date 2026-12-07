@@ -34,21 +34,28 @@ def smoother_entry_arrow_bar_open_ms(now_ms: int) -> int | None:
     return entry_arrow_bar_open_ms(now_ms, config.em6_bybit_entry_arrow_interval())
 
 
-def smoother_entry_scan_due(
+def smoother_entry_scans_due(
     now_ms: int, last_bar_open_ms: dict[str, int]
-) -> tuple[bool, str]:
-    """Нужен entry scan: закрылась M3 и/или M5 (см. entry_arrow_try_intervals)."""
-    parts: list[str] = []
+) -> list[tuple[str, int]]:
+    """Какие TF пора сканировать: M3 каждые 3m, M5 каждые 5m (после settle с закрытия)."""
+    out: list[tuple[str, int]] = []
     for iv in config.em6_bybit_entry_arrow_try_intervals():
         bar_open = entry_arrow_bar_open_ms(now_ms, iv)
         if bar_open is None:
             continue
         if int(last_bar_open_ms.get(iv, -1)) == bar_open:
             continue
-        parts.append(f"{iv}:{bar_open}")
-    if not parts:
+        out.append((iv, bar_open))
+    return out
+
+
+def smoother_entry_scan_due(
+    now_ms: int, last_bar_open_ms: dict[str, int]
+) -> tuple[bool, str]:
+    due = smoother_entry_scans_due(now_ms, last_bar_open_ms)
+    if not due:
         return False, ""
-    return True, "|".join(parts)
+    return True, "|".join(f"{iv}:{bo}" for iv, bo in due)
 
 
 # Совместимость со старыми импортами

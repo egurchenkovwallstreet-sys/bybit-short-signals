@@ -719,17 +719,23 @@ def scan_stoch_entries_for_watch(
     arrow_interval: str | None = None,
     use_watch_stoch_prefill: bool = False,
 ) -> tuple[list[NwArrowSignal], dict[str, Any]]:
-    """Entry scan: претендент M15 + K/D и NW на M3, при отсутствии стрелки — на M5."""
+    """Entry scan: претендент M15 + K/D и NW на одном TF (M3 или M5 — отдельные слоты)."""
     import time as _time
 
-    from signal_engine.live.em6_bybit.em6_scan_schedule import (
-        smoother_entry_m5_bar_open_ms,
-    )
+    from signal_engine.live.em6_bybit.em6_scan_schedule import entry_arrow_bar_open_ms
 
+    scan_iv = str(
+        arrow_interval or config.em6_bybit_entry_arrow_interval()
+    ).strip()
+    if scan_iv not in config.em6_bybit_entry_arrow_try_intervals():
+        scan_iv = config.em6_bybit_entry_arrow_interval()
+
+    bar_open = entry_arrow_bar_open_ms(now_ms, scan_iv)
     entry_funnel: dict[str, Any] = {
         "counts": {},
         "dropouts": {},
-        "bar_open_ms": smoother_entry_m5_bar_open_ms(now_ms),
+        "arrow_interval": scan_iv,
+        "bar_open_ms": bar_open,
     }
     counts: dict[str, int] = entry_funnel["counts"]
     drops: dict[str, int] = entry_funnel["dropouts"]
@@ -743,14 +749,13 @@ def scan_stoch_entries_for_watch(
         return [], entry_funnel
     counts["entry_scanned"] = len(watch)
     t0 = _time.time()
-    del use_watch_stoch_prefill, arrow_interval
+    del use_watch_stoch_prefill
     stoch_iv = config.em6_bybit_entry_interval()
-    arrow_try = config.em6_bybit_entry_arrow_try_intervals()
     need = config.em6_bybit_nw_kline_limit()
     log.info(
-        "em6 entry scan start: %s symbols (NW %s)",
+        "em6 entry scan start: %s symbols (M%s arrow)",
         len(watch),
-        "→".join(f"{iv}m" for iv in arrow_try),
+        scan_iv,
     )
     from signal_engine.live.em6_bybit.nb1_m15_pretender import verify_nb1_m15_pretender_http
 
@@ -765,43 +770,24 @@ def scan_stoch_entries_for_watch(
             continue
         counts["entry_pret_ok"] = int(counts.get("entry_pret_ok", 0)) + 1
         pack15 = fetch_klines_ohlc(http, cand.symbol, interval=stoch_iv, limit=need)
-        packs: dict[str, tuple[list[float], list[int], list[float], list[float]] | None] = {
-            iv: fetch_klines_ohlc(http, cand.symbol, interval=iv, limit=need)
-            for iv in arrow_try
-        }
-        if pack15 is None or any(packs[iv] is None for iv in arrow_try):
+        pack_a = fetch_klines_ohlc(http, cand.symbol, interval=scan_iv, limit=need)
+        if pack15 is None or pack_a is None:
             _drop("no_klines_entry")
             continue
-        assert pack15 is not None
-        sig: NwArrowSignal | None = None
-        used_iv: str | None = None
-        for idx, arrow_iv in enumerate(arrow_try):
-            pack_a = packs[arrow_iv]
-            assert pack_a is not None
-            candidate_sig, reason = _nb1_entry_on_arrow_tf(
-                cand,
-                arrow_iv=arrow_iv,
-                now_ms=now_ms,
-                stoch_iv=stoch_iv,
-                pack15=pack15,
-                pack_arrow=pack_a,
-                pret_meta=pret_meta,
-            )
-            if candidate_sig is not None:
-                sig = candidate_sig
-                used_iv = arrow_iv
-                break
+        sig, reason = _nb1_entry_on_arrow_tf(
+            cand,
+            arrow_iv=scan_iv,
+            now_ms=now_ms,
+            stoch_iv=stoch_iv,
+            pack15=pack15,
+            pack_arrow=pack_a,
+            pret_meta=pret_meta,
+        )
+        if sig is None:
             if reason:
                 _drop(reason)
-            if (
-                reason == f"no_{arrow_iv}m_arrow"
-                and idx == 0
-                and len(arrow_try) > 1
-            ):
-                continue
-            break
-        if sig is None or used_iv is None:
             continue
+        used_iv = scan_iv
         bar_ms = config.em6_bybit_arrow_bar_ms_for(used_iv)
         bar_close_ms = int(sig.bar_ts) + bar_ms
         if now_ms > bar_close_ms + max_age:
@@ -813,8 +799,9 @@ def scan_stoch_entries_for_watch(
         ef["watch_entry_filters"] = dict(cand.entry_filters or {})
         ef["pretender_rules_at_entry"] = dict(pret_meta)
         ef["entry_rules_version"] = config.em6_bybit_entry_rules_version()
-        ef["entry_arrow_try_order"] = list(arrow_try)
+        ef["entry_arrow_try_order"] = list(config.em6_bybit_entry_arrow_try_intervals())
         ef["entry_arrow_chosen"] = used_iv
+        ef["entry_scan_arrow_interval"] = scan_iv
         entries.append(
             NwArrowSignal(
                 symbol=sig.symbol,

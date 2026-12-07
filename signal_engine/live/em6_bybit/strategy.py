@@ -38,6 +38,7 @@ from signal_engine.live.em6_bybit.em6_scan_schedule import (
     nb2_entry_arrow_bar_open_ms,
     nb3_entry_arrow_bar_open_ms,
     smoother_entry_m5_bar_open_ms,
+    smoother_entry_scans_due,
     smoother_entry_scan_due,
 )
 from signal_engine.live.em6_bybit.nb3_entry import (
@@ -3519,23 +3520,30 @@ class Em6BybitStrategy:
         ).start()
 
     def _entry_scan_worker(
-        self, states: dict[str, SymbolState], now_ms: int
+        self,
+        states: dict[str, SymbolState],
+        now_ms: int,
+        arrow_intervals: list[str],
     ) -> None:
         if not config.em6_bybit_trading_enabled():
             with self._universe_lock:
                 self._entry_scan_running = False
             return
+        scanned: list[str] = []
         try:
             http = self._em6_async_http()
             watch = self._stoch_watch_for_entry_scan("nb1")  # type: ignore[arg-type]
-            entries, _entry_funnel = scan_stoch_entries_for_watch(
-                http,
-                now_ms=now_ms,
-                watch=watch,
-            )
-            for sig in entries:
-                with self._pending_entry_lock:
-                    self._pending_entry_arrows.append(("nb1", sig, now_ms))
+            for scan_iv in arrow_intervals:
+                scanned.append(scan_iv)
+                entries, _entry_funnel = scan_stoch_entries_for_watch(
+                    http,
+                    now_ms=now_ms,
+                    watch=watch,
+                    arrow_interval=scan_iv,
+                )
+                for sig in entries:
+                    with self._pending_entry_lock:
+                        self._pending_entry_arrows.append(("nb1", sig, now_ms))
         except Exception:
             log.exception("em6 bybit entry scan (async)")
         finally:
@@ -3543,7 +3551,7 @@ class Em6BybitStrategy:
                 self._entry_scan_running = False
                 self._last_entry_done_ms = int(time.time() * 1000)
                 if config.em6_bybit_use_nw_smoother():
-                    for iv in config.em6_bybit_entry_arrow_try_intervals():
+                    for iv in scanned:
                         bo = entry_arrow_bar_open_ms(now_ms, iv)
                         if bo is not None:
                             self._last_entry_arrow_bar_ms[iv] = bo
@@ -3579,13 +3587,14 @@ class Em6BybitStrategy:
         if not self.broker.configured() or not config.em6_bybit_trading_enabled():
             return
         entry_bar_ms = -1
+        arrow_intervals: list[str] = []
         if config.em6_bybit_use_nw_smoother():
-            due, slot = smoother_entry_scan_due(now_ms, self._last_entry_arrow_bar_ms)
-            if not due or not slot:
+            due_list = smoother_entry_scans_due(now_ms, self._last_entry_arrow_bar_ms)
+            if not due_list:
                 return
-            primary_iv = config.em6_bybit_entry_arrow_interval()
-            bar_open = entry_arrow_bar_open_ms(now_ms, primary_iv)
-            entry_bar_ms = bar_open if bar_open is not None else -1
+            arrow_intervals = [iv for iv, _ in due_list]
+            slot = "|".join(f"{iv}:{bo}" for iv, bo in due_list)
+            entry_bar_ms = due_list[0][1]
         else:
             slot = entry_scan_slot_key(now_ms)
             if slot is None or slot == self._last_entry_slot:
@@ -3597,9 +3606,10 @@ class Em6BybitStrategy:
             self._last_entry_slot = slot
             if entry_bar_ms >= 0:
                 self._entry_scan_bar_ms = entry_bar_ms
+        ivs = arrow_intervals if config.em6_bybit_use_nw_smoother() else []
         threading.Thread(
             target=self._entry_scan_worker,
-            args=(states, now_ms),
+            args=(states, now_ms, ivs),
             daemon=True,
             name="em6-entry-scan",
         ).start()
