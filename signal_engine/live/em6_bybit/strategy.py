@@ -4586,7 +4586,10 @@ class Em6BybitStrategy:
             arrow_lbl = "→".join(
                 f"{iv}m" if iv.isdigit() else iv for iv in arrow_try
             )
-            label = f"NB1 M15 pretender · Bybit Demo · флэт M15≤10% · вход {arrow_lbl}"
+            flat_cap = config.em6_bybit_flat_max_range_pct()
+            label = (
+                f"NB1 M15 pretender · Bybit Demo · флэт M15≤{flat_cap:g}% · вход {arrow_lbl}"
+            )
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
         else:
