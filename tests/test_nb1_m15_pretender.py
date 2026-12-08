@@ -2,6 +2,7 @@ import unittest
 
 from signal_engine.live.em6_bybit.nb1_m15_pretender import (
     m15_ema200_pierced_recently,
+    m15_ema200_proximity_blocked,
     m15_stoch_watch_side,
     nb1_m15_pretender_ok,
 )
@@ -22,6 +23,18 @@ class Nb1M15PretenderTests(unittest.TestCase):
         ok, meta = nb1_m15_pretender_ok("long", closes)
         self.assertTrue(ok)
         self.assertTrue(meta["nb1_ok"])
+
+    def test_ema200_proximity_long_blocks_within_2pct(self) -> None:
+        blocked, meta = m15_ema200_proximity_blocked("long", 101.5, 100.0)
+        self.assertTrue(blocked)
+        self.assertAlmostEqual(meta["ema200_distance_pct"], 1.5)
+        blocked2, _ = m15_ema200_proximity_blocked("long", 102.5, 100.0)
+        self.assertFalse(blocked2)
+
+    def test_ema200_proximity_short_blocks_within_2pct(self) -> None:
+        blocked, meta = m15_ema200_proximity_blocked("short", 98.5, 100.0)
+        self.assertTrue(blocked)
+        self.assertAlmostEqual(meta["ema200_distance_pct"], 1.5)
 
     def test_m5_cross_long(self) -> None:
         cross, _ = classify_kd_cross(20.0, 25.0, 30.0, 25.0)

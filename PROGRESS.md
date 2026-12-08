@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-08 — NB1: veto у EMA200 M15 (±2%)
+
+- Long: close выше EMA200, но ≤2% → не претендент/вход; short симметрично снизу.
+- `EM6_BYBIT_EMA200_PROXIMITY_BLOCK_PCT=2`; rules `…-ema200-prox2-…`.
+
 ### 2026-12-08 — NB1: начальный SL −50% ROE (было −30%)
 
 - `EM6_BYBIT_HARD_STOP_ROE=50`; cooldown после hard stop без изменений.

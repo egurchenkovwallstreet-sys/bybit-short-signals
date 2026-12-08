@@ -78,6 +78,42 @@ def m15_ema200_pierced_recently(
     return False, meta
 
 
+def m15_ema200_proximity_blocked(
+    side: Side,
+    close: float,
+    ema200: float,
+) -> tuple[bool, dict[str, Any]]:
+    """Long: close сверху EMA200, но в пределах block_pct. Short: снизу — симметрично."""
+    pct_lim = config.em6_bybit_ema200_proximity_block_pct()
+    meta: dict[str, Any] = {
+        "ema200_proximity_block_pct": pct_lim,
+        "ema200_proximity_blocked": False,
+    }
+    if pct_lim <= 0 or ema200 <= 0:
+        return False, meta
+    f200 = float(ema200)
+    c = float(close)
+    if side == "long":
+        if c <= f200 + 1e-12:
+            return False, meta
+        dist_pct = (c - f200) / f200 * 100.0
+        meta["ema200_distance_pct"] = round(dist_pct, 4)
+        if dist_pct <= pct_lim + 1e-9:
+            meta["ema200_proximity_blocked"] = True
+            meta["ema200_proximity_side"] = "above"
+            return True, meta
+    else:
+        if c >= f200 - 1e-12:
+            return False, meta
+        dist_pct = (f200 - c) / f200 * 100.0
+        meta["ema200_distance_pct"] = round(dist_pct, 4)
+        if dist_pct <= pct_lim + 1e-9:
+            meta["ema200_proximity_blocked"] = True
+            meta["ema200_proximity_side"] = "below"
+            return True, meta
+    return False, meta
+
+
 def nb1_m15_pretender_ok(
     side: Side,
     closes: list[float],
@@ -107,17 +143,26 @@ def nb1_m15_pretender_ok(
             **pierce_meta,
         }
     close = float(closes[i])
+    f50, f100, f200, f200p = float(e50), float(e100), float(e200), float(e200_prev)
     meta: dict[str, Any] = {
         "nb1_ok": False,
         "signal_tf": "15",
         "watch_mode": "nb1_m15_pretender",
-        "ema50_m15": round(float(e50), 8),
-        "ema100_m15": round(float(e100), 8),
-        "ema200_m15": round(float(e200), 8),
-        "ema200_m15_prev": round(float(e200_prev), 8),
+        "ema50_m15": round(f50, 8),
+        "ema100_m15": round(f100, 8),
+        "ema200_m15": round(f200, 8),
+        "ema200_m15_prev": round(f200p, 8),
         "close_m15": round(close, 8),
     }
-    f50, f100, f200, f200p = float(e50), float(e100), float(e200), float(e200_prev)
+    near, prox_meta = m15_ema200_proximity_blocked(side, close, f200)
+    meta.update(prox_meta)
+    if near:
+        reason = (
+            "m15_ema200_proximity_long"
+            if side == "long"
+            else "m15_ema200_proximity_short"
+        )
+        return False, {**meta, "nb1_reason": reason, "nb1_ok": False}
     if side == "long":
         ok = (
             f200 > f200p + 1e-12
