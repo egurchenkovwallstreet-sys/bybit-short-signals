@@ -86,6 +86,7 @@
     "nb2_candidates",
     "nb2_columns",
     "nb2_open_trades",
+    "closed_trades",
     "nb2_closed_trades",
     "nb3_candidates",
     "nb3_candidate_columns",
@@ -200,6 +201,9 @@
   function shouldHoldStableList(key, next, prev, summary) {
     if (!Array.isArray(next) || next.length > 0) return false;
     if (!Array.isArray(prev) || prev.length === 0) return false;
+    if (key === "closed_trades" || key.endsWith("_closed_trades")) {
+      return shouldHoldClosedTradesList(next, prev, summary);
+    }
     const s = summary || {};
     if (boardListsScanBusy(s)) return true;
     if (s.watch_list_stale) return true;
@@ -243,6 +247,52 @@
       Number(s.nb1_open_trades ?? 0) + Number(s.nb2_open_trades ?? 0);
     if (exN > 0 || sumN > 0) return true;
     return boardOpenHoldBusy(s);
+  }
+
+  function expectedOpenCount(summary) {
+    const s = summary || {};
+    const exN = Number(s.exchange_open_positions ?? 0);
+    if (exN > 0) return exN;
+    return (
+      Number(s.nb1_open_trades ?? 0) +
+      Number(s.nb2_open_trades ?? 0) +
+      Number(s.nb3_open_trades ?? 0)
+    );
+  }
+
+  /** Redis/WS иногда шлёт неполный open_trades при живых позициях на бирже. */
+  function mergeOpenTradesIncoming(prev, next, summary) {
+    if (!Array.isArray(next)) return Array.isArray(prev) ? prev : [];
+    if (shouldHoldOpenTradesList(next, prev, summary)) {
+      return Array.isArray(prev) ? prev : next;
+    }
+    if (!Array.isArray(prev) || prev.length === 0) return next;
+    const exN = expectedOpenCount(summary);
+    if (exN <= 0 || next.length >= exN || next.length >= prev.length) return next;
+    const bySym = new Map();
+    for (const r of next) if (r?.symbol) bySym.set(r.symbol, r);
+    for (const r of prev) {
+      if (r?.symbol && !bySym.has(r.symbol)) bySym.set(r.symbol, r);
+    }
+    return [...bySym.values()];
+  }
+
+  function shouldHoldClosedTradesList(next, prev, summary) {
+    if (!Array.isArray(next)) return true;
+    if (!Array.isArray(prev) || prev.length === 0) return false;
+    const nNext = syncedClosedRowsForUi(next).length;
+    const nPrev = syncedClosedRowsForUi(prev).length;
+    const srv = Number(summary?.nb1_closed_trades ?? summary?.closed_trades ?? 0);
+    if (nNext === 0 && nPrev > 0 && srv > 0) return true;
+    if (srv > 0 && nPrev >= 3 && nNext + 2 < Math.min(nPrev, srv)) return true;
+    return false;
+  }
+
+  function pickClosedTradesIncoming(prev, next, summary) {
+    if (shouldHoldClosedTradesList(next, prev, summary)) {
+      return Array.isArray(prev) ? prev : next || [];
+    }
+    return Array.isArray(next) ? next : prev || [];
   }
 
   function syncedClosedRowsForUi(rows) {
@@ -869,18 +919,10 @@
     const prevOpen = boardListsStable.open_trades;
     const prevNb2Open = boardListsStable.nb2_open_trades;
     out._financialsTrustSummaryUnreal = false;
-    let useOpen = nextOpen;
-    let useNb2 = nextNb2Open;
-    if (shouldHoldOpenTradesList(nextOpen, prevOpen, summary)) {
-      useOpen = prevOpen;
-    } else {
-      boardListsStable.open_trades = nextOpen;
-    }
-    if (shouldHoldOpenTradesList(nextNb2Open, prevNb2Open, summary)) {
-      useNb2 = prevNb2Open;
-    } else {
-      boardListsStable.nb2_open_trades = nextNb2Open;
-    }
+    const useOpen = mergeOpenTradesIncoming(prevOpen, nextOpen, summary);
+    const useNb2 = mergeOpenTradesIncoming(prevNb2Open, nextNb2Open, summary);
+    boardListsStable.open_trades = useOpen;
+    boardListsStable.nb2_open_trades = useNb2;
     out.open_trades = useOpen;
     out.nb2_open_trades = useNb2;
     if (Array.isArray(incoming.nb3_open_trades)) {
@@ -2699,13 +2741,20 @@
     }
     for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
       if (!Array.isArray(fresh[key])) continue;
-      const prev = boardListsStable[key];
-      if (shouldHoldOpenTradesList(fresh[key], prev, fresh.summary)) continue;
-      out[key] = fresh[key];
-      boardListsStable[key] = fresh[key];
+      const prev = boardListsStable[key] || out[key];
+      const merged = mergeOpenTradesIncoming(prev, fresh[key], fresh.summary);
+      out[key] = merged;
+      boardListsStable[key] = merged;
     }
     for (const key of LIVE_CLOSED_LIST_KEYS) {
-      if (Array.isArray(fresh[key])) out[key] = fresh[key];
+      if (!Array.isArray(fresh[key])) continue;
+      const prev = boardListsStable[key] || out[key];
+      const picked =
+        key === "closed_trades"
+          ? pickClosedTradesIncoming(prev, fresh[key], fresh.summary)
+          : fresh[key];
+      out[key] = picked;
+      boardListsStable[key] = picked;
     }
     if (finRefreshed || fresh.summary?.data_source === "bybit") {
       out._financialsTrustSummaryUnreal = true;
@@ -4770,6 +4819,14 @@
     const s = data?.summary || {};
     const cand = data?.candidates || [];
     const syms = cand.slice(0, 40).map((c) => `${c.symbol}:${c.side}:${c.stoch_d}`);
+    const openSig = (data?.open_trades || [])
+      .slice(0, 30)
+      .map((r) => `${r.symbol}:${r.side}:${r.unrealised_pnl}`)
+      .join("|");
+    const closedSig = syncedClosedRowsForUi(data?.closed_trades)
+      .slice(0, 25)
+      .map((r) => closedRowKey(r))
+      .join("|");
     return [
       s.watch_count,
       s.watch_scan_in_progress,
@@ -4777,8 +4834,11 @@
       (data?.candidate_columns || []).length,
       cand.length,
       syms.join("|"),
+      expectedOpenCount(s),
       (data?.open_trades || []).length,
-      (data?.closed_trades || []).length,
+      openSig,
+      syncedClosedRowsForUi(data?.closed_trades).length,
+      closedSig,
     ].join(";");
   }
 
@@ -4803,6 +4863,7 @@
       } else {
         syncOpenTradeTables(data);
         patchLiveFinancialsDom(data);
+        patchAllOpenTradeTables(data);
       }
       patchLiveFinancialsDom(data);
       flushLiveUpnlUi(data);
