@@ -1,4 +1,4 @@
-"""EMA6 Bybit: NW smoother — вход SL −30%; +10% SL +2% net; max +20% trail 15%; stoch → trail 10%."""
+"""EMA6 Bybit: NW smoother — вход SL −50% ROE; +10% SL +2% net; max +20% trail 15%; stoch → trail 10%."""
 
 from __future__ import annotations
 

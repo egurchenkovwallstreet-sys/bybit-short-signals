@@ -104,7 +104,7 @@ def em6_bybit_trading_enabled() -> bool:
 # EMA6 Bybit Live: вход NW Smoothers (стрелки) или legacy Envelope на 1h.
 EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_smoother")
 EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 50)
-EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 30.0)
+EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 50.0)
 EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
 # 0 = не подхватывать чужие позиции с Demo при рестарте (только журнал e6b-).
 EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 0)
@@ -514,7 +514,7 @@ EM6_BYBIT_ADAPT_IDLE_MS = _env_int("EM6_BYBIT_ADAPT_IDLE_MS", 300_000)
 EM6_BYBIT_ADAPT_RAISE_IF_COINS = _env_int("EM6_BYBIT_ADAPT_RAISE_IF_COINS", 5)
 EM6_BYBIT_WATCH_SAMPLE_MS = _env_int("EM6_BYBIT_WATCH_SAMPLE_MS", 10_000)
 EM6_BYBIT_WATCH_STABLE_MS = _env_int("EM6_BYBIT_WATCH_STABLE_MS", 20_000)
-# После −30% ROE (без +10%): не входить в символ столько мс (дефолт 30 мин).
+# После hard stop ROE (без +10%): не входить в символ столько мс (дефолт 30 мин).
 EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS = _env_int(
     "EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS", 30 * 60 * 1000
 )
@@ -553,7 +553,7 @@ EM6_BYBIT_CANDIDATE_TICK_MS = _env_int("EM6_BYBIT_CANDIDATE_TICK_MS", 1_000)
 EM6_BYBIT_OPEN_TICK_MS = _env_int("EM6_BYBIT_OPEN_TICK_MS", 1_000)
 EM6_BYBIT_PEAK_TICK_MS = _env_int("EM6_BYBIT_PEAK_TICK_MS", 1_000)
 EM6_BYBIT_TOP_CANDIDATES = _env_int("EM6_BYBIT_TOP_CANDIDATES", 7)
-# NW smoother: вход SL −30% ROE; +10% → SL +1%; max +20% → trail 15%; stoch M15 → trail 10%.
+# NW smoother: вход SL −50% ROE; +10% → SL +2% net; max +20% → trail 15%; stoch M15 → trail 10%.
 EM6_BYBIT_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_TRAIL_INITIAL_ROE", 15.0)
 EM6_BYBIT_BE_PLUS_ARM_ROE = _env_float("EM6_BYBIT_BE_PLUS_ARM_ROE", 10.0)
 EM6_BYBIT_BE_PLUS_NET_ROE = _env_float("EM6_BYBIT_BE_PLUS_NET_ROE", 2.0)

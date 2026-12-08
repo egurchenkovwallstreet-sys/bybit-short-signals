@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-08 — NB1: начальный SL −50% ROE (было −30%)
+
+- `EM6_BYBIT_HARD_STOP_ROE=50`; cooldown после hard stop без изменений.
+
 ### 2026-12-08 — NB1: M5-only вход, флэт 7%, журнал сразу после fill
 
 - `EM6_BYBIT_ENTRY_ARROW_INTERVAL=5`, один TF в `entry_arrow_try_intervals` (без M3 fallback).
