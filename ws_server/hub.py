@@ -25,6 +25,26 @@ log = logging.getLogger(__name__)
 
 # Bybit REST на каждый WS-тик убивает UI; движок и так шлёт кандидатов из Redis.
 _EM6_WS_OPEN_REFRESH_MIN_SEC = 3.0
+_EM6_STICKY_SUMMARY_KEYS = (
+    "wallet_usdt",
+    "wallet_equity",
+    "wallet_available",
+    "total_unrealised_pnl",
+    "nb1_unrealised_pnl",
+    "nb2_unrealised_pnl",
+    "nb3_unrealised_pnl",
+    "session_pnl_usd",
+    "wallet_equity_day_delta",
+    "wallet_equity_day_baseline",
+    "wallet_equity_week_baseline",
+    "wallet_equity_month_baseline",
+    "period_unreal_open",
+    "nb1_period_unreal_open",
+    "nb2_period_unreal_open",
+    "performance",
+    "nb1_performance",
+    "nb2_performance",
+)
 
 
 class Client:
@@ -46,6 +66,24 @@ class Client:
         self.vacuum_lh_interval = config.VACUUM_LH_DEFAULT_INTERVAL
         self.vacuum_lh_chart_interval = config.VACUUM_LH_DEFAULT_INTERVAL
         self.force_vacuum_lh_detail = False
+
+
+def _em6_apply_sticky_financials(
+    payload: dict[str, Any], sticky: dict[str, Any], *, refreshed: bool
+) -> dict[str, Any]:
+    summ = payload.setdefault("summary", {})
+    if refreshed:
+        sticky.clear()
+        for key in _EM6_STICKY_SUMMARY_KEYS:
+            if key in summ:
+                sticky[key] = summ[key]
+        summ["financials_refreshed"] = True
+    elif sticky:
+        for key, val in sticky.items():
+            if val is not None:
+                summ[key] = val
+        summ["financials_refreshed"] = False
+    return payload
 
 
 class Hub:
@@ -71,6 +109,7 @@ class Hub:
         self._stats_at = 0.0
         self._last_em6_push = 0.0
         self._last_em6_open_refresh = 0.0
+        self._em6_sticky_fin: dict[str, Any] = {}
         self._em6_live_refresh_sec = 2.0
 
     def load_demo(self) -> None:
@@ -317,6 +356,13 @@ class Hub:
                         self._last_em6_open_refresh = now
                         em6_payload = await asyncio.to_thread(
                             refresh_open_financials_snapshot, em6_payload
+                        )
+                        _em6_apply_sticky_financials(
+                            em6_payload, self._em6_sticky_fin, refreshed=True
+                        )
+                    else:
+                        _em6_apply_sticky_financials(
+                            em6_payload, self._em6_sticky_fin, refreshed=False
                         )
                 else:
                     em6_payload = await asyncio.to_thread(

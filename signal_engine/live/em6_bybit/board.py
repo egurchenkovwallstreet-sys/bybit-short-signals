@@ -1052,6 +1052,7 @@ def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]
         out["summary"]["wallet_equity"] = wallet_equity_usdt(
             wallet_bal, unreal, wallet
         )
+        out["summary"]["financials_refreshed"] = True
     except Exception:
         log.exception("em6 bybit fast refresh open")
     return out

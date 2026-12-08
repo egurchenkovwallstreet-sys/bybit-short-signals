@@ -695,7 +695,9 @@
 
   function flushLiveUpnlUi(data) {
     if (!data?.summary) return;
-    syncSummaryUnrealFromOpenRows(data);
+    if (!data._financialsTrustSummaryUnreal) {
+      syncSummaryUnrealFromOpenRows(data);
+    }
     reconcileSummaryFinancials(data);
     patchLineUpnlCards(data);
     const sumEl = document.getElementById("em6b-summary");
@@ -715,7 +717,8 @@
     lastData.nb2_open_trades = Array.isArray(raw.nb2_open_trades)
       ? [...raw.nb2_open_trades]
       : [];
-    lastData._financialsTrustSummaryUnreal = false;
+    lastData._financialsTrustSummaryUnreal = !!raw.summary?.financials_refreshed
+      || raw.summary?.data_source === "bybit";
     boardListsStable.open_trades = lastData.open_trades;
     boardListsStable.nb2_open_trades = lastData.nb2_open_trades;
     const s0 = lastData.summary;
@@ -2623,6 +2626,27 @@
     }
   }
 
+  const LIVE_FIN_STICKY_KEYS = new Set([
+    "wallet_usdt",
+    "wallet_equity",
+    "wallet_available",
+    "total_unrealised_pnl",
+    "nb1_unrealised_pnl",
+    "nb2_unrealised_pnl",
+    "nb3_unrealised_pnl",
+    "session_pnl_usd",
+    "wallet_equity_day_delta",
+    "wallet_equity_day_baseline",
+    "wallet_equity_week_baseline",
+    "wallet_equity_month_baseline",
+    "period_unreal_open",
+    "nb1_period_unreal_open",
+    "nb2_period_unreal_open",
+    "performance",
+    "nb1_performance",
+    "nb2_performance",
+  ]);
+
   const LIVE_SUMMARY_ALWAYS_FRESH_KEYS = [
     "wallet_usdt",
     "wallet_equity",
@@ -2665,8 +2689,13 @@
   /** Сделки и деньги — всегда с последнего пакета с сервера; списки претендентов могут «держаться». */
   function applyFreshLiveTradingLayer(out, fresh) {
     if (!out || !fresh?.summary) return;
+    const finRefreshed = !!fresh.summary.financials_refreshed;
     for (const k of LIVE_SUMMARY_ALWAYS_FRESH_KEYS) {
-      if (fresh.summary[k] !== undefined) out.summary[k] = fresh.summary[k];
+      if (fresh.summary[k] === undefined) continue;
+      if (LIVE_FIN_STICKY_KEYS.has(k) && !finRefreshed && out._financialsTrustSummaryUnreal) {
+        continue;
+      }
+      out.summary[k] = fresh.summary[k];
     }
     for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
       if (!Array.isArray(fresh[key])) continue;
@@ -2678,9 +2707,9 @@
     for (const key of LIVE_CLOSED_LIST_KEYS) {
       if (Array.isArray(fresh[key])) out[key] = fresh[key];
     }
-    if (fresh.summary?.data_source === "bybit") {
+    if (finRefreshed || fresh.summary?.data_source === "bybit") {
       out._financialsTrustSummaryUnreal = true;
-    } else {
+    } else if (!out._financialsTrustSummaryUnreal) {
       out._financialsTrustSummaryUnreal = false;
     }
     repartitionTradesByLine(out);
