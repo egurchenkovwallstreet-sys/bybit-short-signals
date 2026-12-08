@@ -249,6 +249,75 @@ class Em6BybitStore:
         self._upsert_stats_open(conn, tid, row)
         return tid
 
+    def entry_json_for_orphan_recovery(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        symbol: str,
+        entry_order_id: str,
+        opened_at_ms: int,
+    ) -> dict[str, Any] | None:
+        """Восстановить снимок входа для orphan_recovered из журнала / stats / research."""
+        from signal_engine.live.em6_bybit.entry_snapshot import (
+            has_nb1_entry_snapshot,
+            parse_entry_json_field,
+        )
+
+        oid = str(entry_order_id or "").strip()
+        if oid:
+            for row in conn.execute(
+                """
+                SELECT entry_json FROM em6_bybit_trades
+                WHERE entry_order_id=? ORDER BY id DESC LIMIT 3
+                """,
+                (oid,),
+            ).fetchall():
+                ej = parse_entry_json_field(row[0])
+                if has_nb1_entry_snapshot(ej):
+                    return ej
+            row = conn.execute(
+                """
+                SELECT ts.entry_json FROM em6_bybit_trade_stats ts
+                INNER JOIN em6_bybit_trades t ON t.id = ts.trade_id
+                WHERE t.entry_order_id=? ORDER BY t.id DESC LIMIT 1
+                """,
+                (oid,),
+            ).fetchone()
+            if row:
+                ej = parse_entry_json_field(row[0])
+                if has_nb1_entry_snapshot(ej):
+                    return ej
+
+        sym = str(symbol or "").strip()
+        oa = int(opened_at_ms or 0)
+        if sym and oa > 0:
+            row = conn.execute(
+                """
+                SELECT entry_json FROM em6_bybit_entry_research
+                WHERE symbol=? AND ABS(opened_at - ?) <= 120000
+                ORDER BY ABS(opened_at - ?) ASC LIMIT 1
+                """,
+                (sym, oa, oa),
+            ).fetchone()
+            if row:
+                ej = parse_entry_json_field(row[0])
+                if has_nb1_entry_snapshot(ej):
+                    return ej
+            row = conn.execute(
+                """
+                SELECT entry_json FROM em6_bybit_trades
+                WHERE symbol=? AND ABS(opened_at - ?) <= 180000
+                  AND entry_json LIKE '%stoch_d%'
+                ORDER BY ABS(opened_at - ?) ASC LIMIT 1
+                """,
+                (sym, oa, oa),
+            ).fetchone()
+            if row:
+                ej = parse_entry_json_field(row[0])
+                if has_nb1_entry_snapshot(ej):
+                    return ej
+        return None
+
     def insert_recovered_closed(self, conn: sqlite3.Connection, row: dict[str, Any]) -> int | None:
         """Закрыта на бирже (e6b-), открытие не попало в журнал (SQLite в воркере)."""
         oid = str(row.get("entry_order_id") or "")

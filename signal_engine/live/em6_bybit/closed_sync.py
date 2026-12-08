@@ -597,6 +597,29 @@ def sync_orphan_bot_closed_from_exchange(
         lev = int(float(parsed.get("leverage") or config.em6_bybit_leverage()))
         margin = float(parsed.get("margin") or 0) or config.em6_bybit_margin_usd()
         qty = float(parsed.get("qty") or 0)
+        stub_ej: dict[str, Any] = {
+            "entry_fill_ms": fill_ms,
+            "entry_mode": "nb2_mtf_m3" if link.startswith("e6b2-") else "nw_smoother",
+            "strategy_line": "nb2" if link.startswith("e6b2-") else "nb1",
+            "recovered": True,
+            "entry_order_id": link,
+        }
+        hydrated = store.entry_json_for_orphan_recovery(
+            conn,
+            symbol=sym,
+            entry_order_id=link,
+            opened_at_ms=fill_ms,
+        )
+        if hydrated:
+            entry_json = {**hydrated, **stub_ej, "orphan_hydrated_from_journal": True}
+        else:
+            entry_json = dict(stub_ej)
+            entry_json["snapshot_missing"] = True
+            log.error(
+                "em6 bybit: orphan %s %s закрыта без снимка входа (hydrate failed)",
+                sym,
+                link,
+            )
         row_common = {
             "symbol": sym,
             "side": side,
@@ -616,12 +639,7 @@ def sync_orphan_bot_closed_from_exchange(
             "pnl_usd": float(parsed.get("pnl_usd") or 0),
             "roe_pct": parsed.get("roe_pct"),
             "exit_reason": "orphan_recovered",
-            "entry_json": {
-                "entry_fill_ms": fill_ms,
-                "entry_mode": "nb2_mtf_m3" if link.startswith("e6b2-") else "nw_smoother",
-                "strategy_line": "nb2" if link.startswith("e6b2-") else "nb1",
-                "recovered": True,
-            },
+            "entry_json": entry_json,
             "exit_json": {"sync": "orphan_recovered", "exchange_pnl": True},
         }
         if link.startswith("e6b2-"):

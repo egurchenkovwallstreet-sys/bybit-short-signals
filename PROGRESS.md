@@ -6,6 +6,13 @@
 
 ---
 
+### 2026-12-08 — NB1: обязательный снимок входа + hydrate orphan_recovered
+
+- `entry_snapshot.py`: критерий полного `entry_json` (signal_bar_ts + stoch/audit).
+- `_execute_open`: audit **до** market open; без снимка сделка **не открывается**.
+- `closed_sync` / `store.entry_json_for_orphan_recovery`: при orphan подтягиваем JSON из trades/stats/research; иначе `snapshot_missing` + error в лог.
+- Backfill: `scripts/em6_backfill_orphan_entry_json.py`.
+
 ### 2026-12-07 — NB1: вход без обязательного K/D на M3/M5
 
 - Entry: претендент M15 + NW на закрытой M3/M5; `stoch_kd_entry_required=false` в фильтрах; K/D только в журнале (не блокер).
