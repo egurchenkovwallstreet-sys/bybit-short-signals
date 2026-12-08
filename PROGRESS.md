@@ -6,12 +6,15 @@
 
 ---
 
-### 2026-12-08 — NB1: обязательный снимок входа + hydrate orphan_recovered
+### 2026-12-08 — NB1: M5-only вход, флэт 7%, журнал сразу после fill
 
-- `entry_snapshot.py`: критерий полного `entry_json` (signal_bar_ts + stoch/audit).
-- `_execute_open`: audit **до** market open; без снимка сделка **не открывается**.
-- `closed_sync` / `store.entry_json_for_orphan_recovery`: при orphan подтягиваем JSON из trades/stats/research; иначе `snapshot_missing` + error в лог.
-- Backfill: `scripts/em6_backfill_orphan_entry_json.py`.
+- `EM6_BYBIT_ENTRY_ARROW_INTERVAL=5`, один TF в `entry_arrow_try_intervals` (без M3 fallback).
+- `EM6_BYBIT_FLAT_MAX_RANGE_PCT=7`; rules `nb1-20261208-flat-7-m5-arrow-stoch-30-70-no-kd`.
+- `_execute_open`: market open по сигналу → audit + `insert_open` **до** подтверждения SL на бирже (orphan hydrate в `closed_sync` сохранён).
+
+### 2026-12-08 — NB1: hydrate orphan_recovered (analytics)
+
+- `entry_snapshot.py`, `store.entry_json_for_orphan_recovery`, `scripts/em6_backfill_orphan_entry_json.py`.
 
 ### 2026-12-07 — NB1: вход без обязательного K/D на M3/M5
 

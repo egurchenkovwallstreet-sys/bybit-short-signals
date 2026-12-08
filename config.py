@@ -120,13 +120,13 @@ EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
 # Таймфрейм стоха/флэта/претендента (M15) и отдельно NW-стрелка входа NB1 (по умолчанию M5).
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
-EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "3")
+EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261207-flat-6-stoch-30-70-nw-entry-no-kd",
+    "nb1-20261208-flat-7-m5-arrow-stoch-30-70-no-kd",
 )
-# NW-стрелка входа: сначала последний закрытый M3, при отсутствии — последний M5 (равный приоритет по TF).
+# Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
     "EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL", "5"
 )
@@ -143,7 +143,7 @@ EM6_NB3_ENTRY_ARROW_INTERVAL = _env("EM6_NB3_ENTRY_ARROW_INTERVAL", "3")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "60")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
-# NW smoother: стрелка на последнем закрытом M3, иначе M5; сигнал старше 5 мин — пропуск.
+# NW smoother: стрелка на последнем закрытом M5; сигнал старше 5 мин — пропуск.
 EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
     "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 300_000
 )
@@ -162,7 +162,7 @@ EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_RANGE_PCT", 
 EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT = _env_float("EM6_BYBIT_NW_FLAT_MIN_NW_SWING_PCT", 0.4)
 # Флэт M15: если за N часов диапазон high–low ≤ pct — не входим.
 EM6_BYBIT_FLAT_LOOKBACK_HOURS = _env_float("EM6_BYBIT_FLAT_LOOKBACK_HOURS", 6.0)
-EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 6.0)
+EM6_BYBIT_FLAT_MAX_RANGE_PCT = _env_float("EM6_BYBIT_FLAT_MAX_RANGE_PCT", 7.0)
 # NB1: не брать в претенденты / вход, если на M15 цена пересекала EMA200 за последние N часов.
 EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS = _env_float(
     "EM6_BYBIT_EMA200_PIERCE_LOOKBACK_HOURS", 1.0
@@ -378,12 +378,9 @@ def em6_bybit_entry_arrow_fallback_interval() -> str:
 
 
 def em6_bybit_entry_arrow_try_intervals() -> tuple[str, ...]:
+    """NB1: один TF входа (M5), без fallback-скана M3."""
     primary = em6_bybit_entry_arrow_interval()
-    fallback = em6_bybit_entry_arrow_fallback_interval()
-    out: list[str] = [primary]
-    if fallback != primary and fallback not in out:
-        out.append(fallback)
-    return tuple(out)
+    return (primary,)
 
 
 def em6_bybit_arrow_bar_ms_for(interval: str) -> int:

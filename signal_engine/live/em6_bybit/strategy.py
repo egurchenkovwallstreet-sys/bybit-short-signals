@@ -3793,55 +3793,26 @@ class Em6BybitStrategy:
             entry_json.setdefault("entry_signal_seen_ms", int(now_ms))
             entry_json["entry_open_request_ms"] = int(now_ms)
         entry_json.setdefault("strategy_line", trade_line)
-        if trade_line == "nb1" and config.em6_bybit_use_nw_smoother():
-            watch_ef: dict[str, Any] | None = None
-            if isinstance(w, NwCandidateWatch):
-                watch_ef = dict(w.entry_filters or {})
-            try:
-                from signal_engine.live.em6_bybit.nb1_entry_audit import (
-                    attach_nb1_entry_audit_to_json,
-                )
+        if (
+            trade_line == "nb1"
+            and config.em6_bybit_use_nw_smoother()
+            and nw_arrow
+        ):
+            from signal_engine.live.em6_bybit.entry_snapshot import flatten_entry_filters
 
-                attach_nb1_entry_audit_to_json(
-                    self._em6_async_http(),
-                    entry_json,
-                    symbol=symbol,
-                    side=side,
-                    now_ms=now_ms,
-                    watch_entry_filters=watch_ef,
-                )
-            except Exception:
-                log.exception("em6 bybit nb1 entry audit %s", symbol)
-                return
-            from signal_engine.live.em6_bybit.entry_snapshot import has_nb1_entry_snapshot
-
-            if not has_nb1_entry_snapshot(entry_json):
-                log.error(
-                    "em6 bybit refuse open %s %s: entry snapshot incomplete (no stoch/audit)",
-                    side,
+            flat = flatten_entry_filters(entry_json)
+            arrow_iv = config.em6_bybit_entry_arrow_interval()
+            chosen = str(
+                flat.get("entry_arrow_chosen") or flat.get("signal_tf") or arrow_iv
+            ).strip()
+            if chosen != arrow_iv:
+                log.warning(
+                    "em6 bybit skip open %s: NW arrow TF M%s required, signal M%s",
                     symbol,
+                    arrow_iv,
+                    chosen,
                 )
                 return
-        if trade_line == "nb1":
-            entry_json["entry_rules_version"] = config.em6_bybit_entry_rules_version()
-        self._attach_htf_stoch_cross_journal(entry_json, symbol, now_ms)
-        if trade_line == "nb2":
-            entry_json["entry_mode"] = (
-                f"nb2_watch_m{config.em6_nb2_entry_arrow_interval()}"
-            )
-        elif trade_line == "nb3":
-            entry_json["entry_mode"] = (
-                f"nb3_m3m5_exit_m{config.em6_nb3_entry_arrow_interval()}"
-            )
-        from signal_engine.live.em6_bybit.trade_audit import build_entry_reason
-
-        entry_json["entry_reason"] = build_entry_reason(
-            entry_json=entry_json,
-            entry_snapshot=nb2_snapshot if trade_line == "nb2" else None,
-            strategy_line=trade_line,
-            side=side,
-            entry_order_id=link,
-        )
         try:
             resp, qty, margin, notional = self.broker.open_market_fixed_notional(
                 symbol, side, price, link
@@ -3861,8 +3832,8 @@ class Em6BybitStrategy:
         else:
             lev = config.em6_bybit_leverage()
 
+        fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
         last_exchange_stop = 0.0
-        entry_json = dict(entry_json or {})
         open_rounds = config.em6_bybit_stop_set_open_max_rounds()
         if config.em6_bybit_use_nw_smoother():
             stop = hard_stop_price(
@@ -3873,56 +3844,59 @@ class Em6BybitStrategy:
                 stop_roe=config.em6_bybit_hard_stop_roe(),
                 leverage=lev,
             )
-            try:
-                sl_resp = self._stop_until_exchange_confirmed(
-                    symbol,
-                    "open SL",
-                    lambda: self.broker.set_stop_loss(
-                        symbol,
-                        stop,
-                        side=side,
-                        ref_price=price,
-                        entry_price=price,
-                        max_rounds=open_rounds,
-                    ),
-                )
-                if stop_command_ok(sl_resp):
-                    last_exchange_stop = stop
-                    entry_json["nw_exit_hard_sl_set"] = True
-                else:
-                    log.warning(
-                        "em6 bybit open SL %s not confirmed — journal recorded, retry on tick",
-                        symbol,
-                    )
-            except Exception:
-                log.exception(
-                    "em6 bybit open SL %s failed — journal recorded, stop retried on tick",
-                    symbol,
-                )
         else:
             stop = self._compute_stop_for(side, price, price, margin, qty)
+
+        watch_ef: dict[str, Any] | None = None
+        if isinstance(w, NwCandidateWatch):
+            watch_ef = dict(w.entry_filters or {})
+        if trade_line == "nb1" and config.em6_bybit_use_nw_smoother():
             try:
-                self._stop_until_exchange_confirmed(
-                    symbol,
-                    "open trail",
-                    lambda: self.broker.set_trailing_stop_roe(
-                        symbol,
-                        ref_price=price,
-                        side=side,
-                        trail_roe_pct=em6_bybit_active_trail_roe_pct(0.0),
-                        max_rounds=open_rounds,
-                    ),
-                )
-                last_exchange_stop = stop
-            except Exception:
-                log.exception(
-                    "em6 bybit open trail %s failed — journal recorded",
-                    symbol,
+                from signal_engine.live.em6_bybit.nb1_entry_audit import (
+                    attach_nb1_entry_audit_to_json,
                 )
 
-        fill_ms = self.broker.entry_fill_ms_for_link(symbol, link) or now_ms
+                attach_nb1_entry_audit_to_json(
+                    self._em6_async_http(),
+                    entry_json,
+                    symbol=symbol,
+                    side=side,
+                    now_ms=now_ms,
+                    watch_entry_filters=watch_ef,
+                )
+            except Exception:
+                log.exception(
+                    "em6 bybit nb1 entry audit %s (position open, journal anyway)",
+                    symbol,
+                )
+        if trade_line == "nb1":
+            entry_json["entry_rules_version"] = config.em6_bybit_entry_rules_version()
+        self._attach_htf_stoch_cross_journal(entry_json, symbol, now_ms)
+        if trade_line == "nb2":
+            entry_json["entry_mode"] = (
+                f"nb2_watch_m{config.em6_nb2_entry_arrow_interval()}"
+            )
+        elif trade_line == "nb3":
+            entry_json["entry_mode"] = (
+                f"nb3_m3m5_exit_m{config.em6_nb3_entry_arrow_interval()}"
+            )
+        else:
+            entry_json.setdefault(
+                "entry_mode",
+                "nw_smoother" if config.em6_bybit_use_nw_smoother() else "nw_envelope",
+            )
+        from signal_engine.live.em6_bybit.trade_audit import build_entry_reason
+
         entry_json["entry_fill_ms"] = fill_ms
         entry_json["leg_entry_price"] = price
+        entry_json["entry_order_id"] = link
+        entry_json["entry_reason"] = build_entry_reason(
+            entry_json=entry_json,
+            entry_snapshot=nb2_snapshot if trade_line == "nb2" else None,
+            strategy_line=trade_line,
+            side=side,
+            entry_order_id=link,
+        )
         open_row = {
             "symbol": symbol,
             "side": side,
@@ -3948,6 +3922,7 @@ class Em6BybitStrategy:
             tid = self.nb3_store.insert_open(self._conn, open_row)
         else:
             tid = self.store.insert_open(self._conn, open_row)
+        self._conn.commit()
         init_trail = em6_bybit_initial_trail_roe_pct()
         if config.em6_bybit_use_nw_smoother():
             init_trail = 0.0
@@ -3975,6 +3950,63 @@ class Em6BybitStrategy:
             trade_line=trade_line,
         )
         self.open_trades[symbol] = live
+        if config.em6_bybit_use_nw_smoother():
+            try:
+                sl_resp = self._stop_until_exchange_confirmed(
+                    symbol,
+                    "open SL",
+                    lambda: self.broker.set_stop_loss(
+                        symbol,
+                        stop,
+                        side=side,
+                        ref_price=price,
+                        entry_price=price,
+                        max_rounds=open_rounds,
+                    ),
+                )
+                if stop_command_ok(sl_resp):
+                    last_exchange_stop = stop
+                    entry_json["nw_exit_hard_sl_set"] = True
+                    live.last_exchange_stop = stop
+                    self._update_open_journal(
+                        live,
+                        {
+                            "last_exchange_stop": stop,
+                            "entry_json": entry_json,
+                        },
+                    )
+                else:
+                    log.warning(
+                        "em6 bybit open SL %s not confirmed — journal open row saved, retry on tick",
+                        symbol,
+                    )
+            except Exception:
+                log.exception(
+                    "em6 bybit open SL %s failed — journal open row saved, stop retried on tick",
+                    symbol,
+                )
+        elif not config.em6_bybit_use_nw_smoother():
+            try:
+                self._stop_until_exchange_confirmed(
+                    symbol,
+                    "open trail",
+                    lambda: self.broker.set_trailing_stop_roe(
+                        symbol,
+                        ref_price=price,
+                        side=side,
+                        trail_roe_pct=em6_bybit_active_trail_roe_pct(0.0),
+                        max_rounds=open_rounds,
+                    ),
+                )
+                live.last_exchange_stop = stop
+                self._update_open_journal(
+                    live, {"last_exchange_stop": stop}
+                )
+            except Exception:
+                log.exception(
+                    "em6 bybit open trail %s failed — journal open row saved",
+                    symbol,
+                )
         self._update_open_journal(
             live,
             {"locked_stop_roe": init_trail, "profit_lock_armed": 0},
