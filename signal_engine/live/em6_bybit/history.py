@@ -868,14 +868,12 @@ def load_closed_for_dashboard(
     limit: int = 200,
     start_days: int | None = None,
     for_stats: bool = False,
+    sync_journal: bool = True,
 ) -> list[dict[str, Any]]:
     """Закрытые NW: Bybit closed PnL ≥ stats_since + ~50$×10, плюс журнал e6b-."""
     del for_stats
     lim = min(max(1, limit), 500)
     stats_since = resolve_stats_since_ms()
-    sync_closed_journal_from_exchange(broker)
-    journal = journal_closed_rows(limit=min(lim * 3, 1500))
-
     cache_sec = float(config.EM6_BYBIT_CLOSED_CACHE_SEC)
     now = time.time()
     if (
@@ -883,6 +881,10 @@ def load_closed_for_dashboard(
         and now - float(_closed_cache["at"]) < cache_sec
     ):
         return list(_closed_cache["rows"])[:lim]
+
+    if sync_journal:
+        sync_closed_journal_from_exchange(broker)
+    journal = journal_closed_rows(limit=min(lim * 3, 1500))
 
     exchange: list[dict[str, Any]] = []
     if broker.api_available():

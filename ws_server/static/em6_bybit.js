@@ -760,8 +760,8 @@
 
   let liveOpenPollTimer = null;
   let liveOpenFetchCtrl = null;
-  const LIVE_OPEN_POLL_MS = 2000;
-  const SNAPSHOT_FULL_RENDER_MS = 2000;
+  const LIVE_OPEN_POLL_MS = 3000;
+  const SNAPSHOT_FULL_RENDER_MS = 2500;
 
   function startEm6LiveOpenPoll() {
     if (liveOpenPollTimer) return;
@@ -4735,6 +4735,23 @@
   let snapshotApplyTimer = null;
   let snapshotPending = null;
   let lastFullSnapshotRenderAt = 0;
+  let lastCandidatesRenderKey = "";
+
+  function boardRenderKey(data) {
+    const s = data?.summary || {};
+    const cand = data?.candidates || [];
+    const syms = cand.slice(0, 40).map((c) => `${c.symbol}:${c.side}:${c.stoch_d}`);
+    return [
+      s.watch_count,
+      s.watch_scan_in_progress,
+      s.entry_scan_in_progress,
+      (data?.candidate_columns || []).length,
+      cand.length,
+      syms.join("|"),
+      (data?.open_trades || []).length,
+      (data?.closed_trades || []).length,
+    ].join(";");
+  }
 
   function applySnapshotPayload(payload) {
     const raw = payload && payload.data ? payload.data : payload;
@@ -4749,8 +4766,15 @@
       }
       lastData = data;
       renderSummary(data);
-      renderCandidates(data);
-      renderTables(data);
+      const renderKey = boardRenderKey(data);
+      if (renderKey !== lastCandidatesRenderKey) {
+        lastCandidatesRenderKey = renderKey;
+        renderCandidates(data);
+        renderTables(data);
+      } else {
+        syncOpenTradeTables(data);
+        patchLiveFinancialsDom(data);
+      }
       patchLiveFinancialsDom(data);
       flushLiveUpnlUi(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
@@ -4822,5 +4846,5 @@
     const view = document.getElementById("view-em6-bybit");
     if (!view || view.hidden || window.em6WsLive) return;
     fetchFallback();
-  }, 2500);
+  }, 4000);
 })();

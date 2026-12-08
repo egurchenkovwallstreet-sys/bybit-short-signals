@@ -1024,9 +1024,10 @@ def _sync_snapshot_opens_from_exchange(
 
 def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Живой uPnL и список открытых с Bybit + журнал (без тяжёлого closed)."""
-    import copy
-
-    out = copy.deepcopy(snapshot)
+    out: dict[str, Any] = dict(snapshot)
+    out["summary"] = dict(snapshot.get("summary") or {})
+    for key in ("open_trades", "nb2_open_trades", "nb3_open_trades"):
+        out[key] = [dict(row) for row in (snapshot.get(key) or [])]
     broker = Em6BybitBroker()
     if not broker.api_available():
         return out
@@ -1094,7 +1095,9 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         return out
     try:
         hints = [str(r["symbol"]) for r in out["open_trades"]]
-        closed = load_closed_for_dashboard(broker, symbol_hints=hints, limit=500)
+        closed = load_closed_for_dashboard(
+            broker, symbol_hints=hints, limit=500, sync_journal=False
+        )
         out["closed_trades"] = closed
         out["nb2_closed_trades"] = []
     except Exception:

@@ -23,6 +23,9 @@ from ws_server.stats import compute_stats
 
 log = logging.getLogger(__name__)
 
+# Bybit REST на каждый WS-тик убивает UI; движок и так шлёт кандидатов из Redis.
+_EM6_WS_OPEN_REFRESH_MIN_SEC = 3.0
+
 
 class Client:
     def __init__(self, websocket: Any) -> None:
@@ -306,10 +309,15 @@ class Hub:
                 cache = self.em6_bybit.view()
                 if cache:
                     em6_payload = copy.deepcopy(cache)
-                    self._last_em6_open_refresh = now
-                    em6_payload = await asyncio.to_thread(
-                        refresh_open_financials_snapshot, em6_payload
+                    need_open_refresh = em6_dirty or (
+                        now - self._last_em6_open_refresh
+                        >= _EM6_WS_OPEN_REFRESH_MIN_SEC
                     )
+                    if need_open_refresh:
+                        self._last_em6_open_refresh = now
+                        em6_payload = await asyncio.to_thread(
+                            refresh_open_financials_snapshot, em6_payload
+                        )
                 else:
                     em6_payload = await asyncio.to_thread(
                         snapshot_for_ui, None, force_refresh=True
