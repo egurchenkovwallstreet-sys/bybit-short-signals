@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-08 — NB1 претендент: close vs EMA100 M15
+
+- Long: close не ниже EMA100; short: close не выше EMA100 (`m15_long_below_ema100` / `m15_short_above_ema100`).
+
 ### 2026-12-08 — UI: стабильные таблицы open/closed (без мигания строк)
 
 - Неполные `open_trades`/`closed_trades` из WS не затирают таблицу; merge/hold по счётчикам биржи.

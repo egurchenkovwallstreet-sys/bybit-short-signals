@@ -163,6 +163,18 @@ def nb1_m15_pretender_ok(
             else "m15_ema200_proximity_short"
         )
         return False, {**meta, "nb1_reason": reason, "nb1_ok": False}
+    if side == "long" and close < f100 - 1e-12:
+        return False, {
+            **meta,
+            "nb1_reason": "m15_long_below_ema100",
+            "nb1_ok": False,
+        }
+    if side == "short" and close > f100 + 1e-12:
+        return False, {
+            **meta,
+            "nb1_reason": "m15_short_above_ema100",
+            "nb1_ok": False,
+        }
     if side == "long":
         ok = (
             f200 > f200p + 1e-12
