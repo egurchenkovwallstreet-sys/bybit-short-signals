@@ -9,10 +9,7 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
-from signal_engine.live.em6_bybit.m30_ema200_pretender import (
-    M30_INTERVAL,
-    m30_ema200_slope_side,
-)
+from signal_engine.live.em6_bybit.price_move_pretender import price_move_side
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
@@ -58,14 +55,15 @@ def scan_unified_watch_universe(
     long_max = config.em6_nb3_stoch_long_max()
     short_min = config.em6_nb3_stoch_short_min()
     m15_need = max(need, 260)
-    m30_lb = config.em6_bybit_m30_ema200_slope_lookback_bars()
-    m30_slope = config.em6_bybit_m30_ema200_slope_min_pct()
+    move_h = config.em6_bybit_nb1_price_move_lookback_hours()
+    move_pct = config.em6_bybit_nb1_price_move_min_pct()
 
     log.info(
-        "em6 unified watch start: top %s (NB1 M30 EMA200 Δ≥%.0f%%/%s×M30, NB3=%s)",
+        "em6 unified watch start: top %s (NB1 price Δ≥%.1f%% / %.0fh M%s, NB3=%s)",
         lim,
-        m30_slope,
-        m30_lb,
+        move_pct,
+        move_h,
+        stoch_iv,
         "on" if nb3_on else "off",
     )
 
@@ -161,30 +159,18 @@ def scan_unified_watch_universe(
                         )
                     )
 
-        pack30 = fetch_klines_ohlc(http, sym, interval=M30_INTERVAL, limit=m15_need)
-        if pack30 is None:
-            continue
-        c30, s30, _, _ = pack30
-        bars30 = [
-            Bar(s30[i], c30[i], c30[i], c30[i], c30[i], 0.0) for i in range(len(c30))
-        ]
-        closed30 = closed_bars(bars30, M30_INTERVAL, now_ms)
-        need_m30 = 200 + config.em6_bybit_m30_ema200_slope_lookback_bars()
-        if len(closed30) < need_m30:
-            continue
-        c30_list = [b.close for b in closed30]
-        expected, slope_meta = m30_ema200_slope_side(c30_list)
+        expected, move_meta = price_move_side(c15_list, i15, interval=stoch_iv)
         if expected is None:
             log.debug(
                 "em6 nb1 skip %s: %s",
                 sym,
-                slope_meta.get("nb1_reason"),
+                move_meta.get("nb1_reason"),
             )
             continue
         pret_meta = {
             "nb1_ok": True,
-            "watch_mode": "nb1_m30_ema200_slope",
-            **slope_meta,
+            "watch_mode": "nb1_price_move_6h",
+            **move_meta,
         }
         filt = _watch_filt(
             sym,

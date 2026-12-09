@@ -93,7 +93,12 @@ EM6_BYBIT_ENABLED = _env("EM6_BYBIT_ENABLED", "0")
 EM6_BYBIT_TRADING = _env_int("EM6_BYBIT_TRADING", 0)
 # NB1 entry-scan / рыночные входы (watch работает отдельно). 0 = только претенденты.
 EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED = _env_int("EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED", 0)
-# Претендент: |Δ EMA200 M30| за lookback баров ≥ min % → long (рост) / short (падение).
+# Претендент: |Δ close| за lookback часов ≥ min % на entry TF (M15) → long / short.
+EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS = _env_float(
+    "EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS", 6.0
+)
+EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT = _env_float("EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT", 2.0)
+# Legacy EMA200 M30 slope (не watch).
 EM6_BYBIT_M30_EMA200_SLOPE_LOOKBACK_BARS = _env_int(
     "EM6_BYBIT_M30_EMA200_SLOPE_LOOKBACK_BARS", 10
 )
@@ -147,7 +152,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261209-m30ema200-slope10-2pct-pretender-entry-paused",
+    "nb1-20261209-price-move-6h-2pct-pretender-entry-paused",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
@@ -495,6 +500,14 @@ def em6_bybit_ema_m30_trend_flat_pct() -> float:
 
 def em6_bybit_ema_m30_trend_lookback_bars() -> int:
     return max(1, int(EM6_BYBIT_EMA_M30_TREND_LOOKBACK_BARS))
+
+
+def em6_bybit_nb1_price_move_lookback_hours() -> float:
+    return max(1.0, float(EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS))
+
+
+def em6_bybit_nb1_price_move_min_pct() -> float:
+    return max(0.0, float(EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT))
 
 
 def em6_bybit_m30_ema200_slope_lookback_bars() -> int:

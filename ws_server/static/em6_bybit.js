@@ -961,12 +961,14 @@
       ph === "stoch_watch" ||
       ph === "nb1_h1_ema200_pretender" ||
       ph === "nb1_m30_ema200_pretender" ||
+      ph === "nb1_price_move_pretender" ||
       ph === "nb1_m15_pretender" ||
       ph === "nb1_m30_pretender" ||
       ph === "nb3_stoch_watch" ||
       ph.startsWith("stoch") ||
       wm === "nb1_h1_ema200_slope" ||
       wm === "nb1_m30_ema200_slope" ||
+      wm === "nb1_price_move_6h" ||
       col.includes("NB3") ||
       c.pending === true ||
       (c.nw_out != null && c.nw_out !== 0) ||
@@ -1922,9 +1924,13 @@
   function candGridListItem(c) {
     const arrow = c.side === "long" ? "▲" : "▼";
     const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const move = ej.price_move_pct;
     const slope = ej.m30_ema200_slope_pct ?? ej.h1_ema200_slope_pct;
     let st = "";
-    if (slope != null && slope !== "") {
+    if (move != null && move !== "") {
+      const h = ej.price_move_lookback_hours ?? 6;
+      st = ` · цена ${h}h Δ ${Number(move).toFixed(2)}%`;
+    } else if (slope != null && slope !== "") {
       const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
       st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;
     } else {

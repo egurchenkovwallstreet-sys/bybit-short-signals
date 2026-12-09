@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-09 — NB1: претендент — движение цены 6h >2% (M15 close)
+
+- `price_move_pretender.py`; конфиг `EM6_BYBIT_NB1_PRICE_MOVE_*`.
+
 ### 2026-12-09 — NB1: претендент — наклон EMA200 на M30 (2% / 10 баров)
 
 - Вместо H1 slope: `m30_ema200_pretender.py`, `EM6_BYBIT_M30_EMA200_SLOPE_*`; H1 regime на графике без изменений.
