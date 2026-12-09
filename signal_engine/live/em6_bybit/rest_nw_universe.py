@@ -748,14 +748,14 @@ def scan_stoch_entries_for_watch(
         len(watch),
         scan_iv,
     )
-    from signal_engine.live.em6_bybit.h1_ema200_pretender import (
-        verify_nb1_h1_ema200_pretender_http,
+    from signal_engine.live.em6_bybit.m30_ema200_pretender import (
+        verify_nb1_m30_ema200_pretender_http,
     )
 
     entries: list[NwArrowSignal] = []
     max_age = config.em6_bybit_smoother_signal_max_age_ms()
     for cand in watch:
-        pret_ok, pret_meta = verify_nb1_h1_ema200_pretender_http(
+        pret_ok, pret_meta = verify_nb1_m30_ema200_pretender_http(
             http, cand.symbol, cand.side, now_ms
         )
         if not pret_ok:

@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-09 — NB1: претендент — наклон EMA200 на M30 (2% / 10 баров)
+
+- Вместо H1 slope: `m30_ema200_pretender.py`, `EM6_BYBIT_M30_EMA200_SLOPE_*`; H1 regime на графике без изменений.
+
 ### 2026-12-09 — NB1: порог наклона EMA200 H1 → 0.5%
 
 - `EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT` default 0.5; bump `ENTRY_RULES_VERSION` → `…0p5pct…`.

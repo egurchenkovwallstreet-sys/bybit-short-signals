@@ -960,11 +960,13 @@
       ph.startsWith("nw") ||
       ph === "stoch_watch" ||
       ph === "nb1_h1_ema200_pretender" ||
+      ph === "nb1_m30_ema200_pretender" ||
       ph === "nb1_m15_pretender" ||
       ph === "nb1_m30_pretender" ||
       ph === "nb3_stoch_watch" ||
       ph.startsWith("stoch") ||
       wm === "nb1_h1_ema200_slope" ||
+      wm === "nb1_m30_ema200_slope" ||
       col.includes("NB3") ||
       c.pending === true ||
       (c.nw_out != null && c.nw_out !== 0) ||
@@ -1920,10 +1922,11 @@
   function candGridListItem(c) {
     const arrow = c.side === "long" ? "▲" : "▼";
     const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
-    const slope = ej.h1_ema200_slope_pct;
+    const slope = ej.m30_ema200_slope_pct ?? ej.h1_ema200_slope_pct;
     let st = "";
     if (slope != null && slope !== "") {
-      st = ` · H1 EMA200 Δ ${Number(slope).toFixed(2)}%`;
+      const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
+      st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;
     } else {
       const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
       if (d30 != null) st = ` · M30 D ${Number(d30).toFixed(1)}`;

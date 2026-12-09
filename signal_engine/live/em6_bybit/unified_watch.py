@@ -9,8 +9,10 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
-from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import H1_INTERVAL
-from signal_engine.live.em6_bybit.h1_ema200_pretender import h1_ema200_slope_side
+from signal_engine.live.em6_bybit.m30_ema200_pretender import (
+    M30_INTERVAL,
+    m30_ema200_slope_side,
+)
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
@@ -56,14 +58,14 @@ def scan_unified_watch_universe(
     long_max = config.em6_nb3_stoch_long_max()
     short_min = config.em6_nb3_stoch_short_min()
     m15_need = max(need, 260)
-    h1_lb = config.em6_bybit_h1_ema200_slope_lookback_bars()
-    h1_slope = config.em6_bybit_h1_ema200_slope_min_pct()
+    m30_lb = config.em6_bybit_m30_ema200_slope_lookback_bars()
+    m30_slope = config.em6_bybit_m30_ema200_slope_min_pct()
 
     log.info(
-        "em6 unified watch start: top %s (NB1 H1 EMA200 Δ≥%.0f%%/%sh, NB3=%s)",
+        "em6 unified watch start: top %s (NB1 M30 EMA200 Δ≥%.0f%%/%s×M30, NB3=%s)",
         lim,
-        h1_slope,
-        h1_lb,
+        m30_slope,
+        m30_lb,
         "on" if nb3_on else "off",
     )
 
@@ -159,17 +161,19 @@ def scan_unified_watch_universe(
                         )
                     )
 
-        pack1h = fetch_klines_ohlc(http, sym, interval=H1_INTERVAL, limit=m15_need)
-        if pack1h is None:
+        pack30 = fetch_klines_ohlc(http, sym, interval=M30_INTERVAL, limit=m15_need)
+        if pack30 is None:
             continue
-        c1h, s1h, _, _ = pack1h
-        bars1h = [Bar(s1h[i], c1h[i], c1h[i], c1h[i], c1h[i], 0.0) for i in range(len(c1h))]
-        closed1h = closed_bars(bars1h, H1_INTERVAL, now_ms)
-        need_h1 = 200 + config.em6_bybit_h1_ema200_slope_lookback_bars()
-        if len(closed1h) < need_h1:
+        c30, s30, _, _ = pack30
+        bars30 = [
+            Bar(s30[i], c30[i], c30[i], c30[i], c30[i], 0.0) for i in range(len(c30))
+        ]
+        closed30 = closed_bars(bars30, M30_INTERVAL, now_ms)
+        need_m30 = 200 + config.em6_bybit_m30_ema200_slope_lookback_bars()
+        if len(closed30) < need_m30:
             continue
-        c1h_list = [b.close for b in closed1h]
-        expected, slope_meta = h1_ema200_slope_side(c1h_list)
+        c30_list = [b.close for b in closed30]
+        expected, slope_meta = m30_ema200_slope_side(c30_list)
         if expected is None:
             log.debug(
                 "em6 nb1 skip %s: %s",
@@ -179,7 +183,7 @@ def scan_unified_watch_universe(
             continue
         pret_meta = {
             "nb1_ok": True,
-            "watch_mode": "nb1_h1_ema200_slope",
+            "watch_mode": "nb1_m30_ema200_slope",
             **slope_meta,
         }
         filt = _watch_filt(

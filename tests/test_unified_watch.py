@@ -21,8 +21,8 @@ class TestUnifiedWatch(unittest.TestCase):
         mock_cfg.em6_nb3_stoch_long_max.return_value = 20.0
         mock_cfg.em6_nb3_stoch_short_min.return_value = 80.0
         mock_cfg.em6_bybit_nw_kline_limit.return_value = 200
-        mock_cfg.em6_bybit_h1_ema200_slope_lookback_bars.return_value = 10
-        mock_cfg.em6_bybit_h1_ema200_slope_min_pct.return_value = 20.0
+        mock_cfg.em6_bybit_m30_ema200_slope_lookback_bars.return_value = 10
+        mock_cfg.em6_bybit_m30_ema200_slope_min_pct.return_value = 20.0
         mock_cfg.em6_bybit_watch_enrich_research.return_value = False
         mock_syms.return_value = []
 

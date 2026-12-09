@@ -2538,7 +2538,7 @@ class Em6BybitStrategy:
         stoch_phase = (
             "nb3_stoch_watch"
             if line == "nb3"
-            else "nb1_h1_ema200_pretender"
+            else "nb1_m30_ema200_pretender"
             if line == "nb1"
             else "stoch_watch"
         )
@@ -2578,8 +2578,8 @@ class Em6BybitStrategy:
                 phase = "nb1_m15_pretender"
             elif wm == "nb1_m30_pretender":
                 phase = "nb1_m30_pretender"
-            elif wm == "nb1_h1_ema200_slope":
-                phase = "nb1_h1_ema200_pretender"
+            elif wm in ("nb1_h1_ema200_slope", "nb1_m30_ema200_slope"):
+                phase = "nb1_m30_ema200_pretender"
             elif line == "nb3" or wm == "nb3_stoch_m3_m5_m15":
                 phase = "nb3_stoch_watch"
             built[cand.symbol] = NwCandidateWatch.from_stoch(
@@ -2780,6 +2780,7 @@ class Em6BybitStrategy:
                     "nb1_m15_pretender",
                     "nb1_m30_pretender",
                     "nb1_h1_ema200_pretender",
+                    "nb1_m30_ema200_pretender",
                     "stoch_watch",
                 }
             )
@@ -4571,15 +4572,15 @@ class Em6BybitStrategy:
                 f"{iv}m" if iv.isdigit() else iv for iv in arrow_try
             )
             flat_cap = config.em6_bybit_flat_max_range_pct()
-            h1_lb = config.em6_bybit_h1_ema200_slope_lookback_bars()
-            h1_sl = config.em6_bybit_h1_ema200_slope_min_pct()
+            m30_lb = config.em6_bybit_m30_ema200_slope_lookback_bars()
+            m30_sl = config.em6_bybit_m30_ema200_slope_min_pct()
             entry_note = (
                 "вход выкл"
                 if not config.em6_bybit_nb1_entry_allowed()
                 else f"вход {arrow_lbl}"
             )
             label = (
-                f"NB1 H1 EMA200 Δ≥{h1_sl:g}%/{h1_lb}h · Bybit Demo · флэт M15≤{flat_cap:g}% · {entry_note}"
+                f"NB1 M30 EMA200 Δ≥{m30_sl:g}%/{m30_lb}×M30 · Bybit Demo · флэт M15≤{flat_cap:g}% · {entry_note}"
             )
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
