@@ -161,6 +161,10 @@ EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL = _env("EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL", 
 EM6_BYBIT_NB1_STOCH_LONG_MAX = _env_float("EM6_BYBIT_NB1_STOCH_LONG_MAX", 25.0)
 EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0)
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
+EM6_BYBIT_EXIT_RULES_VERSION = _env(
+    "EM6_BYBIT_EXIT_RULES_VERSION",
+    "nw_sl50_arm20_trail20_flip_m30",
+)
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
     "nb1-20261209-opposite-watch-m30-flip-10s",
@@ -192,14 +196,20 @@ EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 10_000)
 EM6_BYBIT_FLIP_ACTION_DEADLINE_MS = _env_int(
     "EM6_BYBIT_FLIP_ACTION_DEADLINE_MS", 10_000
 )
-EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE", 50.0)
-EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE", 40.0)
-EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE", 30.0)
-EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE", 30.0)
-EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE", 50.0)
+# NW smoother exit: −50% hard SL; at +ARM → SL +NET ROE + trail PEAK_GAP% from peak (§ TZ 4).
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE", 20.0)
+EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE = _env_float(
+    "EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE", 20.0
+)
+# Legacy env names (ignored for ladder; kept for old .env compatibility).
+EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE", 20.0)
+EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE", 20.0)
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE", 999.0)
+EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE", 20.0)
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE", 999.0)
 EM6_BYBIT_SMOOTHER_TRAIL_DIST_50_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_50_ROE", 20.0)
-EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE", 70.0)
-EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE", 15.0)
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE", 999.0)
+EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE", 20.0)
 # Снимок входа: хранить не больше N стрелок на TF в JSON (на символ).
 EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS = _env_int(
     "EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS", 800
@@ -601,34 +611,27 @@ def em6_bybit_nb1_stoch_short_min() -> float:
     return float(EM6_BYBIT_NB1_STOCH_SHORT_MIN)
 
 
+def em6_bybit_smoother_trail_arm_roe() -> float:
+    return float(EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE)
+
+
+def em6_bybit_smoother_trail_peak_gap_roe() -> float:
+    return abs(float(EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE))
+
+
 def em6_bybit_smoother_trail_initial_roe() -> float:
-    return abs(float(EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE))
+    return em6_bybit_smoother_trail_peak_gap_roe()
 
 
 def em6_bybit_smoother_trail_milestones() -> list[tuple[int, float, float]]:
     """(step, arm_max_roe, trail_gap_from_peak)."""
-    return [
-        (1, 0.0, em6_bybit_smoother_trail_be_dist_roe()),
-        (
-            2,
-            float(EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE),
-            abs(float(EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE)),
-        ),
-        (
-            3,
-            float(EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE),
-            abs(float(EM6_BYBIT_SMOOTHER_TRAIL_DIST_50_ROE)),
-        ),
-        (
-            4,
-            float(EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE),
-            abs(float(EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE)),
-        ),
-    ]
+    arm = em6_bybit_smoother_trail_arm_roe()
+    dist = em6_bybit_smoother_trail_peak_gap_roe()
+    return [(1, arm, dist)]
 
 
 def em6_bybit_smoother_trail_be_dist_roe() -> float:
-    return abs(float(EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE))
+    return em6_bybit_smoother_trail_peak_gap_roe()
 
 
 def em6_bybit_stoch_trail_dist_roe() -> float:
@@ -691,9 +694,9 @@ EM6_BYBIT_CANDIDATE_TICK_MS = _env_int("EM6_BYBIT_CANDIDATE_TICK_MS", 1_000)
 EM6_BYBIT_OPEN_TICK_MS = _env_int("EM6_BYBIT_OPEN_TICK_MS", 1_000)
 EM6_BYBIT_PEAK_TICK_MS = _env_int("EM6_BYBIT_PEAK_TICK_MS", 1_000)
 EM6_BYBIT_TOP_CANDIDATES = _env_int("EM6_BYBIT_TOP_CANDIDATES", 7)
-# NW smoother: вход SL −50% ROE; +10% → SL +2% net; max +20% → trail 15%; stoch M15 → trail 10%.
+# NW smoother: hard −50%; +20% → SL +2% net + trail 20% from peak (non-NW paths use TRAIL_* below).
 EM6_BYBIT_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_TRAIL_INITIAL_ROE", 15.0)
-EM6_BYBIT_BE_PLUS_ARM_ROE = _env_float("EM6_BYBIT_BE_PLUS_ARM_ROE", 10.0)
+EM6_BYBIT_BE_PLUS_ARM_ROE = _env_float("EM6_BYBIT_BE_PLUS_ARM_ROE", 20.0)
 EM6_BYBIT_BE_PLUS_NET_ROE = _env_float("EM6_BYBIT_BE_PLUS_NET_ROE", 2.0)
 EM6_BYBIT_TRAIL_BE_ARM_ROE = _env_float("EM6_BYBIT_TRAIL_BE_ARM_ROE", 20.0)
 EM6_BYBIT_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_TRAIL_BE_DIST_ROE", 15.0)

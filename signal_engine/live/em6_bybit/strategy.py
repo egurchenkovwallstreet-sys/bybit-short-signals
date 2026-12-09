@@ -1392,7 +1392,11 @@ class Em6BybitStrategy:
         """Журнал «трейл стоит», а на бирже trailing=0 — сброс, чтобы снова выставить 15%."""
         if self._exchange_trailing_active(exchange_pos):
             return
-        min_arm = 0.0 if config.em6_bybit_use_nw_smoother() else config.em6_bybit_trail_be_arm_roe()
+        min_arm = (
+            config.em6_bybit_smoother_trail_arm_roe()
+            if config.em6_bybit_use_nw_smoother()
+            else config.em6_bybit_trail_be_arm_roe()
+        )
         if max_roe + 1e-6 < min_arm:
             return
         ej = self._parse_entry_json({"entry_json": live.entry_json})
@@ -1491,12 +1495,15 @@ class Em6BybitStrategy:
         ref_price: float,
         max_roe: float,
     ) -> None:
-        """max ROE ≥10%: SL-пол + trailing (нетто BE+ ROE, не хуже)."""
-        if config.em6_bybit_use_nw_smoother():
-            return
+        """max ROE ≥ arm: SL-пол +2% net (NW) или trail+пол (legacy)."""
         if live.be_plus_armed:
             return
-        if max_roe + 1e-6 < config.em6_bybit_be_plus_arm_roe():
+        arm_roe = (
+            config.em6_bybit_smoother_trail_arm_roe()
+            if config.em6_bybit_use_nw_smoother()
+            else config.em6_bybit_be_plus_arm_roe()
+        )
+        if max_roe + 1e-6 < arm_roe:
             return
         ref = ref_price if ref_price > 0 else self._ref_price(live, state)
         if ref <= 0:
@@ -1665,8 +1672,8 @@ class Em6BybitStrategy:
         max_roe: float,
         now_ms: int,
     ) -> None:
-        """M15: противоположная стох-зона — trail 10% ROE при любой фазе сделки."""
-        if not config.em6_bybit_use_nw_smoother():
+        """M15 stoch trail (не NB1 NW smoother — выход по M30 flip + стопы)."""
+        if config.em6_bybit_use_nw_smoother():
             return
         if self._nw_in_be_plus_hold_zone(live, max_roe):
             return
@@ -1789,8 +1796,21 @@ class Em6BybitStrategy:
             self._clear_stale_trail_state_if_needed(
                 live, exchange_pos, max_roe=max_roe
             )
+        if config.em6_bybit_use_nw_smoother():
+            if (
+                live.trail_ladder_step <= 0
+                and ex_trail <= 0
+                and max_roe + 1e-6 < config.em6_bybit_smoother_trail_arm_roe()
+            ):
+                return
         if live.trail_ladder_step <= 0 and ex_trail <= 0:
-            step, target_gap = 0, initial
+            if config.em6_bybit_use_nw_smoother():
+                nxt = em6_bybit_next_trail_milestone(max_roe, 0)
+                if nxt is None:
+                    return
+                step, target_gap = nxt
+            else:
+                step, target_gap = 0, initial
         else:
             nxt = em6_bybit_next_trail_milestone(max_roe, live.trail_ladder_step)
             if nxt is None:
@@ -1872,13 +1892,37 @@ class Em6BybitStrategy:
             return
         if float((exchange_pos or {}).get("trailing_stop") or 0) > 0:
             return
-        self._ensure_trailing(
-            live,
-            None,
-            ref_price=float((exchange_pos or {}).get("mark_price") or live.entry_price),
-            cur_roe=self._current_roe(live, None),
-            exchange_pos=exchange_pos,
-        )
+        if self._max_roe(live) + 1e-6 >= config.em6_bybit_smoother_trail_arm_roe():
+            return
+        price = self._nw_hard_stop_price(live)
+        ref = float((exchange_pos or {}).get("mark_price") or live.entry_price)
+        if not self._stop_changed(live, price):
+            return
+        try:
+            from signal_engine.live.em6_bybit.broker import stop_command_ok
+
+            resp = self._stop_until_exchange_confirmed(
+                live.symbol,
+                "hard SL",
+                lambda: self.broker.set_stop_loss(
+                    live.symbol,
+                    price,
+                    side=live.side,
+                    ref_price=ref,
+                    entry_price=live.entry_price,
+                ),
+            )
+            if not stop_command_ok(resp):
+                return
+            live.stop_price = price
+            live.last_exchange_stop = price
+            self.store.update_open(
+                self._conn,
+                live.id,
+                {"stop_price": price, "last_exchange_stop": price},
+            )
+        except Exception:
+            log.exception("em6 bybit hard SL %s", live.symbol)
 
     def _stop_changed(self, live: LiveOpen, new_stop: float) -> bool:
         if live.last_exchange_stop <= 0:
@@ -3860,7 +3904,7 @@ class Em6BybitStrategy:
         open_rounds = config.em6_bybit_stop_set_open_max_rounds()
         init_trail_gap = em6_bybit_initial_trail_roe_pct()
         if config.em6_bybit_use_nw_smoother():
-            stop = price
+            stop = hard_stop_price(side, price, margin, qty, leverage=lev)
         else:
             stop = self._compute_stop_for(side, price, price, margin, qty)
 
@@ -3888,6 +3932,9 @@ class Em6BybitStrategy:
                 )
         if trade_line == "nb1":
             entry_json["entry_rules_version"] = config.em6_bybit_entry_rules_version()
+            entry_json["exit_rules_version"] = str(
+                getattr(config, "EM6_BYBIT_EXIT_RULES_VERSION", "") or ""
+            )
         self._attach_htf_stoch_cross_journal(entry_json, symbol, now_ms)
         if trade_line == "nb2":
             entry_json["entry_mode"] = (
@@ -3940,7 +3987,7 @@ class Em6BybitStrategy:
         else:
             tid = self.store.insert_open(self._conn, open_row)
         self._conn.commit()
-        init_trail = init_trail_gap if config.em6_bybit_use_nw_smoother() else em6_bybit_initial_trail_roe_pct()
+        init_trail = 0.0 if config.em6_bybit_use_nw_smoother() else em6_bybit_initial_trail_roe_pct()
         live = LiveOpen(
             id=tid,
             symbol=symbol,
@@ -3967,39 +4014,42 @@ class Em6BybitStrategy:
         self.open_trades[symbol] = live
         if config.em6_bybit_use_nw_smoother():
             try:
-                from signal_engine.live.em6_bybit.broker import trail_command_ok
+                from signal_engine.live.em6_bybit.broker import stop_command_ok
 
-                tr_resp = self._stop_until_exchange_confirmed(
+                sl_px = stop
+                sl_resp = self._stop_until_exchange_confirmed(
                     symbol,
-                    "open trail",
-                    lambda: self.broker.set_trailing_stop_roe(
+                    "open hard SL",
+                    lambda: self.broker.set_stop_loss(
                         symbol,
-                        ref_price=price,
+                        sl_px,
                         side=side,
-                        trail_roe_pct=init_trail_gap,
+                        ref_price=price,
+                        entry_price=price,
                         max_rounds=open_rounds,
                     ),
                 )
-                if trail_command_ok(tr_resp):
-                    entry_json["nw_exit_trail_set"] = True
-                    live.locked_trail_gap_roe = init_trail_gap
-                    live.last_trail_roe_pct = init_trail_gap
+                if stop_command_ok(sl_resp):
+                    live.stop_price = sl_px
+                    live.last_exchange_stop = sl_px
                     self._update_open_journal(
                         live,
                         {
-                            "locked_stop_roe": init_trail_gap,
+                            "stop_price": sl_px,
+                            "last_exchange_stop": sl_px,
+                            "locked_stop_roe": 0.0,
                             "trail_ladder_step": 0,
                             "entry_json": entry_json,
                         },
                     )
                 else:
                     log.warning(
-                        "em6 bybit open trail %s not confirmed — retry on tick",
+                        "em6 bybit open hard SL %s not confirmed — retry on tick",
                         symbol,
                     )
             except Exception:
                 log.exception(
-                    "em6 bybit open trail %s failed — journal open row saved, retry on tick",
+                    "em6 bybit open hard SL %s failed — journal open row saved, retry on tick",
                     symbol,
                 )
         elif not config.em6_bybit_use_nw_smoother():
