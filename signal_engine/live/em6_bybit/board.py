@@ -1070,6 +1070,12 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         "opposite_candidate_columns": list(
             engine_cache.get("opposite_candidate_columns") or []
         ),
+        "volume_stair_candidates": list(
+            engine_cache.get("volume_stair_candidates") or []
+        ),
+        "volume_stair_candidate_columns": list(
+            engine_cache.get("volume_stair_candidate_columns") or []
+        ),
         "triple_stoch_candidates": list(
             engine_cache.get("triple_stoch_candidates") or []
         ),

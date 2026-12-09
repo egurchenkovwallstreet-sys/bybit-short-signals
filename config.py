@@ -105,6 +105,12 @@ EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS = _env_float(
     "EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS", 6.0
 )
 EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT = _env_int("EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT", 2)
+# Отдельный бокс UI: M15 объём +10% каждая свеча, ≥4 подряд, одно направление.
+EM6_BYBIT_M15_VOLUME_STAIR_ENABLED = _env_int("EM6_BYBIT_M15_VOLUME_STAIR_ENABLED", 1)
+EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS = _env_int("EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS", 4)
+EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT = _env_float(
+    "EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT", 10.0
+)
 # Legacy EMA200 M30 slope (не watch).
 EM6_BYBIT_M30_EMA200_SLOPE_LOOKBACK_BARS = _env_int(
     "EM6_BYBIT_M30_EMA200_SLOPE_LOOKBACK_BARS", 10
@@ -545,6 +551,18 @@ def em6_bybit_nb1_nw_cross_lookback_hours() -> float:
 
 def em6_bybit_nb1_nw_cross_max_count() -> int:
     return max(0, int(EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT))
+
+
+def em6_bybit_m15_volume_stair_enabled() -> bool:
+    return int(EM6_BYBIT_M15_VOLUME_STAIR_ENABLED) != 0
+
+
+def em6_bybit_m15_volume_stair_min_bars() -> int:
+    return max(2, int(EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS))
+
+
+def em6_bybit_m15_volume_stair_step_pct() -> float:
+    return max(0.0, float(EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT))
 
 
 def em6_bybit_m30_ema200_slope_lookback_bars() -> int:

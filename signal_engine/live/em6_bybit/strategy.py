@@ -65,6 +65,9 @@ from signal_engine.live.em6_bybit.nb1_line_runtime import (
     ORDER_PREFIX,
     nb1_line_bundle,
 )
+from signal_engine.live.em6_bybit.m15_volume_stair_watch import (
+    scan_m15_volume_stair_universe,
+)
 from signal_engine.live.em6_bybit.nb1_board_snapshot import (
     build_nb1_like_candidate_panels,
 )
@@ -195,6 +198,7 @@ class Em6BybitStrategy:
     _last_opposite_watch_nb1: dict[str, NwCandidateWatch] = field(
         default_factory=dict
     )
+    _volume_stair_candidates: list[dict[str, Any]] = field(default_factory=list)
     _watch_scan_found: int = 0
     _watch_scan_universe: int = 0
     _watch_ranked: list[str] = field(default_factory=list)
@@ -3309,6 +3313,15 @@ class Em6BybitStrategy:
                             self._nb3_refresh_entry_queues(client, now_ms)
                         except Exception:
                             log.exception("em6 nb3 entry queue refresh")
+                    if config.em6_bybit_m15_volume_stair_enabled():
+                        try:
+                            stairs = scan_m15_volume_stair_universe(
+                                client, now_ms=now_ms, symbols=sym_list
+                            )
+                            with self._universe_lock:
+                                self._volume_stair_candidates = stairs
+                        except Exception:
+                            log.exception("em6 m15 volume stair scan")
                     if self._conn is not None:
                         self._persist_watch_snapshot(now_ms)
                     return
@@ -4575,6 +4588,8 @@ class Em6BybitStrategy:
         ]
         opposite_rows: list[dict[str, Any]] = []
         opposite_columns: list[dict[str, Any]] = []
+        volume_stair_rows: list[dict[str, Any]] = []
+        volume_stair_columns: list[dict[str, Any]] = []
         if config.em6_bybit_use_nw_smoother():
             from signal_engine.live.em6_bybit.nw_entry_filters import (
                 sort_candidates_by_stoch,
@@ -4617,6 +4632,28 @@ class Em6BybitStrategy:
                     "label": "поз. SHORT · претенд. LONG",
                     "candidates": sort_candidates_by_stoch(short_pos),
                 },
+            ]
+        if config.em6_bybit_m15_volume_stair_enabled():
+            with self._universe_lock:
+                vol_snap = list(self._volume_stair_candidates)
+            for v in vol_snap:
+                if self._skip_stale_candidate_view(v):
+                    continue
+                if v.get("symbol") in self.open_trades:
+                    continue
+                volume_stair_rows.append(v)
+            long_vol = [r for r in volume_stair_rows if r.get("side") == "long"]
+            short_vol = [r for r in volume_stair_rows if r.get("side") == "short"]
+
+            def _vol_rank(r: dict[str, Any]) -> float:
+                ej = r.get("entry_json") or {}
+                return float(ej.get("vol_stair_bars") or 0)
+
+            long_vol.sort(key=_vol_rank, reverse=True)
+            short_vol.sort(key=_vol_rank, reverse=True)
+            volume_stair_columns = [
+                {"label": "VOL ▲ long", "candidates": long_vol},
+                {"label": "VOL ▼ short", "candidates": short_vol},
             ]
         triple_stoch_rows: list[dict[str, Any]] = []
         triple_stoch_columns: list[dict[str, Any]] = []
@@ -4814,6 +4851,7 @@ class Em6BybitStrategy:
                     {r.get("symbol") for r in nb2_cand_rows if r.get("symbol")}
                 ),
                 "watch_count": len(cand_rows),
+                "volume_stair_count": len(volume_stair_rows),
                 "triple_stoch_count": len(triple_stoch_rows),
                 "quad_stoch_count": len(quad_stoch_rows),
                 "universe_scan_in_progress": self._universe_scan_running,
@@ -4888,6 +4926,8 @@ class Em6BybitStrategy:
             "candidate_columns": columns,
             "opposite_candidates": opposite_rows,
             "opposite_candidate_columns": opposite_columns,
+            "volume_stair_candidates": volume_stair_rows,
+            "volume_stair_candidate_columns": volume_stair_columns,
             "triple_stoch_candidates": triple_stoch_rows,
             "triple_stoch_columns": triple_stoch_columns,
             "quad_stoch_candidates": quad_stoch_rows,

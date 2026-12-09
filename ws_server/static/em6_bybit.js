@@ -80,6 +80,8 @@
     "candidate_columns",
     "opposite_candidates",
     "opposite_candidate_columns",
+    "volume_stair_candidates",
+    "volume_stair_candidate_columns",
     "triple_stoch_candidates",
     "triple_stoch_columns",
     "quad_stoch_candidates",
@@ -952,6 +954,7 @@
       wm === "nb1_h1_ema200_slope" ||
       wm === "nb1_m30_ema200_slope" ||
       wm === "nb1_price_move_6h" ||
+      wm === "m15_volume_stair" ||
       wm === "nb1_opposite_pretender" ||
       ph === "nb1_opposite_pretender" ||
       col.includes("NB3") ||
@@ -1939,6 +1942,10 @@
     } else if (slope != null && slope !== "") {
       const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
       st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;
+    } else if (ej.watch_mode === "m15_volume_stair" && ej.vol_stair_bars) {
+      const step = ej.vol_stair_step_pct != null ? ej.vol_stair_step_pct : 10;
+      const ratio = ej.vol_stair_vol_ratio != null ? ` ×${Number(ej.vol_stair_vol_ratio).toFixed(2)}` : "";
+      st = ` · ${ej.vol_stair_bars}×M15 vol +${Number(step).toFixed(0)}%${ratio}`;
     } else {
       const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
       if (d30 != null) st = ` · M30 D ${Number(d30).toFixed(1)}`;
@@ -2241,6 +2248,31 @@
     }
   }
 
+  function renderVolumeStairCandidates(data) {
+    const grid = document.getElementById("em6b-volume-stair-candidates-grid");
+    const status = document.getElementById("em6b-volume-stair-cand-status");
+    if (!grid) return;
+    const cols = (data.volume_stair_candidate_columns || []).map((col) => ({
+      ...col,
+      candidates: col.candidates || [],
+    }));
+    const n = (data.volume_stair_candidates || []).length;
+    const txt =
+      n > 0
+        ? `Объём M15: ${n} символов`
+        : "Нет цепочек ≥4 свечей с ростом объёма +10%";
+    if (status && status.textContent !== txt) status.textContent = txt;
+    const panels =
+      cols.length >= 2
+        ? cols
+        : [
+            { label: "VOL ▲ long", candidates: [] },
+            { label: "VOL ▼ short", candidates: [] },
+          ];
+    patchCandGridPanels(panels, grid);
+    bindChartClicks();
+  }
+
   function renderOppositeCandidates(data) {
     const grid = document.getElementById("em6b-opposite-candidates-grid");
     const status = document.getElementById("em6b-opposite-cand-status");
@@ -2473,6 +2505,7 @@
     const pick = (list) => (list || []).find((r) => r.symbol === sym);
     return (
       pick(lastData?.candidates) ||
+      pick(lastData?.volume_stair_candidates) ||
       pick(lastData?.opposite_candidates) ||
       pick(lastData?.nb2_candidates) ||
       pick(lastData?.triple_stoch_candidates) ||
@@ -4921,6 +4954,7 @@
       s.entry_scan_in_progress,
       (data?.candidate_columns || []).length,
       cand.length,
+      (data?.volume_stair_candidates || []).length,
       (data?.opposite_candidates || []).length,
       syms.join("|"),
       expectedOpenCount(s),
@@ -4948,12 +4982,14 @@
       if (renderKey !== lastCandidatesRenderKey) {
         lastCandidatesRenderKey = renderKey;
         renderCandidates(data);
+        renderVolumeStairCandidates(data);
         renderOppositeCandidates(data);
         renderTables(data);
       } else {
         syncOpenTradeTables(data);
         patchLiveFinancialsDom(data);
         patchAllOpenTradeTables(data);
+        renderVolumeStairCandidates(data);
         renderOppositeCandidates(data);
       }
       patchLiveFinancialsDom(data);

@@ -29,6 +29,8 @@ _last_open_refresh_at: float = 0.0
 _ENGINE_LIST_KEYS = (
     "candidates",
     "candidate_columns",
+    "volume_stair_candidates",
+    "volume_stair_candidate_columns",
     "triple_stoch_candidates",
     "triple_stoch_columns",
     "quad_stoch_candidates",
@@ -131,6 +133,8 @@ class Em6BybitCache:
                 for key in (
                     "candidates",
                     "candidate_columns",
+                    "volume_stair_candidates",
+                    "volume_stair_candidate_columns",
                     "triple_stoch_candidates",
                     "triple_stoch_columns",
                     "quad_stoch_candidates",

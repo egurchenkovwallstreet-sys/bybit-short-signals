@@ -62,6 +62,8 @@
 
 **Код:** `price_move_pretender.py`, `unified_watch.py`.
 
+**UI «Претенденты · объём M15»** (только наблюдение, не вход): top-N turnover; на закрытых **M15** цепочка **≥ `EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS`** (4) свечей одного направления (close vs open), объём каждой **≥ +`EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT`**% (10) к предыдущей. Код: `m15_volume_stair_watch.py`; `EM6_BYBIT_M15_VOLUME_STAIR_ENABLED`.
+
 **Вход NB1:** `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=1` (нужен ещё `EM6_BYBIT_TRADING=1`).
 
 ## 3. Вход NB1 (лёгкий скан)
