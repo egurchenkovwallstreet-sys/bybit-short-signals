@@ -26,6 +26,15 @@ class TestM30NwBreakEntry(unittest.TestCase):
         out = np.array([100.0, 100.0, 100.0], dtype=float)
         self.assertIsNone(m30_nw_break_side_at_bar(closes, out, 2))
 
+    def test_break_allowed_without_required_side_filter(self) -> None:
+        closes = [102.0, 101.5, 98.0]
+        out = np.array([100.0, 100.0, 100.0], dtype=float)
+        brk = m30_nw_break_side_at_bar(closes, out, 2)
+        self.assertEqual(brk, "short")
+        required_watch_side = "long"
+        self.assertIsNotNone(brk)
+        self.assertNotEqual(brk, required_watch_side)
+
     def test_position_short_above_nw(self) -> None:
         n = 80
         closes = [100.0] * (n - 1) + [105.0]

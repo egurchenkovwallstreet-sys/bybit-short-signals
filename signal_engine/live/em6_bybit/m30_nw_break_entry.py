@@ -111,11 +111,11 @@ def nw_m30_break_entry_signal(
     symbol: str,
     now_ms: int,
     *,
-    required_side: Side,
+    required_side: Side | None = None,
     pack30: tuple[list[float], list[int], list[float], list[float]],
     prefill: dict[str, Any],
 ) -> NwArrowSignal | None:
-    """Последняя закрытая M30: пробой NW вниз/вверх и close ниже/выше линии."""
+    """Последняя закрытая M30: пробой NW; сторона входа = сторона пробоя (не бокса watch)."""
     a_closes, a_stamps, a_highs, a_lows = pack30
     bars = [
         Bar(a_stamps[i], a_closes[i], a_highs[i], a_lows[i], a_closes[i], 0.0)
@@ -137,7 +137,9 @@ def nw_m30_break_entry_signal(
         repaint=config.em6_bybit_nw_entry_repaint(),
     )
     side = m30_nw_break_side_at_bar(c_list, out, i_last)
-    if side is None or side != required_side:
+    if side is None:
+        return None
+    if required_side is not None and side != required_side:
         return None
     cur_nw = float(out[i_last])
     arrow = "down" if side == "short" else "up"
@@ -148,7 +150,7 @@ def nw_m30_break_entry_signal(
         "signal_tf": M30_INTERVAL,
         "arrow_tf": M30_INTERVAL,
         "entry_kd_tf": M30_INTERVAL,
-        "entry_logic": "nb1_m30_nw_break_close",
+        "entry_logic": "nb1_m30_nw_break_direction",
         "nw_out": cur_nw,
         "entry_arrow_lookback_bars": 1,
         "entry_arrow_bars_ago": 0,

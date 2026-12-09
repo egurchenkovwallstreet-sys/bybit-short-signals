@@ -76,8 +76,13 @@ def verify_nb1_price_move_pretender_http(
     symbol: str,
     side: Side,
     now_ms: int,
+    *,
+    match_watch_side: bool = True,
 ) -> tuple[bool, dict[str, Any]]:
-    """Повтор на входе: флэт M15 + движение цены за lookback."""
+    """Повтор на входе: флэт M15 + движение цены за lookback.
+
+    match_watch_side=False: бокс watch (side) не сверяем с M30 NW — вход по пробою отдельно.
+    """
     stoch_iv = config.em6_bybit_entry_interval()
     need = max(
         config.em6_bybit_nw_kline_limit(),
@@ -131,7 +136,9 @@ def verify_nb1_price_move_pretender_http(
     meta.update(nw_meta)
     if nw_side is None:
         return False, meta
-    if nw_side != side:
+    meta["watch_box_side"] = side
+    meta["m30_nw_box_side"] = nw_side
+    if match_watch_side and nw_side != side:
         meta["nb1_reason"] = "m30_nw_side_mismatch"
         meta["expected_side"] = nw_side
         return False, meta

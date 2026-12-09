@@ -672,10 +672,10 @@ def _nb1_entry_on_arrow_tf(
         return None, "entry_requires_m30"
     prefill = dict(pret_meta)
     prefill.setdefault("watch_mode", (cand.entry_filters or {}).get("watch_mode"))
+    prefill["watch_box_side"] = cand.side
     sig = nw_m30_break_entry_signal(
         cand.symbol,
         now_ms,
-        required_side=cand.side,
         pack30=pack_arrow,
         prefill=prefill,
     )
@@ -692,7 +692,7 @@ def scan_stoch_entries_for_watch(
     arrow_interval: str | None = None,
     use_watch_stoch_prefill: bool = False,
 ) -> tuple[list[NwArrowSignal], dict[str, Any]]:
-    """Entry scan: повтор претендента + пробой NW M30 (close по сторону)."""
+    """Entry scan: повтор претендента + пробой NW M30 (вход по стороне пробоя)."""
     import time as _time
 
     from signal_engine.live.em6_bybit.em6_scan_schedule import entry_arrow_bar_open_ms
@@ -738,7 +738,7 @@ def scan_stoch_entries_for_watch(
     max_age = config.em6_bybit_smoother_signal_max_age_ms()
     for cand in watch:
         pret_ok, pret_meta = verify_nb1_price_move_pretender_http(
-            http, cand.symbol, cand.side, now_ms
+            http, cand.symbol, cand.side, now_ms, match_watch_side=False
         )
         if not pret_ok:
             _drop(str(pret_meta.get("nb1_reason") or "entry_pret_fail"))
@@ -773,6 +773,8 @@ def scan_stoch_entries_for_watch(
         ef = dict(sig.entry_filters)
         ef["watch_entry_filters"] = dict(cand.entry_filters or {})
         ef["pretender_rules_at_entry"] = dict(pret_meta)
+        ef["watch_box_side"] = cand.side
+        ef["entry_side"] = sig.side
         ef["entry_rules_version"] = config.em6_bybit_entry_rules_version()
         ef["entry_arrow_try_order"] = list(config.em6_bybit_entry_arrow_try_intervals())
         ef["entry_arrow_chosen"] = used_iv
