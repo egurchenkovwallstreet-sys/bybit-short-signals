@@ -142,9 +142,12 @@ async def em6_bybit_nw_chart(
             elif cached:
                 candles = cached[-needed:] if len(cached) > needed else list(cached)
     else:
-        lim = min(max(int(limit), 100), 1000)
-        min_ok = min(lim, max(120, lim // 2))
-        if len(cached) >= min_ok:
+        # Endpoint NW: окно 500 — при 500 барах в ответе только 1 точка линии.
+        lim = min(
+            max(int(limit), 100, config.em6_bybit_nw_kline_limit()),
+            1000,
+        )
+        if len(cached) >= lim:
             candles = cached[-lim:]
         else:
             rest: BybitRest | None = getattr(app.state, "bybit_rest", None)

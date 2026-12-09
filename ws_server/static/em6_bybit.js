@@ -2316,7 +2316,8 @@
   const CHART_OPEN_VISIBLE_BARS = 175;
   /** Пустое место справа от последней (текущей) свечи, в барах. */
   const CHART_RIGHT_MARGIN_BARS = 16;
-  const CHART_FETCH_BARS_NW = 500;
+  // NW window=500: при limit=500 endpoint даёт одну точку (индекс 499). Бот: kline_limit=1000.
+  const CHART_FETCH_BARS_NW = 1000;
   const CHART_FETCH_BARS_M1 = 360;
   const CHART_FETCH_BARS_DEFAULT = 240;
 
