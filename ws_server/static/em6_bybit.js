@@ -3482,6 +3482,17 @@
     return String(time);
   }
 
+  function filterMarkersForBars(markers, bars) {
+    if (!bars?.length) return [];
+    const t0 = timeSortKey(bars[0].time);
+    const t1 = timeSortKey(bars[bars.length - 1].time);
+    return (markers || []).filter((m) => {
+      if (!m?.time) return false;
+      const k = timeSortKey(m.time);
+      return k >= t0 && k <= t1;
+    });
+  }
+
   function syncChartMarkers() {
     if (!chartSeries) return;
     const merged = [...nwArrowMarkers];
@@ -3495,9 +3506,10 @@
     if (signalSeenChartMarker) merged.push(signalSeenChartMarker);
     if (entryChartMarker) merged.push(entryChartMarker);
     if (exitChartMarker) merged.push(exitChartMarker);
-    merged.sort((a, b) => timeSortKey(a.time) - timeSortKey(b.time));
+    const scoped = filterMarkersForBars(merged, lastCandleBars);
+    scoped.sort((a, b) => timeSortKey(a.time) - timeSortKey(b.time));
     try {
-      chartSeries.setMarkers(merged);
+      chartSeries.setMarkers(scoped);
     } catch (_) {
       /* ignore */
     }
@@ -4261,11 +4273,12 @@
     const now = Date.now();
     if (
       !force &&
+      nwSmootherSeries &&
       nwOverlayCacheKey === cacheKey &&
       nwOverlayFetchedAt > 0 &&
-      now - nwOverlayFetchedAt < NW_OVERLAY_MS &&
-      nwSmootherSeries
+      now - nwOverlayFetchedAt < NW_OVERLAY_MS
     ) {
+      syncChartMarkers();
       return;
     }
     const ov = await fetchNwOverlay(symbol, iv);
@@ -4300,7 +4313,11 @@
       }))
       .filter((r) => r.time && Number.isFinite(r.value));
     const viewBars = chartOverlayViewBars(bars, iv);
-    nwSmootherSeries.setData(trimSeriesToBars(fullLine, viewBars));
+    let nwLine = trimSeriesToBars(fullLine, viewBars);
+    if (!nwLine.length && fullLine.length) {
+      nwLine = trimSeriesToBars(fullLine, bars);
+    }
+    nwSmootherSeries.setData(nwLine);
     const byTime = new Map();
     for (const a of (ov.arrows || []).slice(-MAX_NW_ARROWS)) {
       const time = candleTime(a.bar_ts, iv);
@@ -4314,9 +4331,10 @@
         size: NW_INDICATOR_ARROW_SIZE,
       });
     }
-    nwArrowMarkers = [...byTime.values()];
+    nwArrowMarkers = filterMarkersForBars([...byTime.values()], bars);
     refreshEntryNwArrowMarker(lastChartCtx, iv);
     syncEntryVerticalLine();
+    syncChartMarkers();
   }
 
   function clearOverlays() {
@@ -4325,6 +4343,8 @@
     entryChartMarker = null;
     exitChartMarker = null;
     clearEntryVerticalLine();
+    nwOverlayFetchedAt = 0;
+    nwOverlayCacheKey = "";
     nwSmootherSeries = null;
     for (const s of [stochKSeries, stochDSeries]) {
       if (!s) continue;
@@ -4360,6 +4380,7 @@
       } catch (_) {
         /* ignore */
       }
+      syncChartMarkers();
     }
   }
 
@@ -4485,14 +4506,11 @@
       }
       lastChartVisualRefresh = Date.now();
       clearOverlays();
-      if (loadSeq !== chartLoadSeq) {
-        finishChartFullPaint(loadSeq);
-        return;
-      }
       if (chartSeries && plotBarsInitial.length) {
         chartSeries.setData(plotBarsInitial);
         lastCandleBars = plotBarsInitial;
       }
+      syncChartMarkers();
     }
 
     const showNwLine = isNwChartInterval(chartInterval);
