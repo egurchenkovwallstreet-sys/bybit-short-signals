@@ -558,6 +558,34 @@ def moscow_month_open_key(now_ms: int) -> str:
     return moscow_date_key(now_ms)[:7]
 
 
+def snap_period_equity_baselines(
+    equity: float,
+    *,
+    now_ms: int | None = None,
+    scope: str = "",
+) -> list[str]:
+    """Перезаписать equity на старт текущих дня/недели/месяца (МСК) — дельты на UI → 0."""
+    eq = round(float(equity), 2)
+    if eq <= 0:
+        return []
+    now_ms = now_ms or int(time.time() * 1000)
+    scope_mid = f"_{scope}" if scope else ""
+    keys = [
+        f"wallet_equity_msk_day_open{scope_mid}:{moscow_date_key(now_ms)}",
+        f"wallet_equity_msk_week_open{scope_mid}:{moscow_week_open_key(now_ms)}",
+        f"wallet_equity_msk_month_open{scope_mid}:{moscow_month_open_key(now_ms)}",
+    ]
+    store = Em6BybitStore()
+    conn = store.open()
+    try:
+        for key in keys:
+            store.set_meta(conn, key, f"{eq:.2f}")
+        conn.commit()
+    finally:
+        conn.close()
+    return keys
+
+
 def ensure_period_equity_snapshots(
     equity: float,
     *,
