@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-09 — NB1: порог наклона EMA200 H1 → 0.5%
+
+- `EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT` default 0.5; bump `ENTRY_RULES_VERSION` → `…0p5pct…`.
+
 ### 2026-12-09 — NB1: претендент H1 EMA200 slope 10×20%; entry-scan off
 
 - Watch: long/short по наклону EMA200 1h; `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=0`.

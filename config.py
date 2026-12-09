@@ -97,7 +97,7 @@ EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED = _env_int("EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED", 
 EM6_BYBIT_H1_EMA200_SLOPE_LOOKBACK_BARS = _env_int(
     "EM6_BYBIT_H1_EMA200_SLOPE_LOOKBACK_BARS", 10
 )
-EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT = _env_float("EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT", 2.0)
+EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT = _env_float("EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT", 0.5)
 
 
 def em6_bybit_enabled() -> bool:
@@ -142,7 +142,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261209-h1ema200-slope10-2pct-pretender-entry-paused",
+    "nb1-20261209-h1ema200-slope10-0p5pct-pretender-entry-paused",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
