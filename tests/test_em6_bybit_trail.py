@@ -37,8 +37,9 @@ class TestEm6BybitTrail(unittest.TestCase):
 
     def test_milestone_once_per_step(self) -> None:
         self.assertEqual(em6_bybit_next_trail_milestone(19.0, 0), None)
-        self.assertEqual(em6_bybit_next_trail_milestone(20.0, 0), (1, 15.0))
-        self.assertEqual(em6_bybit_next_trail_milestone(20.0, 1), (2, 15.0))
+        arm = config.em6_bybit_trail_be_arm_roe()
+        self.assertEqual(em6_bybit_next_trail_milestone(arm, 0), (1, 15.0))
+        self.assertEqual(em6_bybit_next_trail_milestone(arm, 1), (2, 15.0))
         self.assertEqual(em6_bybit_next_trail_milestone(50.0, 2), (3, 10.0))
 
     def test_locked_gap_display(self) -> None:
