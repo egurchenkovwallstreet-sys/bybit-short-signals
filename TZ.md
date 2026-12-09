@@ -57,7 +57,7 @@
 | O2 | **Не флэт** M15: **6h**, диапазон **≤ 7%** (`EM6_BYBIT_FLAT_MAX_RANGE_PCT`). |
 | O3 | **Движение цены:** за **`EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS`** (6) на **M15** — \|Δclose\| **≥ `EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT`** (2%) vs close 6h назад. Иначе не претендент. |
 | O3a | **Сторона претендента / сортировка:** последняя закрытая **M30** — **short**, если **close > NW smoother**; **long**, если **close < NW**; на линии — не в списке. В UI: выше в колонке — дальше от NW в сторону стороны (`m30_nw_stretch_pct`). |
-| O4 | **Не «пила» NW:** за **`EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS`** (6h) на **M15** — не больше **`EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT`** (4) пересечений **close** с линией **NW smoother** (prod bandwidth/window). Иначе не претендент. |
+| O4 | **Не «пила» NW:** за **`EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS`** (6h) на **M15** — не больше **`EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT`** (3) пересечений **close** с линией **NW smoother** (prod bandwidth/window). Иначе не претендент. |
 | O5 | График M30/1h: NW-стрелки по режиму close vs EMA200 1h **по истории** (`h1_ema200_arrow_gate`); M15/M5 — все стрелки. |
 
 **Код:** `price_move_pretender.py`, `unified_watch.py`.
