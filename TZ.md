@@ -56,7 +56,8 @@
 | O1 | Топ **`EM6_BYBIT_NW_UNIVERSE_TOP`** (400), **`turnover24h ≥ 1M USDT`**. |
 | O2 | **Не флэт** M15: **6h**, диапазон **≤ 7%** (`EM6_BYBIT_FLAT_MAX_RANGE_PCT`). |
 | O3 | **Движение цены:** за **`EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS`** (6) на **M15** — **long**, если close вырос **≥ `EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT`** (2%) vs close 6h назад; **short**, если упал **≥ 2%**. Иначе не претендент. |
-| O4 | График M30/1h: NW-стрелки по режиму close vs EMA200 1h **по истории** (`h1_ema200_arrow_gate`); M15/M5 — все стрелки. |
+| O4 | **Не «пила» NW:** за **`EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS`** (12h) на **M15** — не больше **`EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT`** (5) пересечений **close** с линией **NW smoother** (prod bandwidth/window). Иначе не претендент. |
+| O5 | График M30/1h: NW-стрелки по режиму close vs EMA200 1h **по истории** (`h1_ema200_arrow_gate`); M15/M5 — все стрелки. |
 
 **Код:** `price_move_pretender.py`, `unified_watch.py`.
 

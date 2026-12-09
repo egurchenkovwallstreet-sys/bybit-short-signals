@@ -1927,9 +1927,12 @@
     const move = ej.price_move_pct;
     const slope = ej.m30_ema200_slope_pct ?? ej.h1_ema200_slope_pct;
     let st = "";
+    const nwc = ej.nw_cross_count;
+    const nwChop =
+      nwc != null && nwc !== "" ? ` · NW×${Number(nwc)}` : "";
     if (move != null && move !== "") {
       const h = ej.price_move_lookback_hours ?? 6;
-      st = ` · цена ${h}h Δ ${Number(move).toFixed(2)}%`;
+      st = ` · цена ${h}h Δ ${Number(move).toFixed(2)}%${nwChop}`;
     } else if (slope != null && slope !== "") {
       const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
       st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;

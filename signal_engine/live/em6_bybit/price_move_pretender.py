@@ -7,6 +7,7 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
 from signal_engine.live.em6_bybit.nw_entry_filters import em6_entry_flat_blocked
+from signal_engine.live.em6_bybit.nw_smoother_chop import nb1_nw_chop_blocked
 from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
 from signal_engine.state import Bar
 from signal_engine.swing_highs import closed_bars
@@ -117,6 +118,11 @@ def verify_nb1_price_move_pretender_http(
         return False, meta
     if expected != side:
         meta["nb1_reason"] = "price_move_side_mismatch"
+        return False, meta
+    chop_block, chop_meta = nb1_nw_chop_blocked(c15_list, i15, interval=stoch_iv)
+    meta.update(chop_meta)
+    if chop_block:
+        meta["nb1_reason"] = "nw_chop"
         return False, meta
     meta["nb1_ok"] = True
     meta["nb1_reason"] = "ok"

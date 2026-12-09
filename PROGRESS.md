@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-09 — NB1: veto претендента при >5 пересечений NW smoother за 12h
+
+- `nw_smoother_chop.py` на M15 close vs NW line.
+
 ### 2026-12-09 — NB1: претендент — движение цены 6h >2% (M15 close)
 
 - `price_move_pretender.py`; конфиг `EM6_BYBIT_NB1_PRICE_MOVE_*`.

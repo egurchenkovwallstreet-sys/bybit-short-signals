@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
+from signal_engine.live.em6_bybit.nw_smoother_chop import nb1_nw_chop_blocked
 from signal_engine.live.em6_bybit.price_move_pretender import price_move_side
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
@@ -167,10 +168,22 @@ def scan_unified_watch_universe(
                 move_meta.get("nb1_reason"),
             )
             continue
+        chop_block, chop_meta = nb1_nw_chop_blocked(
+            c15_list, i15, interval=stoch_iv
+        )
+        if chop_block:
+            log.debug(
+                "em6 nb1 skip %s: nw_chop crosses=%s max=%s",
+                sym,
+                chop_meta.get("nw_cross_count"),
+                chop_meta.get("nw_cross_max_allowed"),
+            )
+            continue
         pret_meta = {
             "nb1_ok": True,
             "watch_mode": "nb1_price_move_6h",
             **move_meta,
+            **chop_meta,
         }
         filt = _watch_filt(
             sym,
