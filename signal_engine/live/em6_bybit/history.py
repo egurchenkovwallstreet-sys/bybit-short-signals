@@ -724,7 +724,7 @@ def performance_periods(
     wallet_equity_usd: float | None = None,
     period_unreal_open: dict[str, float] | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Доходность: день/нед/мес — реализ. + ΔuPnL; всего — equity − baseline."""
+    """Доходность: день/нед/мес — реализ. + текущий uPnL; всего — equity − baseline."""
     now_ms = now_ms or int(time.time() * 1000)
     rows = _synced_closed_rows(closed)
     if stats_epoch_ms > 0:
@@ -767,7 +767,7 @@ def performance_periods(
             and wallet_equity_usd is not None
         ):
             u0 = round(float(period_unreal_open.get(period_name, u)), 2)
-            u_delta = round(u - u0, 2)
+            u_delta = round(u, 2)
             pnl_show = round(realized + u_delta, 2)
             base = round(float(wallet_equity_usd) - pnl_show, 2)
             if base <= 1e-6:

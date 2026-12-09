@@ -524,9 +524,7 @@
       if (!p) continue;
       const base = Number(summary[`wallet_equity_${key}_baseline`] ?? 0);
       const realized = periodRealizedUsd(p);
-      const u0 = periodUnrealOpenUsd(summary, p, key, openMap);
-      const uDelta = Math.round((uNow - u0) * 100) / 100;
-      const live = Math.round((realized + uDelta) * 100) / 100;
+      const live = Math.round((realized + uNow) * 100) / 100;
       p.pnl_usd = live;
       const denom = eq - live;
       p.return_pct =
@@ -535,7 +533,7 @@
           : base > 0
             ? Math.round((10000 * live) / base) / 100
             : 0;
-      p.unrealised_pnl_usd = uDelta;
+      p.unrealised_pnl_usd = Math.round(uNow * 100) / 100;
     }
     if (perfKey === "nb1_performance" && perf.total) {
       const closed = Number(summary.nb1_pnl_closed ?? periodRealizedUsd(perf.total));

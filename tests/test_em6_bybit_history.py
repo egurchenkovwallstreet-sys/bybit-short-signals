@@ -274,7 +274,7 @@ class TestEm6ClosedHistory(unittest.TestCase):
         self.assertEqual(perf["total"]["pnl_usd"], 60.0)
         self.assertEqual(perf["total"]["session_pnl_usd"], 60.0)
 
-    def test_performance_calendar_includes_unrealized_delta(self) -> None:
+    def test_performance_calendar_includes_current_unrealized(self) -> None:
         closed = [
             {
                 "closed_at": 2_000_000,
