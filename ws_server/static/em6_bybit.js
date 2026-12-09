@@ -78,6 +78,8 @@
   const BOARD_STABLE_LIST_KEYS = [
     "candidates",
     "candidate_columns",
+    "opposite_candidates",
+    "opposite_candidate_columns",
     "triple_stoch_candidates",
     "triple_stoch_columns",
     "quad_stoch_candidates",
@@ -969,6 +971,8 @@
       wm === "nb1_h1_ema200_slope" ||
       wm === "nb1_m30_ema200_slope" ||
       wm === "nb1_price_move_6h" ||
+      wm === "nb1_opposite_pretender" ||
+      ph === "nb1_opposite_pretender" ||
       col.includes("NB3") ||
       c.pending === true ||
       (c.nw_out != null && c.nw_out !== 0) ||
@@ -2084,8 +2088,21 @@
     });
   }
 
+  function ensureOppositeCandGridPanels() {
+    const grid = document.getElementById("em6b-opposite-candidates-grid");
+    if (!grid || grid.querySelector("[data-cand-panel]")) return;
+    patchCandGridPanels(
+      [
+        { label: "поз. LONG · претенд. SHORT", candidates: [] },
+        { label: "поз. SHORT · претенд. LONG", candidates: [] },
+      ],
+      grid
+    );
+  }
+
   function initEm6BoardShells() {
     ensureCandGridFourPanels();
+    ensureOppositeCandGridPanels();
   }
 
   function renderMtfStochPanels(gridId, titleId, statusId, data, opts) {
