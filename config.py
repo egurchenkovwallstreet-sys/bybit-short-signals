@@ -102,7 +102,7 @@ EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS = _env_float(
 EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT = _env_float("EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT", 2.0)
 # Претендент: исключить, если close пересёк линию NW smoother > N раз за lookback.
 EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS = _env_float(
-    "EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS", 12.0
+    "EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS", 6.0
 )
 EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT = _env_int("EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT", 4)
 # Legacy EMA200 M30 slope (не watch).
