@@ -1,4 +1,4 @@
-"""BE+ hold zone: no exchange trailing between +10% and +20% ROE."""
+"""BE+ hold zone: no exchange trailing between BE+ arm and trail arm ROE."""
 
 from __future__ import annotations
 
@@ -37,7 +37,11 @@ class TestEm6BePlusHoldZone(unittest.TestCase):
     def test_hold_zone_when_be_armed_below_trail_arm(self) -> None:
         live = self._live()
         self.assertTrue(Em6BybitStrategy._nw_in_be_plus_hold_zone(live, 12.0))
-        self.assertFalse(Em6BybitStrategy._nw_in_be_plus_hold_zone(live, 20.0))
+        self.assertFalse(
+            Em6BybitStrategy._nw_in_be_plus_hold_zone(
+                live, config.em6_bybit_smoother_trail_arm_roe()
+            )
+        )
 
     def test_trailing_redirected_to_fixed_sl_in_hold_zone(self) -> None:
         strat = Em6BybitStrategy.__new__(Em6BybitStrategy)

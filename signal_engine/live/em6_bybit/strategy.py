@@ -748,7 +748,7 @@ class Em6BybitStrategy:
             live.be_plus_armed
             and config.em6_bybit_use_nw_smoother()
             and float(row.get("max_roe") or 0) + 1e-6
-            < config.em6_bybit_trail_be_arm_roe()
+            < config.em6_bybit_smoother_trail_arm_roe()
         ):
             self._clear_local_trail_state_for_be_plus_hold(live)
         self._try_relink_e6b_order(live)
@@ -1352,12 +1352,12 @@ class Em6BybitStrategy:
 
     @staticmethod
     def _nw_in_be_plus_hold_zone(live: LiveOpen, max_roe: float) -> bool:
-        """После +10% ROE и до +20%: только фикс. BE+ net, без биржевого trailing."""
+        """После BE+ и до порога трейла: только фикс. SL +2% net, без биржевого trailing."""
         if not config.em6_bybit_use_nw_smoother():
             return False
         if not live.be_plus_armed:
             return False
-        return max_roe + 1e-6 < config.em6_bybit_trail_be_arm_roe()
+        return max_roe + 1e-6 < config.em6_bybit_smoother_trail_arm_roe()
 
     def _exchange_sl_weaker_than_be_plus_floor(
         self,
@@ -1503,11 +1503,7 @@ class Em6BybitStrategy:
         """max ROE ≥ arm: SL-пол +2% net (NW) или trail+пол (legacy)."""
         if live.be_plus_armed:
             return
-        arm_roe = (
-            config.em6_bybit_smoother_trail_arm_roe()
-            if config.em6_bybit_use_nw_smoother()
-            else config.em6_bybit_be_plus_arm_roe()
-        )
+        arm_roe = config.em6_bybit_be_plus_arm_roe()
         if max_roe + 1e-6 < arm_roe:
             return
         ref = ref_price if ref_price > 0 else self._ref_price(live, state)
@@ -1601,12 +1597,12 @@ class Em6BybitStrategy:
         ref_price: float,
         max_roe: float,
     ) -> None:
-        """Между +10% и +20% ROE: на бирже только фикс. BE+ net, без трейла."""
+        """Между BE+ (+12%) и трейлом (+25%): на бирже только фикс. SL +2% net."""
         if not config.em6_bybit_use_nw_smoother():
             return
         if not live.be_plus_armed or live.be_plus_stop_price <= 0:
             return
-        if max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
+        if max_roe + 1e-6 >= config.em6_bybit_smoother_trail_arm_roe():
             return
         pos = exchange_pos or {}
         ex_sl = float(pos.get("stop_loss") or 0)
