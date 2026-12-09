@@ -4,6 +4,7 @@ import unittest
 
 from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import (
     apply_h1_ema200_to_chart_pack,
+    filter_nw_arrows_by_h1_ema200_history,
     h1_ema200_arrow_allowed_side,
     h1_ema200_permits_arrow_side,
 )
@@ -30,16 +31,36 @@ class TestH1Ema200ArrowGate(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(meta["nb1_reason"], "h1_ema200_blocks_short")
 
-    def test_chart_pack_filters_arrows(self) -> None:
+    def test_chart_pack_filters_arrows_by_h1_history(self) -> None:
+        closes = self._closes_above_ema200()
+        stamps = [i * 3_600_000 for i in range(len(closes))]
+        bar_ts = stamps[-1]
         pack = {
             "arrows": [
-                {"side": "long", "bar_ts": 1},
-                {"side": "short", "bar_ts": 2},
+                {"side": "long", "bar_ts": bar_ts},
+                {"side": "short", "bar_ts": bar_ts},
             ]
         }
-        out = apply_h1_ema200_to_chart_pack(pack, self._closes_above_ema200())
+        out = apply_h1_ema200_to_chart_pack(pack, closes, stamps, "60", now_ms=bar_ts + 3_600_000)
         self.assertEqual(len(out["arrows"]), 1)
         self.assertEqual(out["arrows"][0]["side"], "long")
+
+    def test_history_keeps_short_in_short_regime_segment(self) -> None:
+        closes = self._closes_below_ema200()
+        stamps = [i * 3_600_000 for i in range(len(closes))]
+        bar_ts = stamps[-1]
+        filtered = filter_nw_arrows_by_h1_ema200_history(
+            [
+                {"side": "long", "bar_ts": bar_ts},
+                {"side": "short", "bar_ts": bar_ts},
+            ],
+            closes,
+            stamps,
+            "60",
+        )
+        sides = {a["side"] for a in filtered}
+        self.assertIn("short", sides)
+        self.assertNotIn("long", sides)
 
 
 if __name__ == "__main__":

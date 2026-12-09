@@ -123,8 +123,6 @@ async def em6_bybit_nw_chart(
         apply_h1_ema200_to_chart_pack,
     )
     from signal_engine.live.em6_bybit.nw_chart import build_nw_chart
-    from signal_engine.state import Bar
-    from signal_engine.swing_highs import closed_bars
 
     hub: Hub = app.state.hub
     now_ms = int(time.time() * 1000)
@@ -177,6 +175,7 @@ async def em6_bybit_nw_chart(
 
     filter_arrows_h1 = iv in H1_EMA200_ARROW_CHART_INTERVALS
     closes_h1: list[float] = []
+    stamps_h1: list[int] = []
     if filter_arrows_h1:
         lim_h1 = min(max(H1_MIN_BARS, config.em6_bybit_nw_kline_limit()), 1000)
         key_h1 = (sym, "60")
@@ -200,21 +199,9 @@ async def em6_bybit_nw_chart(
             elif cached_h1:
                 candles_h1 = cached_h1[-lim_h1:] if len(cached_h1) > lim_h1 else list(cached_h1)
 
-        if candles_h1:
-            bars_h1 = [
-                Bar(
-                    int(c.get("timestamp") or 0),
-                    float(c.get("close") or 0),
-                    float(c.get("high") or c.get("close") or 0),
-                    float(c.get("low") or c.get("close") or 0),
-                    float(c.get("close") or 0),
-                    0.0,
-                )
-                for c in candles_h1
-            ]
-            closed_h1 = closed_bars(bars_h1, "60", now_ms)
-            if len(closed_h1) >= H1_MIN_BARS:
-                closes_h1 = [b.close for b in closed_h1]
+        if len(candles_h1) >= H1_MIN_BARS:
+            closes_h1 = [float(c.get("close") or 0) for c in candles_h1]
+            stamps_h1 = [int(c.get("timestamp") or 0) for c in candles_h1]
 
     def _pack() -> dict[str, Any]:
         pack = build_nw_chart(closes, stamps)
@@ -222,8 +209,10 @@ async def em6_bybit_nw_chart(
         pack["interval"] = iv
         if not filter_arrows_h1:
             return pack
-        if closes_h1:
-            return apply_h1_ema200_to_chart_pack(pack, closes_h1)
+        if closes_h1 and stamps_h1:
+            return apply_h1_ema200_to_chart_pack(
+                pack, closes_h1, stamps_h1, iv, now_ms=now_ms
+            )
         pack["arrows"] = []
         pack["h1_ema200"] = {"nb1_reason": "h1_ema200_warmup"}
         return pack

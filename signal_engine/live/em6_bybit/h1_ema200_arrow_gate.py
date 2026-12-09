@@ -94,16 +94,76 @@ def filter_nw_arrows_by_h1_ema200(
     return [a for a in arrows if str(a.get("side")) == allowed]
 
 
+def h1_ema200_regime_at_ms(
+    closes_h1: list[float],
+    stamps_h1: list[int],
+    at_ms: int,
+) -> Side | None:
+    """Режим на момент at_ms: последняя закрытая 1h к этому времени."""
+    if len(closes_h1) != len(stamps_h1) or not closes_h1:
+        return None
+    bars = [
+        Bar(stamps_h1[i], closes_h1[i], closes_h1[i], closes_h1[i], closes_h1[i], 0.0)
+        for i in range(len(closes_h1))
+    ]
+    closed = closed_bars(bars, H1_INTERVAL, int(at_ms))
+    if len(closed) < H1_MIN_BARS:
+        return None
+    c_list = [b.close for b in closed]
+    allowed, _ = h1_ema200_arrow_allowed_side(c_list)
+    return allowed
+
+
+def filter_nw_arrows_by_h1_ema200_history(
+    arrows: list[dict[str, Any]],
+    closes_h1: list[float],
+    stamps_h1: list[int],
+    chart_interval: str,
+) -> list[dict[str, Any]]:
+    """Long-стрелка только там, где на 1h close > EMA200; short — где ниже."""
+    from signal_engine.live.em6_bybit.rest_nw_universe import _bar_step_ms
+
+    step = _bar_step_ms(chart_interval)
+    kept: list[dict[str, Any]] = []
+    for a in arrows:
+        side = str(a.get("side") or "")
+        bar_ts = int(a.get("bar_ts") or 0)
+        if side not in ("long", "short") or bar_ts <= 0:
+            continue
+        regime = h1_ema200_regime_at_ms(closes_h1, stamps_h1, bar_ts + step)
+        if regime is not None and side == regime:
+            kept.append(a)
+    return kept
+
+
 def apply_h1_ema200_to_chart_pack(
     pack: dict[str, Any],
     closes_h1: list[float],
+    stamps_h1: list[int],
+    chart_interval: str,
+    *,
+    now_ms: int | None = None,
 ) -> dict[str, Any]:
     out = dict(pack)
-    allowed, meta = h1_ema200_arrow_allowed_side(closes_h1)
-    out["arrows"] = filter_nw_arrows_by_h1_ema200(
-        list(out.get("arrows") or []),
-        allowed,
+    arrows = list(out.get("arrows") or [])
+    out["arrows"] = filter_nw_arrows_by_h1_ema200_history(
+        arrows, closes_h1, stamps_h1, chart_interval
+    )
+    bars = [
+        Bar(stamps_h1[i], closes_h1[i], closes_h1[i], closes_h1[i], closes_h1[i], 0.0)
+        for i in range(len(closes_h1))
+    ]
+    at = (
+        int(now_ms)
+        if now_ms is not None
+        else (int(stamps_h1[-1]) + 3_600_000 if stamps_h1 else 0)
+    )
+    closed = closed_bars(bars, H1_INTERVAL, at)
+    c_now = [b.close for b in closed] if len(closed) >= H1_MIN_BARS else []
+    allowed_now, meta = (
+        h1_ema200_arrow_allowed_side(c_now) if c_now else (None, {"nb1_reason": "h1_ema200_warmup"})
     )
     out["h1_ema200"] = meta
-    out["h1_ema200_allowed_side"] = allowed
+    out["h1_ema200_allowed_side"] = allowed_now
+    out["h1_ema200_filter"] = "per_bar_history"
     return out
