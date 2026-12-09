@@ -185,7 +185,7 @@ def scan_unified_watch_universe(
             )
             continue
         chop_block, chop_meta = nb1_nw_chop_blocked(
-            c15_list, i15, interval=stoch_iv
+            c15_list, i15, interval=stoch_iv, side=expected
         )
         if chop_block:
             log.debug(

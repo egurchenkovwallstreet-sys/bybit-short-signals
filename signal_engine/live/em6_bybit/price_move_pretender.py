@@ -142,7 +142,9 @@ def verify_nb1_price_move_pretender_http(
         meta["nb1_reason"] = "m30_nw_side_mismatch"
         meta["expected_side"] = nw_side
         return False, meta
-    chop_block, chop_meta = nb1_nw_chop_blocked(c15_list, i15, interval=stoch_iv)
+    chop_block, chop_meta = nb1_nw_chop_blocked(
+        c15_list, i15, interval=stoch_iv, side=side
+    )
     meta.update(chop_meta)
     if chop_block:
         meta["nb1_reason"] = "nw_chop"
