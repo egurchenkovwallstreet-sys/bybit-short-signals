@@ -4250,7 +4250,7 @@
     if (loadSeq !== chartLoadSeq || !ov || !chartApi || !chartSeries) return;
     const lineTitle = ov.repaint
       ? `NW ${chartTfLabel(iv)} repaint`
-      : `NW ${chartTfLabel(iv)}`;
+      : `NW ${chartTfLabel(iv)} (как вход)`;
     if (!nwSmootherSeries) {
       nwSmootherSeries = chartApi.addLineSeries({
         color: NW_SMOOTHER_LINE_COLOR,

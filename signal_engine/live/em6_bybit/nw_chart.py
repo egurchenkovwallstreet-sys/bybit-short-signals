@@ -17,7 +17,8 @@ def build_nw_chart(
 ) -> dict[str, Any]:
     h = config.em6_bybit_nw_bandwidth()
     window = config.em6_bybit_nw_window()
-    repaint = config.em6_bybit_nw_use_repaint()
+    # Как вход NB1: endpoint на закрытых барах (не repaint).
+    repaint = config.em6_bybit_nw_entry_repaint()
     import numpy as np
 
     arr = np.asarray(closes, dtype=float)

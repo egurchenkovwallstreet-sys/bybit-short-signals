@@ -357,7 +357,7 @@ def em6_bybit_nw_use_repaint() -> bool:
 
 
 def em6_bybit_nw_entry_repaint() -> bool:
-    """Вход/скан: endpoint на закрытом баре (без repaint). График — em6_bybit_nw_use_repaint()."""
+    """Вход/скан и график NW: endpoint на закрытом баре (без repaint)."""
     return False
 
 

@@ -109,7 +109,7 @@ async def em6_bybit_nw_chart(
     days: int = 0,
     interval: str = "60",
 ) -> dict[str, Any]:
-    """Линия NW Smoothers (repaint как Vela) и стрелки по закрытым барам ТФ."""
+    """Линия NW smoother (endpoint, как вход бота) и стрелки по барам ТФ."""
     sym = symbol.strip().upper()
     if not sym.endswith("USDT") or not re.match(r"^[A-Z0-9]+USDT$", sym):
         raise HTTPException(400, "symbol")
