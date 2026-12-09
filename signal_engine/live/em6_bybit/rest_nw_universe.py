@@ -662,43 +662,25 @@ def _nb1_entry_on_arrow_tf(
     pack_arrow: tuple[list[float], list[int], list[float], list[float]],
     pret_meta: dict[str, Any],
 ) -> tuple[NwArrowSignal | None, str | None]:
-    """NW-стрелка на последнем закрытом баре arrow_iv (претендент уже проверен)."""
-    s_closes, s_stamps, s_highs, s_lows = pack15
-    a_closes, a_stamps, a_highs, a_lows = pack_arrow
-    a_bars = [
-        Bar(a_stamps[i], a_closes[i], a_highs[i], a_lows[i], a_closes[i], 0.0)
-        for i in range(len(a_closes))
-    ]
-    a_closed = closed_bars(a_bars, arrow_iv, now_ms)
-    if not a_closed:
-        return None, "entry_arrow_warmup"
-    ah = [b.high for b in a_closed]
-    al = [b.low for b in a_closed]
-    ac = [b.close for b in a_closed]
-    bar_ts = int(a_closed[-1].timestamp)
+    """NB1: пробой NW smoother на M30 + close ниже/выше (претендент уже проверен)."""
+    from signal_engine.live.em6_bybit.m30_nw_break_entry import (
+        M30_INTERVAL,
+        nw_m30_break_entry_signal,
+    )
+
+    if str(arrow_iv).strip() != M30_INTERVAL:
+        return None, "entry_requires_m30"
     prefill = dict(pret_meta)
-    prefill["stoch_kd_entry_required"] = False
-    prefill["stoch_ok"] = True
-    prefill["signal_tf"] = stoch_iv
-    prefill["entry_kd_tf"] = arrow_iv
-    sig = nw_last_closed_arrow_signal(
+    prefill.setdefault("watch_mode", (cand.entry_filters or {}).get("watch_mode"))
+    sig = nw_m30_break_entry_signal(
         cand.symbol,
         now_ms,
         required_side=cand.side,
-        stoch_interval=stoch_iv,
-        stoch_closes=s_closes,
-        stoch_timestamps=s_stamps,
-        stoch_highs=s_highs,
-        stoch_lows=s_lows,
-        arrow_interval=arrow_iv,
-        arrow_closes=a_closes,
-        arrow_timestamps=a_stamps,
-        arrow_highs=a_highs,
-        arrow_lows=a_lows,
-        stoch_prefill=prefill,
+        pack30=pack_arrow,
+        prefill=prefill,
     )
     if sig is None:
-        return None, f"no_{arrow_iv}m_arrow"
+        return None, "no_m30_nw_break"
     return sig, None
 
 
@@ -710,7 +692,7 @@ def scan_stoch_entries_for_watch(
     arrow_interval: str | None = None,
     use_watch_stoch_prefill: bool = False,
 ) -> tuple[list[NwArrowSignal], dict[str, Any]]:
-    """Entry scan: повтор M30 претендента + NW на закрытом M15."""
+    """Entry scan: повтор претендента + пробой NW M30 (close по сторону)."""
     import time as _time
 
     from signal_engine.live.em6_bybit.em6_scan_schedule import entry_arrow_bar_open_ms
@@ -744,7 +726,7 @@ def scan_stoch_entries_for_watch(
     stoch_iv = config.em6_bybit_entry_interval()
     need = config.em6_bybit_nw_kline_limit()
     log.info(
-        "em6 entry scan start: %s symbols (M%s arrow)",
+        "em6 entry scan start: %s symbols (M%s NW break)",
         len(watch),
         scan_iv,
     )

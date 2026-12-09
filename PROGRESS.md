@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-09 — NB1: вход M30 NW break + close; entry-scan on
+
+- `m30_nw_break_entry.py`; `EM6_BYBIT_ENTRY_ARROW_INTERVAL=30`, `NB1_ENTRY_SCAN_ENABLED=1`.
+
 ### 2026-12-09 — NB1: veto претендента при >5 пересечений NW smoother за 12h
 
 - `nw_smoother_chop.py` на M15 close vs NW line.

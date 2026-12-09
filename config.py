@@ -92,7 +92,7 @@ EM6_BYBIT_ENABLED = _env("EM6_BYBIT_ENABLED", "0")
 # NB1: watch + UI при EM6_BYBIT_ENABLED=1; рыночные входы — только при TRADING=1 (выходы/стопы всегда).
 EM6_BYBIT_TRADING = _env_int("EM6_BYBIT_TRADING", 0)
 # NB1 entry-scan / рыночные входы (watch работает отдельно). 0 = только претенденты.
-EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED = _env_int("EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED", 0)
+EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED = _env_int("EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED", 1)
 # Претендент: |Δ close| за lookback часов ≥ min % на entry TF (M15) → long / short.
 EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS = _env_float(
     "EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS", 6.0
@@ -148,16 +148,16 @@ EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)
 EM6_BYBIT_NW_MAE_LEN = _env_int("EM6_BYBIT_NW_MAE_LEN", 499)
 EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
-# Флэт M15; стох watch M30; NW-стрелка входа NB1 на M15.
+# Флэт M15; watch price-move; вход NB1 — пробой NW на M30.
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
-EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "15")
+EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "30")
 EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL = _env("EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL", "30")
 EM6_BYBIT_NB1_STOCH_LONG_MAX = _env_float("EM6_BYBIT_NB1_STOCH_LONG_MAX", 25.0)
 EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0)
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261209-price-move-6h-2pct-nwchop5-12h-pretender-entry-paused",
+    "nb1-20261209-price-move-6h-2pct-nwchop5-12h-m30nw-break-entry",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(

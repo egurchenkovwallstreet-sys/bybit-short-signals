@@ -61,19 +61,17 @@
 
 **Код:** `price_move_pretender.py`, `unified_watch.py`.
 
-**Вход NB1 (временно):** `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=0` — только watch/претенденты; новые правила входа — отдельно.
+**Вход NB1:** `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=1` (нужен ещё `EM6_BYBIT_TRADING=1`).
 
 ## 3. Вход NB1 (лёгкий скан)
 
-**Пауза:** entry-scan выключен (`EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=0`), пока не заданы новые правила входа.
-
-- **M15:** после закрытия M15, **≥ 10 с** settle (`EM6_BYBIT_ENTRY_M5_SETTLE_MS`), entry-scan **NW-стрелка** на последней закрытой **M15** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=15`) — *legacy, при включении scan*.
-- Символы из watch; **на входе повтор** претендента O2+O3; **K/D не смотрим**; **`entry_arrow_bars_ago = 0`**.
+- **M30:** после закрытия M30, **≥ 10 с** settle (`EM6_BYBIT_ENTRY_M5_SETTLE_MS`), entry-scan: **пробой NW smoother** вниз/вверх и **close** ниже/выше линии на последней закрытой **M30** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=30`).
+- Символы из watch; **на входе повтор** претендента O2–O4; сторона сигнала = сторона претендента; **`entry_arrow_bars_ago = 0`**.
 - Сигнал действителен **5 мин** после close M15 (`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`).
 - Рыночный вход → audit в SQLite → **трейл на бирже** (§4).
 - `EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=0`.
 
-**Код:** `scan_stoch_entries_for_watch` + `verify_nb1_entry_pretender_http`.
+**Код:** `scan_stoch_entries_for_watch`, `m30_nw_break_entry.py`, `verify_nb1_price_move_pretender_http`.
 
 **Снимок входа v4:** при OPEN (async) — `entry_context_v4` в `em6_bybit_entry_research`: **20** закрытых баров на **M5/M15/M30/1h/4h** (OHLC, turnover, NW, стох K/D, EMA20/60/200, RSI14, объём vs среднее, RS vs BTC), плюс **BTC** по тем же TF и **рынок** (альты, funding top-30). Параметр `EM6_BYBIT_ENTRY_CONTEXT_V4_BARS` (дефолт 20).
 
