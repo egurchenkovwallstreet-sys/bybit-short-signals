@@ -102,7 +102,7 @@ EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT = _env_float("EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT"
 EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS = _env_float(
     "EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS", 12.0
 )
-EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT = _env_int("EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT", 5)
+EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT = _env_int("EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT", 4)
 # Legacy EMA200 M30 slope (не watch).
 EM6_BYBIT_M30_EMA200_SLOPE_LOOKBACK_BARS = _env_int(
     "EM6_BYBIT_M30_EMA200_SLOPE_LOOKBACK_BARS", 10
@@ -157,7 +157,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261209-price-move-6h-2pct-nwchop5-12h-m30nw-break-entry",
+    "nb1-20261209-price-move-6h-2pct-nwchop4-12h-m30nw-break-entry",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(

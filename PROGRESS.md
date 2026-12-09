@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-09 — NB1: veto «пила» NW — макс. 4 пересечения за 12h (было 5)
+
+- `EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT` default 4; bump `ENTRY_RULES_VERSION`.
+
 ### 2026-12-09 — NB1: вход M30 NW break + close; entry-scan on
 
 - `m30_nw_break_entry.py`; `EM6_BYBIT_ENTRY_ARROW_INTERVAL=30`, `NB1_ENTRY_SCAN_ENABLED=1`.

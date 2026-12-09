@@ -36,17 +36,17 @@ class TestNwSmootherChop(unittest.TestCase):
     @patch("signal_engine.live.em6_bybit.nw_smoother_chop.count_nw_smoother_price_crosses")
     @patch("signal_engine.live.em6_bybit.nw_smoother_chop.config")
     def test_blocked_when_over_max(self, mock_cfg: MagicMock, mock_count: MagicMock) -> None:
-        mock_cfg.em6_bybit_nb1_nw_cross_max_count.return_value = 5
-        mock_count.return_value = (6, {"nw_cross_count": 6})
+        mock_cfg.em6_bybit_nb1_nw_cross_max_count.return_value = 4
+        mock_count.return_value = (5, {"nw_cross_count": 5})
         blocked, meta = nb1_nw_chop_blocked([100.0] * 100, 99, interval="15")
         self.assertTrue(blocked)
         self.assertEqual(meta.get("nb1_reason"), "nw_chop")
 
     @patch("signal_engine.live.em6_bybit.nw_smoother_chop.count_nw_smoother_price_crosses")
     @patch("signal_engine.live.em6_bybit.nw_smoother_chop.config")
-    def test_ok_at_five_crosses(self, mock_cfg: MagicMock, mock_count: MagicMock) -> None:
-        mock_cfg.em6_bybit_nb1_nw_cross_max_count.return_value = 5
-        mock_count.return_value = (5, {"nw_cross_count": 5})
+    def test_ok_at_max_crosses(self, mock_cfg: MagicMock, mock_count: MagicMock) -> None:
+        mock_cfg.em6_bybit_nb1_nw_cross_max_count.return_value = 4
+        mock_count.return_value = (4, {"nw_cross_count": 4})
         blocked, _ = nb1_nw_chop_blocked([100.0] * 100, 99, interval="15")
         self.assertFalse(blocked)
 
