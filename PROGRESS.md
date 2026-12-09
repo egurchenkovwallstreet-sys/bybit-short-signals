@@ -6,6 +6,11 @@
 
 ---
 
+### 2026-12-09 — График НВ: оверлей до конца paint; watch-scan off + без prefetch претендентов
+
+- `EM6_BYBIT_NB1_WATCH_SCAN_ENABLED=0` на VPS; UI — только свечи открытой карточки/позиций.
+- `chartFullPaintActive` до завершения NW overlay; не refresh при скрытом графике.
+
 ### 2026-12-09 — NB1: veto «пила» NW — макс. 4 пересечения за 12h (было 5)
 
 - `EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT` default 4; bump `ENTRY_RULES_VERSION`.

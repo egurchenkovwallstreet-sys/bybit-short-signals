@@ -2815,19 +2815,10 @@
       ),
     ];
     const openSet = new Set(openSyms);
-    const candSyms = collectPrefetchCandidateSymbols(data).filter(
-      (s) => !openSet.has(s)
-    );
-
     const warm = !!refreshStale;
     for (const sym of openSyms) {
       for (const iv of NW_TF_PREFETCH) {
         enqueueCandlePrefetch(sym, iv, 0, warm);
-      }
-    }
-    for (const sym of candSyms) {
-      for (const iv of NW_TF_PREFETCH) {
-        enqueueCandlePrefetch(sym, iv, 1, warm);
       }
     }
     if (selectedChartSymbol) {
@@ -2850,8 +2841,10 @@
     if (prefetchWarmTimer) return;
     prefetchWarmTimer = setInterval(() => {
       const view = document.getElementById("view-em6-bybit");
-      if (!view || view.hidden || !lastData) return;
-      scheduleEm6CandlePrefetch(lastData, { refreshStale: true });
+      if (!view || view.hidden || !lastData || !selectedChartSymbol) return;
+      for (const iv of NW_TF_PREFETCH) {
+        enqueueCandlePrefetch(selectedChartSymbol, iv, 0, true);
+      }
     }, CANDLE_CACHE_STALE_MS);
   }
 
@@ -3835,7 +3828,16 @@
   }
 
   async function refreshChartCandlesOnly() {
-    if (!selectedChartSymbol || !chartSeries || chartFullPaintActive) return;
+    const chartWrap = document.getElementById("em6b-chart-wrap");
+    if (
+      !selectedChartSymbol ||
+      !chartSeries ||
+      chartFullPaintActive ||
+      !chartWrap ||
+      chartWrap.hidden
+    ) {
+      return;
+    }
     const loadSeq = chartLoadSeq;
     const prevLen = lastCandleBars.length;
     const bars = await fetchCandles(selectedChartSymbol, chartInterval, false);
@@ -4284,7 +4286,11 @@
     const ov = await fetchNwOverlay(symbol, iv);
     nwOverlayFetchedAt = now;
     nwOverlayCacheKey = cacheKey;
-    if (loadSeq !== chartLoadSeq || !ov || !chartApi || !chartSeries) return;
+    if (loadSeq !== chartLoadSeq || !chartApi || !chartSeries) return;
+    if (!ov) {
+      syncChartMarkers();
+      return;
+    }
     const lineTitle = ov.repaint
       ? `NW ${chartTfLabel(iv)} repaint`
       : `NW ${chartTfLabel(iv)} (как вход)`;
@@ -4623,8 +4629,6 @@
     }
     syncEntryVerticalLine();
 
-    finishChartFullPaint(loadSeq);
-
     if (nwOverlayPending) {
       void applyNwSmootherOverlay(
         plotBars,
@@ -4632,7 +4636,9 @@
         chartInterval,
         loadSeq,
         forceRefresh || resetView
-      );
+      ).finally(() => finishChartFullPaint(loadSeq));
+    } else {
+      finishChartFullPaint(loadSeq);
     }
   }
 

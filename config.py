@@ -93,6 +93,8 @@ EM6_BYBIT_ENABLED = _env("EM6_BYBIT_ENABLED", "0")
 EM6_BYBIT_TRADING = _env_int("EM6_BYBIT_TRADING", 0)
 # NB1 entry-scan / рыночные входы (watch работает отдельно). 0 = только претенденты.
 EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED = _env_int("EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED", 1)
+# Watch-scan: REST klines по топ-N для списка претендентов. 0 = не крутить (список заморожен).
+EM6_BYBIT_NB1_WATCH_SCAN_ENABLED = _env_int("EM6_BYBIT_NB1_WATCH_SCAN_ENABLED", 1)
 # Претендент: |Δ close| за lookback часов ≥ min % на entry TF (M15) → long / short.
 EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS = _env_float(
     "EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS", 6.0
@@ -125,6 +127,10 @@ def em6_bybit_trading_enabled() -> bool:
 
 def em6_bybit_nb1_entry_scan_enabled() -> bool:
     return int(EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED) != 0
+
+
+def em6_bybit_nb1_watch_scan_enabled() -> bool:
+    return int(EM6_BYBIT_NB1_WATCH_SCAN_ENABLED) != 0
 
 
 def em6_bybit_nb1_entry_allowed() -> bool:

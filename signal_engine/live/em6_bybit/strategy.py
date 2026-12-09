@@ -3516,6 +3516,8 @@ class Em6BybitStrategy:
     def _schedule_watch_scan_if_slot(
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
+        if not config.em6_bybit_nb1_watch_scan_enabled():
+            return
         if not self.broker.configured():
             return
         gap = config.em6_bybit_watch_scan_ms()
@@ -4635,6 +4637,7 @@ class Em6BybitStrategy:
                 "nb3_trading_enabled": config.em6_nb3_trading_enabled(),
                 "bybit_trading_enabled": config.em6_bybit_trading_enabled(),
                 "nb1_entry_scan_enabled": config.em6_bybit_nb1_entry_scan_enabled(),
+                "nb1_watch_scan_enabled": config.em6_bybit_nb1_watch_scan_enabled(),
                 "nb1_entry_allowed": config.em6_bybit_nb1_entry_allowed(),
                 "nb2_entry_arrow_interval": config.em6_nb2_entry_arrow_interval()
                 if config.em6_nb2_enabled()
