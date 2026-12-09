@@ -9,7 +9,10 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
-from signal_engine.live.em6_bybit.nb1_m30_pretender import m30_stoch_watch_side
+from signal_engine.live.em6_bybit.nb1_m30_pretender import (
+    m30_ema100_entry_ok,
+    m30_stoch_watch_side,
+)
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
@@ -175,10 +178,19 @@ def scan_unified_watch_universe(
         expected = m30_stoch_watch_side(d30)
         if expected is None:
             continue
+        ema_ok, ema_meta = m30_ema100_entry_ok(expected, c30_list)
+        if not ema_ok:
+            log.debug(
+                "em6 nb1 skip %s: %s",
+                sym,
+                ema_meta.get("nb1_reason"),
+            )
+            continue
         pret_meta = {
             "nb1_ok": True,
             "watch_mode": "nb1_m30_pretender",
             "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+            **ema_meta,
         }
         filt = _watch_filt(
             sym,

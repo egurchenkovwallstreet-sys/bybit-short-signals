@@ -1,10 +1,11 @@
-"""Претендент NB1: флэт M15 + стох M30 (25/75), без EMA / без NW 1h."""
+"""Претендент NB1: флэт M15 + стох M30 (25/75) + EMA100 M30 по стороне."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import config
+from signal_engine.indicators import ema
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
@@ -28,13 +29,54 @@ def m30_stoch_watch_side(stoch_d: float | None) -> Side | None:
     return None
 
 
+def m30_ema100_entry_ok(
+    side: Side,
+    closes: list[float],
+) -> tuple[bool, dict[str, Any]]:
+    """Long: close > EMA100 и EMA100 растёт; short: close < EMA100 и EMA100 падает."""
+    meta: dict[str, Any] = {}
+    if len(closes) < 102:
+        meta["nb1_reason"] = "m30_ema100_warmup"
+        return False, meta
+    e100 = ema(closes, 100)
+    i = len(closes) - 1
+    cur, prev = e100[i], e100[i - 1]
+    if cur is None or prev is None:
+        meta["nb1_reason"] = "m30_ema100_warmup"
+        return False, meta
+    close = float(closes[i])
+    fc, fp = float(cur), float(prev)
+    meta.update(
+        {
+            "ema100_m30": round(fc, 8),
+            "ema100_m30_prev": round(fp, 8),
+            "close_m30": round(close, 8),
+        }
+    )
+    if side == "long":
+        if close <= fc + 1e-12:
+            meta["nb1_reason"] = "m30_long_below_ema100"
+            return False, meta
+        if fc <= fp + 1e-12:
+            meta["nb1_reason"] = "m30_ema100_not_rising"
+            return False, meta
+    else:
+        if close >= fc - 1e-12:
+            meta["nb1_reason"] = "m30_short_above_ema100"
+            return False, meta
+        if fc >= fp - 1e-12:
+            meta["nb1_reason"] = "m30_ema100_not_falling"
+            return False, meta
+    return True, meta
+
+
 def verify_nb1_entry_pretender_http(
     http: Any,
     symbol: str,
     side: Side,
     now_ms: int,
 ) -> tuple[bool, dict[str, Any]]:
-    """Повтор на входе: флэт M15 ≤7% / 6h + M30 %D в зоне 25/75 под сторону."""
+    """Повтор на входе: флэт M15 + M30 стох 25/75 + EMA100 M30 по стороне."""
     stoch_iv = config.em6_bybit_entry_interval()
     watch_iv = config.em6_bybit_nb1_watch_stoch_interval()
     need = max(config.em6_bybit_nw_kline_limit(), 260)
@@ -89,6 +131,10 @@ def verify_nb1_entry_pretender_http(
         return False, meta
     if zone_side != side:
         meta["nb1_reason"] = "m30_side_mismatch"
+        return False, meta
+    ema_ok, ema_meta = m30_ema100_entry_ok(side, c30_list)
+    meta.update(ema_meta)
+    if not ema_ok:
         return False, meta
     meta["nb1_ok"] = True
     meta["nb1_reason"] = "ok"

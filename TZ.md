@@ -56,14 +56,15 @@
 | O1 | Топ **`EM6_BYBIT_NW_UNIVERSE_TOP`** (400), **`turnover24h ≥ 1M USDT`**. |
 | O2 | **Не флэт** M15: **6h**, диапазон **≤ 7%** (`EM6_BYBIT_FLAT_MAX_RANGE_PCT`). |
 | O3 | **Стох %D M30** (`EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL`): long **≤ 25**, short **≥ 75**. |
-| O4 | NW на **1h** для watch **не** требуется. EMA-фильтры **сняты**. |
+| O4 | NW на **1h** для watch **не** требуется. |
+| O5 | **EMA100 M30:** long — close **выше** EMA100 и EMA100 **растёт**; short — close **ниже** и EMA100 **падает** (последняя закрытая M30). |
 
 **Код:** `nb1_m30_pretender.py`, `unified_watch.py`.
 
 ## 3. Вход NB1 (лёгкий скан)
 
 - **M15:** после закрытия M15, **≥ 10 с** settle (`EM6_BYBIT_ENTRY_M5_SETTLE_MS`), entry-scan **NW-стрелка** на последней закрытой **M15** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=15`).
-- Символы из watch; **на входе повтор:** флэт M15 + M30 в зоне; **K/D не смотрим**; **`entry_arrow_bars_ago = 0`**.
+- Символы из watch; **на входе повтор:** флэт M15 + M30 стох + **EMA100 M30**; **K/D не смотрим**; **`entry_arrow_bars_ago = 0`**.
 - Сигнал действителен **5 мин** после close M15 (`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`).
 - Рыночный вход → audit в SQLite → **трейл на бирже** (§4).
 - `EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=0`.

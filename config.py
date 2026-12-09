@@ -127,7 +127,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261209-top400-m30stoch25-75-m15nw-trail50-ladder",
+    "nb1-20261209-m30ema100-trend-close-m30stoch-m15nw",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
