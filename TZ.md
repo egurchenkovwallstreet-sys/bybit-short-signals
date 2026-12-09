@@ -55,7 +55,7 @@
 |---|---------|
 | O1 | Топ **`EM6_BYBIT_NW_UNIVERSE_TOP`** (400), **`turnover24h ≥ 1M USDT`**. |
 | O2 | **Не флэт** M15: **6h**, диапазон **≤ 7%** (`EM6_BYBIT_FLAT_MAX_RANGE_PCT`). |
-| O3 | **EMA200 1h, наклон:** за **`EM6_BYBIT_H1_EMA200_SLOPE_LOOKBACK_BARS`** (10) закрытых 1h — **long**, если EMA200 выросла **≥ `EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT`** (20%); **short**, если упала **≥ 20%**. Иначе не претендент. |
+| O3 | **EMA200 1h, наклон:** за **`EM6_BYBIT_H1_EMA200_SLOPE_LOOKBACK_BARS`** (10) закрытых 1h — **long**, если EMA200 выросла **≥ `EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT`** (10%); **short**, если упала **≥ 10%**. Иначе не претендент. |
 | O4 | График M30/1h: NW-стрелки по режиму close vs EMA200 1h **по истории** (`h1_ema200_arrow_gate`); M15/M5 — все стрелки. |
 
 **Код:** `h1_ema200_pretender.py`, `unified_watch.py`.
