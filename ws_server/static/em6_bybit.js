@@ -11,9 +11,9 @@
 
   const closedRowKey = (r) => {
     const tid = r.trade_id != null ? String(r.trade_id) : "";
+    if (tid) return `${r.symbol}:tid:${tid}`;
     const ep = Number(r.entry_price) || 0;
-    const pnl = r.pnl_usd != null ? Number(r.pnl_usd) : "x";
-    return `${r.symbol}:${r.closed_at || 0}:${ep}:${pnl}:${tid}`;
+    return `${r.symbol}:${r.closed_at || 0}:${ep}`;
   };
 
   const pnlClass = (v) => {
@@ -278,7 +278,26 @@
     for (const r of prev) {
       if (r?.symbol && !bySym.has(r.symbol)) bySym.set(r.symbol, r);
     }
-    return [...bySym.values()];
+    return [...bySym.values()].sort(
+      (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+    );
+  }
+
+  function openTradesStructureSig(rows) {
+    return (rows || [])
+      .map(
+        (r) =>
+          `${r.symbol || ""}:${r.side || ""}:${Number(r.opened_at) || 0}:${
+            r.trade_id != null ? r.trade_id : ""
+          }`,
+      )
+      .join("|");
+  }
+
+  function closedTradesStructureSig(rows) {
+    return syncedClosedRowsForUi(rows || [])
+      .map((r) => closedRowKey(r))
+      .join("|");
   }
 
   function shouldHoldClosedTradesList(next, prev, summary) {
@@ -2831,9 +2850,27 @@
   function applyFreshLiveTradingLayer(out, fresh) {
     if (!out || !fresh?.summary) return;
     const finRefreshed = !!fresh.summary.financials_refreshed;
+    const openRowN =
+      (Array.isArray(out.open_trades) ? out.open_trades.length : 0) +
+      (Array.isArray(out.nb2_open_trades) ? out.nb2_open_trades.length : 0);
     for (const k of LIVE_SUMMARY_ALWAYS_FRESH_KEYS) {
       if (fresh.summary[k] === undefined) continue;
-      if (LIVE_FIN_STICKY_KEYS.has(k) && !finRefreshed && out._financialsTrustSummaryUnreal) {
+      if (
+        LIVE_FIN_STICKY_KEYS.has(k) &&
+        !finRefreshed &&
+        out._financialsTrustSummaryUnreal
+      ) {
+        continue;
+      }
+      if (
+        !finRefreshed &&
+        openRowN > 0 &&
+        (k === "total_unrealised_pnl" ||
+          k === "nb1_unrealised_pnl" ||
+          k === "nb2_unrealised_pnl" ||
+          k === "nb3_unrealised_pnl" ||
+          k === "wallet_equity")
+      ) {
         continue;
       }
       out.summary[k] = fresh.summary[k];
@@ -4838,6 +4875,52 @@
         <th>Symbol</th><th>Стор.</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
         <th>Макс</th><th>Мин</th><th>Ист.</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
 
+  function syncClosedTradeTables(data) {
+    if (!data) return;
+    const closed = document.getElementById("em6b-closed");
+    if (closed) {
+      const closedSorted = [...(data.closed_trades || [])].sort((a, b) => {
+        const tb = Number(b.closed_at) || 0;
+        const ta = Number(a.closed_at) || 0;
+        if (tb !== ta) return tb - ta;
+        const sym = String(a.symbol || "").localeCompare(String(b.symbol || ""));
+        if (sym !== 0) return sym;
+        const ep =
+          (Number(b.entry_price) || 0) - (Number(a.entry_price) || 0);
+        if (ep !== 0) return ep;
+        return (Number(b.pnl_usd) || 0) - (Number(a.pnl_usd) || 0);
+      });
+      patchTradeTable(
+        closed,
+        CLOSED_TABLE_SHELL,
+        closedSorted,
+        rowClosed,
+        11,
+        closedRowKey,
+      );
+    }
+    const nb2Closed = document.getElementById("em6b-nb2-closed");
+    if (nb2Closed) {
+      const rows = [...(data.nb2_closed_trades || [])].sort((a, b) => {
+        const tb = Number(b.closed_at) || 0;
+        const ta = Number(a.closed_at) || 0;
+        if (tb !== ta) return tb - ta;
+        return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+      });
+      patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
+    }
+    const nb3Closed = document.getElementById("em6b-nb3-closed");
+    if (nb3Closed && data.summary?.nb3_enabled) {
+      const rows = [...(data.nb3_closed_trades || [])].sort((a, b) => {
+        const tb = Number(b.closed_at) || 0;
+        const ta = Number(a.closed_at) || 0;
+        if (tb !== ta) return tb - ta;
+        return String(a.symbol || "").localeCompare(String(b.symbol || ""));
+      });
+      patchTradeTable(nb3Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
+    }
+  }
+
   function syncOpenTradeTables(data) {
     if (!data) return;
     const open = document.getElementById("em6b-open");
@@ -4866,7 +4949,6 @@
   }
 
   function renderTables(data) {
-    const closed = document.getElementById("em6b-closed");
     const srcNote = document.getElementById("em6b-source-note");
     if (srcNote) {
       const src =
@@ -4876,56 +4958,16 @@
       if (srcNote.textContent !== src) srcNote.textContent = src;
     }
     syncOpenTradeTables(data);
-    const nb2Closed = document.getElementById("em6b-nb2-closed");
-    if (nb2Closed) {
-      const rows = [...(data.nb2_closed_trades || [])].sort((a, b) => {
-        const tb = Number(b.closed_at) || 0;
-        const ta = Number(a.closed_at) || 0;
-        if (tb !== ta) return tb - ta;
-        return String(a.symbol || "").localeCompare(String(b.symbol || ""));
-      });
-      patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
-    }
     const nb3Open = document.getElementById("em6b-nb3-open");
-    const nb3Closed = document.getElementById("em6b-nb3-closed");
     if (nb3Open && data.summary?.nb3_enabled) {
       const rows = [...(data.nb3_open_trades || [])].sort(
         (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
       );
       patchTradeTable(nb3Open, OPEN_TABLE_SHELL, rows, rowOpen, 12);
     }
-    if (nb3Closed && data.summary?.nb3_enabled) {
-      const rows = [...(data.nb3_closed_trades || [])].sort((a, b) => {
-        const tb = Number(b.closed_at) || 0;
-        const ta = Number(a.closed_at) || 0;
-        if (tb !== ta) return tb - ta;
-        return String(a.symbol || "").localeCompare(String(b.symbol || ""));
-      });
-      patchTradeTable(nb3Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
-    }
-    if (closed) {
-      const closedSorted = [...(data.closed_trades || [])].sort((a, b) => {
-        const tb = Number(b.closed_at) || 0;
-        const ta = Number(a.closed_at) || 0;
-        if (tb !== ta) return tb - ta;
-        const sym = String(a.symbol || "").localeCompare(String(b.symbol || ""));
-        if (sym !== 0) return sym;
-        const ep =
-          (Number(b.entry_price) || 0) - (Number(a.entry_price) || 0);
-        if (ep !== 0) return ep;
-        return (Number(b.pnl_usd) || 0) - (Number(a.pnl_usd) || 0);
-      });
-      patchTradeTable(
-        closed,
-        CLOSED_TABLE_SHELL,
-        closedSorted,
-        rowClosed,
-        11,
-        closedRowKey
-      );
-      bindChartClicks();
-      markChartSelectedRow(selectedChartSymbol, selectedClosedId);
-    }
+    syncClosedTradeTables(data);
+    bindChartClicks();
+    markChartSelectedRow(selectedChartSymbol, selectedClosedId);
   }
 
   let lastChartCandleRefresh = 0;
@@ -4935,23 +4977,20 @@
   let snapshotPending = null;
   let lastFullSnapshotRenderAt = 0;
   let lastCandidatesRenderKey = "";
+  let lastOpenStructureSig = "";
+  let lastClosedStructureSig = "";
 
   function boardRenderKey(data) {
     const s = data?.summary || {};
     const cand = data?.candidates || [];
-    const syms = cand.slice(0, 40).map((c) => `${c.symbol}:${c.side}:${c.stoch_d}`);
-    const openSig = (data?.open_trades || [])
-      .slice(0, 30)
-      .map((r) => `${r.symbol}:${r.side}:${r.unrealised_pnl}`)
-      .join("|");
-    const closedSig = syncedClosedRowsForUi(data?.closed_trades)
-      .slice(0, 25)
-      .map((r) => closedRowKey(r))
-      .join("|");
+    const syms = cand.slice(0, 40).map((c) => `${c.symbol}:${c.side}`);
+    const openSig = openTradesStructureSig(data?.open_trades);
+    const closedSig = closedTradesStructureSig(data?.closed_trades);
     return [
       s.watch_count,
       s.watch_scan_in_progress,
       s.entry_scan_in_progress,
+      s.watch_list_stale,
       (data?.candidate_columns || []).length,
       cand.length,
       (data?.volume_stair_candidates || []).length,
@@ -4963,6 +5002,21 @@
       syncedClosedRowsForUi(data?.closed_trades).length,
       closedSig,
     ].join(";");
+  }
+
+  function refreshTradeTablesIncremental(data) {
+    const openSig = openTradesStructureSig(data?.open_trades);
+    const closedSig = closedTradesStructureSig(data?.closed_trades);
+    if (openSig !== lastOpenStructureSig) {
+      lastOpenStructureSig = openSig;
+      syncOpenTradeTables(data);
+    } else {
+      patchAllOpenTradeTables(data);
+    }
+    if (closedSig !== lastClosedStructureSig) {
+      lastClosedStructureSig = closedSig;
+    }
+    syncClosedTradeTables(data);
   }
 
   function applySnapshotPayload(payload) {
@@ -4985,10 +5039,11 @@
         renderVolumeStairCandidates(data);
         renderOppositeCandidates(data);
         renderTables(data);
+        lastOpenStructureSig = openTradesStructureSig(data?.open_trades);
+        lastClosedStructureSig = closedTradesStructureSig(data?.closed_trades);
       } else {
-        syncOpenTradeTables(data);
+        refreshTradeTablesIncremental(data);
         patchLiveFinancialsDom(data);
-        patchAllOpenTradeTables(data);
         renderVolumeStairCandidates(data);
         renderOppositeCandidates(data);
       }
@@ -5008,7 +5063,7 @@
     if (raw?.summary && lastData) {
       applyFreshLiveTradingLayer(lastData, raw);
       reconcileSummaryFinancials(lastData);
-      syncOpenTradeTables(lastData);
+      refreshTradeTablesIncremental(lastData);
       patchLiveFinancialsDom(lastData);
     }
     snapshotPending = payload;
