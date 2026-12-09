@@ -13,10 +13,7 @@ sys.path.insert(0, str(ROOT))
 import config
 import redis
 from signal_engine.live.em6_bybit.broker import Em6BybitBroker
-from signal_engine.live.em6_bybit.history import (
-    invalidate_closed_cache,
-    snap_period_equity_baselines,
-)
+from signal_engine.live.em6_bybit.history import invalidate_closed_cache
 from signal_engine.live.em6_bybit.nb2_store import Nb2Store
 from signal_engine.live.em6_bybit.store import Em6BybitStore
 
@@ -64,11 +61,6 @@ def main() -> int:
         conn.close()
 
     invalidate_closed_cache()
-    if wallet_baseline and wallet_baseline > 0:
-        period_keys = snap_period_equity_baselines(wallet_baseline)
-        if period_keys:
-            log.info("period equity baselines reset to %.2f (%s keys)", wallet_baseline, len(period_keys))
-
     try:
         r = redis.Redis.from_url(config.REDIS_URL, decode_responses=True)
         r.delete(config.REDIS_EM6_SNAPSHOT_KEY)
