@@ -109,6 +109,9 @@ class NwCandidateWatch:
             col = f"M30·{arrow_label}"
         elif self.phase == "nb1_price_move_pretender":
             col = f"M30·{arrow_label}"
+        elif self.phase == "nb1_opposite_pretender":
+            open_side = str((self.entry_filters or {}).get("open_position_side") or "?")
+            col = f"OPEN·{open_side}·M30·{arrow_label}"
         elif self.phase in (
             "nb1_h1_ema200_pretender",
             "nb1_m30_ema200_pretender",

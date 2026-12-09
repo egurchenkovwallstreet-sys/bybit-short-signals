@@ -163,7 +163,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261209-price-move-m30nw-box-entry-on-m30-break-direction",
+    "nb1-20261209-opposite-watch-m30-flip-10s",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
@@ -188,6 +188,10 @@ EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
 )
 EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS = _env_int("EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS", 3)
 EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 10_000)
+# После close M30 + settle: закрыть/открыть flip в этом окне (мс).
+EM6_BYBIT_FLIP_ACTION_DEADLINE_MS = _env_int(
+    "EM6_BYBIT_FLIP_ACTION_DEADLINE_MS", 10_000
+)
 EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE", 50.0)
 EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE", 40.0)
 EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE", 30.0)
@@ -411,6 +415,10 @@ def em6_bybit_smoother_signal_max_age_ms() -> int:
 
 def em6_bybit_entry_m5_settle_ms() -> int:
     return max(500, int(EM6_BYBIT_ENTRY_M5_SETTLE_MS))
+
+
+def em6_bybit_flip_action_deadline_ms() -> int:
+    return max(1000, int(EM6_BYBIT_FLIP_ACTION_DEADLINE_MS))
 
 
 def em6_bybit_entry_interval() -> str:

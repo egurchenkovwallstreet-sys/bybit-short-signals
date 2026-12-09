@@ -191,6 +191,10 @@ class Em6BybitStrategy:
     _last_quad_stoch_watch: dict[str, NwCandidateWatch] = field(
         default_factory=dict
     )
+    _watch_opposite_nb1: dict[str, NwCandidateWatch] = field(default_factory=dict)
+    _last_opposite_watch_nb1: dict[str, NwCandidateWatch] = field(
+        default_factory=dict
+    )
     _watch_scan_found: int = 0
     _watch_scan_universe: int = 0
     _watch_ranked: list[str] = field(default_factory=list)
@@ -2486,9 +2490,18 @@ class Em6BybitStrategy:
             if live.trade_line != trade_line:
                 acted[sig.symbol] = sig.bar_ts
                 return
-            if not self._close_live_market(sig.symbol, reason="nw_flip"):
+            flip_ef = sig.entry_filters or {}
+            flip_reason = (
+                "nw_flip_opposite_break"
+                if flip_ef.get("entry_via") == "opposite_break_flip"
+                or "opposite_break_flip" in str(flip_ef.get("entry_logic") or "")
+                else "nw_flip"
+            )
+            if not self._close_live_market(sig.symbol, reason=flip_reason):
                 return
             acted[sig.symbol] = sig.bar_ts
+            with self._universe_lock:
+                self._watch_opposite_nb1.pop(sig.symbol, None)
             self._execute_open_from_arrow(sig, st, now_ms, trade_line=trade_line)
             return
         if self._open_count() >= config.em6_bybit_max_open_trades():
@@ -3384,6 +3397,24 @@ class Em6BybitStrategy:
         except Exception:
             log.exception("em6 bybit watch scan (async)")
         finally:
+            try:
+                if config.em6_bybit_use_nw_smoother():
+                    from signal_engine.live.em6_bybit.nb1_opposite_pretender import (
+                        refresh_nb1_opposite_watch,
+                    )
+
+                    http = self._em6_async_http()
+                    ts = int(time.time() * 1000)
+                    with self._universe_lock:
+                        ot = dict(self.open_trades)
+                    refreshed = refresh_nb1_opposite_watch(
+                        http, now_ms=ts, open_trades=ot
+                    )
+                    with self._universe_lock:
+                        self._watch_opposite_nb1 = refreshed
+                        self._last_opposite_watch_nb1 = dict(refreshed)
+            except Exception:
+                log.exception("em6 nb1 opposite watch refresh")
             with self._universe_lock:
                 self._universe_scan_running = False
                 self._last_universe_done_ms = int(time.time() * 1000)
@@ -3488,6 +3519,19 @@ class Em6BybitStrategy:
         scanned: list[str] = []
         try:
             http = self._em6_async_http()
+            if config.em6_bybit_use_nw_smoother():
+                from signal_engine.live.em6_bybit.nb1_opposite_pretender import (
+                    refresh_nb1_opposite_watch,
+                )
+
+                with self._universe_lock:
+                    ot = dict(self.open_trades)
+                refreshed = refresh_nb1_opposite_watch(
+                    http, now_ms=now_ms, open_trades=ot
+                )
+                with self._universe_lock:
+                    self._watch_opposite_nb1 = refreshed
+                    self._last_opposite_watch_nb1 = dict(refreshed)
             watch = self._stoch_watch_for_entry_scan("nb1")  # type: ignore[arg-type]
             for scan_iv in arrow_intervals:
                 scanned.append(scan_iv)
@@ -3500,6 +3544,27 @@ class Em6BybitStrategy:
                 for sig in entries:
                     with self._pending_entry_lock:
                         self._pending_entry_arrows.append(("nb1", sig, now_ms))
+            from signal_engine.live.em6_bybit.nb1_opposite_pretender import (
+                scan_nb1_flip_break_arrows,
+            )
+
+            if any(str(iv).strip() == "30" for iv in arrow_intervals):
+                with self._universe_lock:
+                    opp_snap = dict(self._watch_opposite_nb1)
+                    open_copy = dict(self.open_trades)
+                for iv in arrow_intervals:
+                    if str(iv).strip() != "30":
+                        continue
+                    flips = scan_nb1_flip_break_arrows(
+                        http,
+                        now_ms=now_ms,
+                        open_trades=open_copy,
+                        arrow_interval=iv,
+                        opposite_watch=opp_snap,
+                    )
+                    for sig in flips:
+                        with self._pending_entry_lock:
+                            self._pending_entry_arrows.append(("nb1", sig, now_ms))
         except Exception:
             log.exception("em6 bybit entry scan (async)")
         finally:
@@ -4458,6 +4523,51 @@ class Em6BybitStrategy:
                 reverse=True,
             )
         ]
+        opposite_rows: list[dict[str, Any]] = []
+        opposite_columns: list[dict[str, Any]] = []
+        if config.em6_bybit_use_nw_smoother():
+            from signal_engine.live.em6_bybit.nw_entry_filters import (
+                sort_candidates_by_stoch,
+            )
+
+            with self._universe_lock:
+                opp_watch = (
+                    list(self._watch_opposite_nb1.values())
+                    if self._watch_opposite_nb1
+                    else list(self._last_opposite_watch_nb1.values())
+                )
+            for w in opp_watch:
+                if not hasattr(w, "to_view"):
+                    continue
+                v = w.to_view()
+                if self._skip_stale_candidate_view(v):
+                    continue
+                v["strategy_line"] = "nb1"
+                v["opposite_pretender"] = True
+                opposite_rows.append(v)
+            opposite_rows = sort_candidates_by_stoch(opposite_rows)
+            long_pos = [
+                r
+                for r in opposite_rows
+                if str((r.get("entry_json") or {}).get("open_position_side") or "")
+                == "long"
+            ]
+            short_pos = [
+                r
+                for r in opposite_rows
+                if str((r.get("entry_json") or {}).get("open_position_side") or "")
+                == "short"
+            ]
+            opposite_columns = [
+                {
+                    "label": "поз. LONG · претенд. SHORT",
+                    "candidates": sort_candidates_by_stoch(long_pos),
+                },
+                {
+                    "label": "поз. SHORT · претенд. LONG",
+                    "candidates": sort_candidates_by_stoch(short_pos),
+                },
+            ]
         triple_stoch_rows: list[dict[str, Any]] = []
         triple_stoch_columns: list[dict[str, Any]] = []
         if config.em6_bybit_use_nw_smoother():
@@ -4726,6 +4836,8 @@ class Em6BybitStrategy:
             "summary": snap_summary,
             "candidates": cand_rows,
             "candidate_columns": columns,
+            "opposite_candidates": opposite_rows,
+            "opposite_candidate_columns": opposite_columns,
             "triple_stoch_candidates": triple_stoch_rows,
             "triple_stoch_columns": triple_stoch_columns,
             "quad_stoch_candidates": quad_stoch_rows,

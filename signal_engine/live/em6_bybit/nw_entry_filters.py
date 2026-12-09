@@ -287,7 +287,8 @@ def candidate_m30_nw_rank(view: dict[str, Any]) -> float | None:
     ef = view.get("entry_json") or {}
     if not isinstance(ef, dict):
         return None
-    if str(ef.get("watch_mode") or "") != "nb1_price_move_6h":
+    wm = str(ef.get("watch_mode") or "")
+    if wm not in ("nb1_price_move_6h", "nb1_opposite_pretender"):
         return None
     raw = ef.get("m30_nw_stretch_pct")
     if raw is None:

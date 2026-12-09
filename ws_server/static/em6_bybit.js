@@ -1021,7 +1021,8 @@
 
   function candM30NwRank(c) {
     const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
-    if (String(ej.watch_mode || "") !== "nb1_price_move_6h") return null;
+    const wm = String(ej.watch_mode || "");
+    if (wm !== "nb1_price_move_6h" && wm !== "nb1_opposite_pretender") return null;
     const pct = Number(ej.m30_nw_stretch_pct);
     if (!Number.isFinite(pct)) return null;
     if (c.side === "short" && pct > 0) return pct;
@@ -1942,9 +1943,11 @@
     const nwc = ej.nw_cross_count;
     const nwChop =
       nwc != null && nwc !== "" ? ` · NW×${Number(nwc)}` : "";
+    const openPos = ej.open_position_side;
+    if (openPos) st += ` · поз. ${openPos}`;
     if (move != null && move !== "") {
       const h = ej.price_move_lookback_hours ?? 6;
-      st = ` · цена ${h}h Δ ${Number(move).toFixed(2)}%${nwChop}`;
+      st = ` · цена ${h}h Δ ${Number(move).toFixed(2)}%${nwChop}${st}`;
     } else if (slope != null && slope !== "") {
       const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
       st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;
@@ -2237,6 +2240,34 @@
     }
   }
 
+  function renderOppositeCandidates(data) {
+    const grid = document.getElementById("em6b-opposite-candidates-grid");
+    const status = document.getElementById("em6b-opposite-cand-status");
+    if (!grid) return;
+    const cols = (data.opposite_candidate_columns || []).map((col) => ({
+      ...col,
+      candidates: sortCandidatesByStoch(col.candidates || []),
+    }));
+    const n = (data.opposite_candidates || []).length;
+    const openN = (data.open_trades || []).length;
+    const txt =
+      n > 0
+        ? `Обратный претендент: ${n}` + (openN ? ` (открыто позиций: ${openN})` : "")
+        : openN
+          ? `Открыто позиций: ${openN}; обратных претендентов нет`
+          : "—";
+    if (status && status.textContent !== txt) status.textContent = txt;
+    const panels =
+      cols.length >= 2
+        ? cols
+        : [
+            { label: "поз. LONG · претенд. SHORT", candidates: [] },
+            { label: "поз. SHORT · претенд. LONG", candidates: [] },
+          ];
+    patchCandGridPanels(panels, grid);
+    bindChartClicks();
+  }
+
   function renderCandidates(data) {
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
@@ -2441,6 +2472,7 @@
     const pick = (list) => (list || []).find((r) => r.symbol === sym);
     return (
       pick(lastData?.candidates) ||
+      pick(lastData?.opposite_candidates) ||
       pick(lastData?.nb2_candidates) ||
       pick(lastData?.triple_stoch_candidates) ||
       pick(lastData?.quad_stoch_candidates)
@@ -3329,11 +3361,9 @@
     const cand = findCandidate(sym);
     const open = findOpenTrade(sym);
     if (kind === "candidate") {
-      return {
-        ...(cand || {}),
-        ...ctx,
-        kind: "candidate",
-      };
+      const out = { ...ctx, ...(cand || {}), kind: "candidate" };
+      if (cand?.side) out.side = cand.side;
+      return out;
     }
     if (kind === "closed") {
       const closed =
@@ -3834,7 +3864,7 @@
     }
     const cand = findCandidate(sym);
     if (cand) {
-      return enrichChartCtx({ ...cand, ...lastChartCtx, kind: "candidate" });
+      return enrichChartCtx({ ...lastChartCtx, ...cand, kind: "candidate" });
     }
     return enrichChartCtx({ ...lastChartCtx, symbol: sym });
   }
@@ -4893,6 +4923,7 @@
       s.entry_scan_in_progress,
       (data?.candidate_columns || []).length,
       cand.length,
+      (data?.opposite_candidates || []).length,
       syms.join("|"),
       expectedOpenCount(s),
       (data?.open_trades || []).length,
@@ -4919,6 +4950,7 @@
       if (renderKey !== lastCandidatesRenderKey) {
         lastCandidatesRenderKey = renderKey;
         renderCandidates(data);
+        renderOppositeCandidates(data);
         renderTables(data);
       } else {
         syncOpenTradeTables(data);
