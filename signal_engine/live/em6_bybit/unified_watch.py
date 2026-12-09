@@ -160,12 +160,28 @@ def scan_unified_watch_universe(
                         )
                     )
 
-        expected, move_meta = price_move_side(c15_list, i15, interval=stoch_iv)
-        if expected is None:
+        move_side, move_meta = price_move_side(c15_list, i15, interval=stoch_iv)
+        if move_side is None:
             log.debug(
                 "em6 nb1 skip %s: %s",
                 sym,
                 move_meta.get("nb1_reason"),
+            )
+            continue
+        from signal_engine.live.em6_bybit.m30_nw_break_entry import (
+            M30_INTERVAL,
+            m30_nw_position_side_from_pack,
+        )
+
+        pack30 = fetch_klines_ohlc(http, sym, interval=M30_INTERVAL, limit=need)
+        if pack30 is None:
+            continue
+        expected, nw_meta = m30_nw_position_side_from_pack(pack30, now_ms)
+        if expected is None:
+            log.debug(
+                "em6 nb1 skip %s: m30_nw %s",
+                sym,
+                nw_meta.get("nb1_reason"),
             )
             continue
         chop_block, chop_meta = nb1_nw_chop_blocked(
@@ -182,7 +198,9 @@ def scan_unified_watch_universe(
         pret_meta = {
             "nb1_ok": True,
             "watch_mode": "nb1_price_move_6h",
+            "price_move_side": move_side,
             **move_meta,
+            **nw_meta,
             **chop_meta,
         }
         filt = _watch_filt(
@@ -194,12 +212,13 @@ def scan_unified_watch_universe(
                 "stoch_ok": True,
                 "arrow_tf": arrow_iv,
                 "expected_side": expected,
+                "nw_out": nw_meta.get("m30_nw_out"),
             },
         )
         cand = StochWatchCandidate(
             symbol=sym,
             side=expected,
-            close=close15,
+            close=float(nw_meta.get("m30_close") or close15),
             entry_filters=filt,
         )
         nb1_watch.append(cand)

@@ -282,6 +282,30 @@ def _stoch_d_from_view(view: dict[str, Any]) -> float | None:
     return None
 
 
+def candidate_m30_nw_rank(view: dict[str, Any]) -> float | None:
+    """Выше ранг — дальше от NW M30 в сторону претендента (short выше, long ниже)."""
+    ef = view.get("entry_json") or {}
+    if not isinstance(ef, dict):
+        return None
+    if str(ef.get("watch_mode") or "") != "nb1_price_move_6h":
+        return None
+    raw = ef.get("m30_nw_stretch_pct")
+    if raw is None:
+        return None
+    try:
+        pct = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not np.isfinite(pct):
+        return None
+    side = str(view.get("side") or "")
+    if side == "short" and pct > 0:
+        return pct
+    if side == "long" and pct < 0:
+        return -pct
+    return 0.0
+
+
 def candidate_stoch_rank(view: dict[str, Any]) -> float:
     """Выше ранг — глубже зона: long ниже 30, short выше 70."""
     d = _stoch_d_from_view(view)
@@ -303,10 +327,17 @@ def candidate_stoch_rank(view: dict[str, Any]) -> float:
     return abs(d - 50.0)
 
 
+def candidate_panel_rank(view: dict[str, Any]) -> float:
+    nw_rank = candidate_m30_nw_rank(view)
+    if nw_rank is not None:
+        return nw_rank
+    return candidate_stoch_rank(view)
+
+
 def sort_candidates_by_stoch(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(
         views,
-        key=lambda v: (candidate_stoch_rank(v), str(v.get("symbol") or "")),
+        key=lambda v: (candidate_panel_rank(v), str(v.get("symbol") or "")),
         reverse=True,
     )
 

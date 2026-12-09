@@ -112,12 +112,28 @@ def verify_nb1_price_move_pretender_http(
         meta["nb1_reason"] = "flat_m15"
         return False, meta
 
-    expected, move_meta = price_move_side(c15_list, i15, interval=stoch_iv)
+    move_side, move_meta = price_move_side(c15_list, i15, interval=stoch_iv)
     meta.update(move_meta)
-    if expected is None:
+    if move_side is None:
         return False, meta
-    if expected != side:
-        meta["nb1_reason"] = "price_move_side_mismatch"
+
+    from signal_engine.live.em6_bybit.m30_nw_break_entry import (
+        M30_INTERVAL,
+        m30_nw_position_side_from_pack,
+    )
+
+    need30 = config.em6_bybit_nw_kline_limit()
+    pack30 = fetch_klines_ohlc(http, symbol, interval=M30_INTERVAL, limit=need30)
+    if pack30 is None:
+        meta["nb1_reason"] = "no_m30_klines"
+        return False, meta
+    nw_side, nw_meta = m30_nw_position_side_from_pack(pack30, now_ms)
+    meta.update(nw_meta)
+    if nw_side is None:
+        return False, meta
+    if nw_side != side:
+        meta["nb1_reason"] = "m30_nw_side_mismatch"
+        meta["expected_side"] = nw_side
         return False, meta
     chop_block, chop_meta = nb1_nw_chop_blocked(c15_list, i15, interval=stoch_iv)
     meta.update(chop_meta)

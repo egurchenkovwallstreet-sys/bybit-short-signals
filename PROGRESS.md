@@ -6,6 +6,15 @@
 
 ---
 
+### 2026-12-09 — NB1 претендент: сторона и сортировка по close vs NW M30
+
+- Watch O3 — только \|Δ6h\| ≥2%; short/long по положению цены относительно NW на M30; ранг в панели по `m30_nw_stretch_pct`.
+
+### 2026-12-09 — Research pipeline cron выкл на VPS (не путать с NB1 watch-scan)
+
+- «10 раз в час» — `scripts/research_run_one_job.py` (cron + бюджет `RESEARCH_MAX_DOWNLOADS_PER_HOUR=10`), klines → `research.db`.
+- Претенденты НВ — `EM6_BYBIT_NB1_WATCH_SCAN_ENABLED=1`; снимать только research cron (`scripts/research_uninstall_cron.sh`).
+
 ### 2026-12-09 — persist watch: фазы NB1 price-move в SQLite; watch-scan снова on
 
 - Претенденты пропали после restart при `WATCH_SCAN=0` (список только из скана/кэша).

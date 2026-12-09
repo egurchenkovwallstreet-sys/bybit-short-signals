@@ -107,10 +107,11 @@ class NwCandidateWatch:
             col = f"M15·{arrow_label}"
         elif self.phase == "nb1_m30_pretender":
             col = f"M30·{arrow_label}"
+        elif self.phase == "nb1_price_move_pretender":
+            col = f"M30·{arrow_label}"
         elif self.phase in (
             "nb1_h1_ema200_pretender",
             "nb1_m30_ema200_pretender",
-            "nb1_price_move_pretender",
         ):
             col = f"M15·{arrow_label}"
         elif self.phase in ("stoch_watch", "nb3_stoch_watch"):

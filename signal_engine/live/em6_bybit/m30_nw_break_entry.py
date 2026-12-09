@@ -14,6 +14,75 @@ from signal_engine.swing_highs import closed_bars
 M30_INTERVAL = "30"
 
 
+def m30_nw_line_at_index(
+    closes: list[float],
+    bar_index: int,
+) -> tuple[float | None, dict[str, Any]]:
+    """NW smoother на закрытых M30 до bar_index включительно."""
+    meta: dict[str, Any] = {"m30_nw_interval": M30_INTERVAL}
+    min_need = config.em6_bybit_nw_smoother_min_bars()
+    if bar_index < 0 or bar_index >= len(closes) or len(closes) < min_need:
+        meta["nb1_reason"] = "m30_nw_warmup"
+        return None, meta
+    h = config.em6_bybit_nw_bandwidth()
+    window = config.em6_bybit_nw_window()
+    out = nw_smoother_line(
+        np.asarray(closes, dtype=float),
+        h=h,
+        window=window,
+        repaint=config.em6_bybit_nw_entry_repaint(),
+    )
+    nw = float(out[bar_index])
+    if not np.isfinite(nw):
+        meta["nb1_reason"] = "m30_nw_nan"
+        return None, meta
+    meta["m30_nw_out"] = round(nw, 8)
+    meta["m30_nw_bandwidth"] = h
+    return nw, meta
+
+
+def m30_nw_position_side_at_bar(
+    closes: list[float],
+    bar_index: int,
+) -> tuple[Side | None, dict[str, Any]]:
+    """Short: close выше NW; long: close ниже NW (последняя закрытая M30)."""
+    nw, meta = m30_nw_line_at_index(closes, bar_index)
+    if nw is None:
+        return None, meta
+    close = float(closes[bar_index])
+    meta["m30_close"] = round(close, 8)
+    if nw <= 0:
+        meta["nb1_reason"] = "m30_nw_warmup"
+        return None, meta
+    stretch_pct = (close - nw) / nw * 100.0
+    meta["m30_nw_stretch_pct"] = round(stretch_pct, 4)
+    eps = 1e-12
+    if close > nw + eps:
+        meta["m30_nw_position"] = "above"
+        return "short", meta
+    if close < nw - eps:
+        meta["m30_nw_position"] = "below"
+        return "long", meta
+    meta["nb1_reason"] = "m30_nw_on_line"
+    return None, meta
+
+
+def m30_nw_position_side_from_pack(
+    pack30: tuple[list[float], list[int], list[float], list[float]],
+    now_ms: int,
+) -> tuple[Side | None, dict[str, Any]]:
+    a_closes, a_stamps, a_highs, a_lows = pack30
+    bars = [
+        Bar(a_stamps[i], a_closes[i], a_highs[i], a_lows[i], a_closes[i], 0.0)
+        for i in range(len(a_closes))
+    ]
+    closed = closed_bars(bars, M30_INTERVAL, now_ms)
+    if len(closed) < config.em6_bybit_nw_smoother_min_bars():
+        return None, {"nb1_reason": "m30_nw_warmup"}
+    c_list = [b.close for b in closed]
+    return m30_nw_position_side_at_bar(c_list, len(c_list) - 1)
+
+
 def m30_nw_break_side_at_bar(
     closes: list[float],
     out: np.ndarray,

@@ -1019,8 +1019,20 @@
     return Number.isFinite(d) ? d : null;
   }
 
-  /** Выше ранг — глубже перепрод (long) / перекуп (short). */
+  function candM30NwRank(c) {
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    if (String(ej.watch_mode || "") !== "nb1_price_move_6h") return null;
+    const pct = Number(ej.m30_nw_stretch_pct);
+    if (!Number.isFinite(pct)) return null;
+    if (c.side === "short" && pct > 0) return pct;
+    if (c.side === "long" && pct < 0) return -pct;
+    return 0;
+  }
+
+  /** Выше ранг — глубже перепрод (long) / перекуп (short), либо дальше от NW M30. */
   function candStochRank(c) {
+    const nw = candM30NwRank(c);
+    if (nw != null) return nw;
     const d = candStochD(c);
     if (d == null) return -1;
     const side = c.side;
