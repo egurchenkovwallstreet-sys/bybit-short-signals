@@ -41,6 +41,8 @@ def scan_nb1_m30_nw_line_exits(
     """Символы к рыночному закрытию после settle последней M30 (без flip)."""
     if not config.em6_bybit_use_nw_smoother():
         return []
+    if not config.em6_bybit_nb1_m30_nw_line_exit_enabled():
+        return []
     bar_open = entry_arrow_bar_open_ms(now_ms, M30_INTERVAL)
     if bar_open is None:
         return []

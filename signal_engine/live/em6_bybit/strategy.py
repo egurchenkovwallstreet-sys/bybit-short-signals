@@ -3671,6 +3671,8 @@ class Em6BybitStrategy:
     def _run_nb1_m30_nw_line_exits(self, http: Any, now_ms: int) -> None:
         if not config.em6_bybit_use_nw_smoother():
             return
+        if not config.em6_bybit_nb1_m30_nw_line_exit_enabled():
+            return
         from signal_engine.live.em6_bybit.nb1_m30_nw_line_exit import (
             scan_nb1_m30_nw_line_exits,
         )
