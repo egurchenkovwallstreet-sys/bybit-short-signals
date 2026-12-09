@@ -302,10 +302,11 @@ class Em6BybitStrategy:
             for sym, w in quad.items():
                 if sym not in self.open_trades:
                     self._quad_stoch_watch[sym] = w
+            nb1_phases = self._nb1_watch_phases("nb1")
             self._last_universe_watch = {
                 sym: w
                 for sym, w in self._watch.items()
-                if isinstance(w, NwCandidateWatch) and w.phase == "stoch_watch"
+                if isinstance(w, NwCandidateWatch) and w.phase in nb1_phases
             }
             self._last_triple_stoch_watch = dict(self._triple_stoch_watch)
             self._last_quad_stoch_watch = dict(self._quad_stoch_watch)
@@ -315,13 +316,14 @@ class Em6BybitStrategy:
             return
         from signal_engine.live.em6_bybit.watch_persist import save_watch_snapshot
 
+        nb1_phases = self._nb1_watch_phases("nb1")
         with self._universe_lock:
             watch = {
                 sym: w
                 for sym, w in self._watch.items()
                 if sym not in self.open_trades
                 and isinstance(w, NwCandidateWatch)
-                and w.phase == "stoch_watch"
+                and w.phase in nb1_phases
             }
             triple = {
                 sym: w

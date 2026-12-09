@@ -6,9 +6,14 @@
 
 ---
 
-### 2026-12-09 — График НВ: оверлей до конца paint; watch-scan off + без prefetch претендентов
+### 2026-12-09 — persist watch: фазы NB1 price-move в SQLite; watch-scan снова on
 
-- `EM6_BYBIT_NB1_WATCH_SCAN_ENABLED=0` на VPS; UI — только свечи открытой карточки/позиций.
+- Претенденты пропали после restart при `WATCH_SCAN=0` (список только из скана/кэша).
+- `watch_persist` пишет все фазы `_nb1_watch_phases`, не только `stoch_watch`.
+
+### 2026-12-09 — График НВ: оверлей до конца paint; без prefetch претендентов в UI
+
+- UI — свечи открытой карточки/позиций (не массовый prefetch watch).
 - `chartFullPaintActive` до завершения NW overlay; не refresh при скрытом графике.
 
 ### 2026-12-09 — NB1: veto «пила» NW — макс. 4 пересечения за 12h (было 5)
