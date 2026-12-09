@@ -454,13 +454,6 @@
   /** Карточки uPnL: при holdOpens — summary (Bybit), иначе сумма строк. */
   function lineUpnlForDisplay(data, line) {
     const s = data?.summary || {};
-    const fromSummary =
-      line === "nb2"
-        ? Number(s.nb2_unrealised_pnl ?? 0)
-        : line === "nb3"
-          ? Number(s.nb3_unrealised_pnl ?? 0)
-          : Number(s.nb1_unrealised_pnl ?? 0);
-    if (data?._financialsTrustSummaryUnreal) return fromSummary;
     const rowN =
       line === "nb2"
         ? data?.nb2_open_trades?.length || 0
@@ -468,12 +461,18 @@
           ? data?.nb3_open_trades?.length || 0
           : data?.open_trades?.length || 0;
     if (rowN > 0) return lineUpnlFromOpenRows(data, line);
+    const fromSummary =
+      line === "nb2"
+        ? Number(s.nb2_unrealised_pnl ?? 0)
+        : line === "nb3"
+          ? Number(s.nb3_unrealised_pnl ?? 0)
+          : Number(s.nb1_unrealised_pnl ?? 0);
     return fromSummary;
   }
 
   /** Карточки uPnL = сумма колонки uPnL в таблице открытых (единый источник). */
   function syncSummaryUnrealFromOpenRows(data) {
-    if (!data?.summary || data._financialsTrustSummaryUnreal) return;
+    if (!data?.summary) return;
     const rowN =
       (data.open_trades?.length || 0) + (data.nb2_open_trades?.length || 0);
     if (rowN === 0) return;
@@ -636,14 +635,12 @@
     const rowN = data.open_trades?.length || 0;
     const openCount =
       Number(s.open_trades) || Number(s.nb1_open_trades ?? 0) || rowN;
-    const trustSummaryUnreal = !!data._financialsTrustSummaryUnreal;
     if (openCount === 0 && rowN === 0) {
       s.total_unrealised_pnl = 0;
       s.nb1_unrealised_pnl = 0;
       s.nb2_unrealised_pnl = 0;
-    } else if (trustSummaryUnreal) {
-      /* held open rows during scan — uPnL уже в summary с Bybit */
     } else {
+      /* uPnL из строк открытых — mark обновляется чаще, чем sticky summary в WS. */
       syncSummaryUnrealFromOpenRows(data);
     }
     s.wallet_equity = liveEquityFromSummary(s);
@@ -745,9 +742,7 @@
 
   function flushLiveUpnlUi(data) {
     if (!data?.summary) return;
-    if (!data._financialsTrustSummaryUnreal) {
-      syncSummaryUnrealFromOpenRows(data);
-    }
+    syncSummaryUnrealFromOpenRows(data);
     reconcileSummaryFinancials(data);
     patchLineUpnlCards(data);
     const sumEl = document.getElementById("em6b-summary");
@@ -1587,6 +1582,7 @@
     }
     if (el.dataset.built !== "1") el.dataset.built = "1";
     const s = data.summary || {};
+    recomputeLivePerformance(s);
     const meta = strategyStatsMeta(s, line, data);
     const tag = line;
     const perf = meta.perf;
@@ -1752,6 +1748,7 @@
       el.dataset.built = "0";
     }
     if (patchSummaryValues(data)) {
+      reconcileSummaryFinancials(data);
       const statsEl = document.getElementById("em6b-stats-body");
       if (statsEl && statsEl.dataset.built === "1") {
         patchPerfBlocks(data.summary || {}, statsEl);
@@ -2767,9 +2764,6 @@
     "period_unreal_open",
     "nb1_period_unreal_open",
     "nb2_period_unreal_open",
-    "performance",
-    "nb1_performance",
-    "nb2_performance",
   ]);
 
   const LIVE_SUMMARY_ALWAYS_FRESH_KEYS = [
