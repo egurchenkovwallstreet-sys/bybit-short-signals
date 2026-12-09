@@ -25,6 +25,23 @@ log = logging.getLogger(__name__)
 
 # Bybit REST на каждый WS-тик убивает UI; движок и так шлёт кандидатов из Redis.
 _EM6_WS_OPEN_REFRESH_MIN_SEC = 2.0
+_EM6_OPEN_LIST_KEYS = (
+    "open_trades",
+    "nb2_open_trades",
+    "nb3_open_trades",
+)
+_EM6_OPEN_OVERLAY_SUMMARY_KEYS = (
+    "exchange_open_positions",
+    "nb1_open_trades",
+    "nb2_open_trades",
+    "nb3_open_trades",
+    "total_unrealised_pnl",
+    "nb1_unrealised_pnl",
+    "nb2_unrealised_pnl",
+    "nb3_unrealised_pnl",
+    "data_source",
+)
+
 _EM6_STICKY_SUMMARY_KEYS = (
     "wallet_usdt",
     "wallet_equity",
@@ -78,6 +95,32 @@ class Client:
         self.force_vacuum_lh_detail = False
 
 
+def _em6_capture_open_overlay(payload: dict[str, Any]) -> dict[str, Any]:
+    """Последний merge с Bybit — подмешивать между REST refresh, чтобы WS не слал Redis-only."""
+    ov: dict[str, Any] = {}
+    for key in _EM6_OPEN_LIST_KEYS:
+        rows = payload.get(key)
+        if isinstance(rows, list):
+            ov[key] = copy.deepcopy(rows)
+    summ = payload.get("summary") or {}
+    ov["summary"] = {
+        k: summ[k] for k in _EM6_OPEN_OVERLAY_SUMMARY_KEYS if k in summ
+    }
+    return ov
+
+
+def _em6_apply_open_overlay(payload: dict[str, Any], overlay: dict[str, Any] | None) -> None:
+    if not overlay:
+        return
+    for key in _EM6_OPEN_LIST_KEYS:
+        rows = overlay.get(key)
+        if isinstance(rows, list):
+            payload[key] = copy.deepcopy(rows)
+    bs = payload.setdefault("summary", {})
+    for key, val in (overlay.get("summary") or {}).items():
+        bs[key] = val
+
+
 def _em6_apply_sticky_financials(
     payload: dict[str, Any], sticky: dict[str, Any], *, refreshed: bool
 ) -> dict[str, Any]:
@@ -120,6 +163,7 @@ class Hub:
         self._last_em6_push = 0.0
         self._last_em6_open_refresh = 0.0
         self._em6_sticky_fin: dict[str, Any] = {}
+        self._em6_open_overlay: dict[str, Any] | None = None
         self._em6_live_refresh_sec = 2.0
 
     def load_demo(self) -> None:
@@ -367,10 +411,12 @@ class Hub:
                         em6_payload = await asyncio.to_thread(
                             refresh_open_financials_snapshot, em6_payload
                         )
+                        self._em6_open_overlay = _em6_capture_open_overlay(em6_payload)
                         _em6_apply_sticky_financials(
                             em6_payload, self._em6_sticky_fin, refreshed=True
                         )
                     else:
+                        _em6_apply_open_overlay(em6_payload, self._em6_open_overlay)
                         _em6_apply_sticky_financials(
                             em6_payload, self._em6_sticky_fin, refreshed=False
                         )

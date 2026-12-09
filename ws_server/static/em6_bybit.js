@@ -302,23 +302,84 @@
     );
   }
 
+  const OPEN_ROW_FINANCIAL_KEYS = [
+    "mark_price",
+    "unrealised_pnl",
+    "roe_pct",
+    "trailing_stop",
+    "stop_loss",
+    "trail_roe_exchange",
+    "trail_roe_pct",
+    "trail_roe_target",
+    "chart_trail_price",
+    "trail_armed",
+    "locked_trail_gap_roe",
+  ];
+
+  function mergeOpenTradeRow(prev, next, preferNextFinancial) {
+    if (!next) return prev;
+    if (!prev) return next;
+    const out = { ...prev };
+    for (const k of Object.keys(next)) {
+      if (OPEN_ROW_FINANCIAL_KEYS.includes(k)) {
+        if (preferNextFinancial && next[k] !== undefined) out[k] = next[k];
+        else if (prev[k] === undefined && next[k] !== undefined) out[k] = next[k];
+      } else if (next[k] !== undefined) {
+        out[k] = next[k];
+      }
+    }
+    const cur = Number(out.roe_pct);
+    out.max_roe = Math.max(
+      Number(prev.max_roe) || 0,
+      Number(next.max_roe) || 0,
+      cur > 0 ? cur : 0,
+    );
+    out.min_roe = Math.min(
+      Number(prev.min_roe) || 0,
+      Number(next.min_roe) || 0,
+      Number.isFinite(cur) ? cur : 0,
+    );
+    if (
+      !preferNextFinancial &&
+      prev.stop_hint &&
+      (Number(prev.trailing_stop) > 0 || Number(prev.trail_armed))
+    ) {
+      out.stop_hint = prev.stop_hint;
+    }
+    return out;
+  }
+
+  function mergeOpenTradesBySymbol(prev, next, preferNextFinancial) {
+    const bySym = new Map();
+    for (const r of prev || []) {
+      if (r?.symbol) bySym.set(String(r.symbol), r);
+    }
+    for (const r of next || []) {
+      if (!r?.symbol) continue;
+      const sym = String(r.symbol);
+      bySym.set(sym, mergeOpenTradeRow(bySym.get(sym), r, preferNextFinancial));
+    }
+    return [...bySym.values()].sort(
+      (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
+    );
+  }
+
   /** Redis/WS иногда шлёт неполный open_trades при живых позициях на бирже. */
-  function mergeOpenTradesIncoming(prev, next, summary) {
+  function mergeOpenTradesIncoming(prev, next, summary, preferNextFinancial = true) {
     if (!Array.isArray(next)) return Array.isArray(prev) ? prev : [];
     if (shouldHoldOpenTradesList(next, prev, summary)) {
       return Array.isArray(prev) ? prev : next;
     }
     if (!Array.isArray(prev) || prev.length === 0) return next;
     const exN = expectedOpenCount(summary);
-    if (exN <= 0 || next.length >= exN || next.length >= prev.length) return next;
-    const bySym = new Map();
-    for (const r of next) if (r?.symbol) bySym.set(r.symbol, r);
-    for (const r of prev) {
-      if (r?.symbol && !bySym.has(r.symbol)) bySym.set(r.symbol, r);
+    if (exN > 0 && next.length < exN && next.length < prev.length) {
+      return mergeOpenTradesBySymbol(prev, next, preferNextFinancial);
     }
-    return [...bySym.values()].sort(
-      (a, b) => (Number(b.opened_at) || 0) - (Number(a.opened_at) || 0),
-    );
+    return mergeOpenTradesBySymbol(prev, next, preferNextFinancial);
+  }
+
+  function preferIncomingOpenFinancials(summary) {
+    return !!summary?.financials_refreshed || summary?.data_source === "bybit";
   }
 
   function openTradesStructureSig(rows) {
@@ -738,7 +799,7 @@
       const r = bySym.get(tr.getAttribute("data-symbol") || "");
       if (!r) continue;
       const cells = tr.children;
-      if (cells.length < 6) continue;
+      if (cells.length < 9) continue;
       const markText = fmtEntryPrice(r.mark_price);
       if (cells[3].textContent !== markText) cells[3].textContent = markText;
       const upnl = r.unrealised_pnl;
@@ -751,6 +812,13 @@
       const roeCls = pnlClass(roe);
       if (cells[5].textContent !== roeText) cells[5].textContent = roeText;
       if (cells[5].className !== roeCls) cells[5].className = roeCls;
+      const stopHtml = fmtStopRule(r);
+      if (cells[6].innerHTML !== stopHtml) cells[6].innerHTML = stopHtml;
+      const exc = excursionRoeForRow(r);
+      const peakHtml = fmtPeakPnl(r.margin, exc.peak);
+      const troughHtml = fmtPeakPnl(r.margin, exc.trough);
+      if (cells[7].innerHTML !== peakHtml) cells[7].innerHTML = peakHtml;
+      if (cells[8].innerHTML !== troughHtml) cells[8].innerHTML = troughHtml;
     }
   }
 
@@ -809,10 +877,17 @@
   /** Живые позиции с API: без stabilize/hold — summary Bybit авторитетен. */
   function ingestLiveOpenPayload(raw) {
     if (!raw?.summary || !lastData?.summary) return null;
-    lastData.open_trades = Array.isArray(raw.open_trades) ? [...raw.open_trades] : [];
-    lastData.nb2_open_trades = Array.isArray(raw.nb2_open_trades)
-      ? [...raw.nb2_open_trades]
-      : [];
+    const preferFin = true;
+    lastData.open_trades = mergeOpenTradesBySymbol(
+      lastData.open_trades,
+      Array.isArray(raw.open_trades) ? raw.open_trades : [],
+      preferFin,
+    );
+    lastData.nb2_open_trades = mergeOpenTradesBySymbol(
+      lastData.nb2_open_trades,
+      Array.isArray(raw.nb2_open_trades) ? raw.nb2_open_trades : [],
+      preferFin,
+    );
     lastData._financialsTrustSummaryUnreal = !!raw.summary?.financials_refreshed
       || raw.summary?.data_source === "bybit";
     boardListsStable.open_trades = lastData.open_trades;
@@ -965,8 +1040,9 @@
     const prevOpen = boardListsStable.open_trades;
     const prevNb2Open = boardListsStable.nb2_open_trades;
     out._financialsTrustSummaryUnreal = false;
-    const useOpen = mergeOpenTradesIncoming(prevOpen, nextOpen, summary);
-    const useNb2 = mergeOpenTradesIncoming(prevNb2Open, nextNb2Open, summary);
+    const preferFin = preferIncomingOpenFinancials(summary);
+    const useOpen = mergeOpenTradesIncoming(prevOpen, nextOpen, summary, preferFin);
+    const useNb2 = mergeOpenTradesIncoming(prevNb2Open, nextNb2Open, summary, preferFin);
     boardListsStable.open_trades = useOpen;
     boardListsStable.nb2_open_trades = useNb2;
     out.open_trades = useOpen;
@@ -2942,10 +3018,16 @@
     } else if (fresh.summary.financials_refreshed === false) {
       out.summary.financials_refreshed = false;
     }
+    const preferFin = preferIncomingOpenFinancials(fresh.summary);
     for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
       if (!Array.isArray(fresh[key])) continue;
       const prev = boardListsStable[key] || out[key];
-      const merged = mergeOpenTradesIncoming(prev, fresh[key], fresh.summary);
+      const merged = mergeOpenTradesIncoming(
+        prev,
+        fresh[key],
+        fresh.summary,
+        preferFin,
+      );
       out[key] = merged;
       boardListsStable[key] = merged;
     }
