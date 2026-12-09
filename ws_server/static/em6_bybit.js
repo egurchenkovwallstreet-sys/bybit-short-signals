@@ -380,8 +380,11 @@
   function reconcileLineCardStats(data) {
     if (!data?.summary) return;
     const s = data.summary;
+  /** Не пересчитывать закрытые из урезанной таблицы между REST refresh тиками WS. */
+    const finBundleOk = s.financials_refreshed !== false;
     const nb1c = lineClosedStatsFromRows(data.closed_trades);
     if (
+      finBundleOk &&
       Array.isArray(data.closed_trades) &&
       closedRowsCoverServerSummary(nb1c, s.nb1_closed_trades)
     ) {
@@ -390,6 +393,7 @@
     }
     const nb2c = lineClosedStatsFromRows(data.nb2_closed_trades);
     if (
+      finBundleOk &&
       Array.isArray(data.nb2_closed_trades) &&
       closedRowsCoverServerSummary(nb2c, s.nb2_closed_trades)
     ) {
@@ -2807,6 +2811,23 @@
     "nb2_period_unreal_open",
   ]);
 
+  /** С сервером hub sticky: не подмешивать разъехавшийся performance между refresh. */
+  const LIVE_PERF_BUNDLE_KEYS = new Set([
+    "performance",
+    "nb1_performance",
+    "nb2_performance",
+    "win_rate",
+    "profit_factor",
+    "profit_factor_infinite",
+    "total_pnl_closed",
+    "nb1_pnl_closed",
+    "nb2_pnl_closed",
+    "closed_trades",
+    "nb1_closed_trades",
+    "nb2_closed_trades",
+    "closed_stats_source",
+  ]);
+
   const LIVE_SUMMARY_ALWAYS_FRESH_KEYS = [
     "wallet_usdt",
     "wallet_equity",
@@ -2855,6 +2876,9 @@
       (Array.isArray(out.nb2_open_trades) ? out.nb2_open_trades.length : 0);
     for (const k of LIVE_SUMMARY_ALWAYS_FRESH_KEYS) {
       if (fresh.summary[k] === undefined) continue;
+      if (!finRefreshed && LIVE_PERF_BUNDLE_KEYS.has(k)) {
+        continue;
+      }
       if (
         LIVE_FIN_STICKY_KEYS.has(k) &&
         !finRefreshed &&
@@ -2874,6 +2898,11 @@
         continue;
       }
       out.summary[k] = fresh.summary[k];
+    }
+    if (finRefreshed) {
+      out.summary.financials_refreshed = true;
+    } else if (fresh.summary.financials_refreshed === false) {
+      out.summary.financials_refreshed = false;
     }
     for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
       if (!Array.isArray(fresh[key])) continue;

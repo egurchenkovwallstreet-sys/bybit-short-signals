@@ -41,6 +41,19 @@ _EM6_STICKY_SUMMARY_KEYS = (
     "period_unreal_open",
     "nb1_period_unreal_open",
     "nb2_period_unreal_open",
+    "performance",
+    "nb1_performance",
+    "nb2_performance",
+    "win_rate",
+    "profit_factor",
+    "profit_factor_infinite",
+    "total_pnl_closed",
+    "nb1_pnl_closed",
+    "nb2_pnl_closed",
+    "closed_trades",
+    "nb1_closed_trades",
+    "nb2_closed_trades",
+    "closed_stats_source",
 )
 
 
