@@ -157,6 +157,44 @@
     return `sym:${String(r.symbol || "")}:${String(r.side || "")}`;
   }
 
+  function filterOpenRowsSupersededByClosed(openRows, closedRows) {
+    const latestClose = new Map();
+    for (const r of syncedClosedRowsForUi(closedRows)) {
+      const sym = String(r.symbol || "");
+      const ca = Number(r.closed_at) || 0;
+      if (!sym || ca <= 0) continue;
+      const prev = latestClose.get(sym) || 0;
+      if (ca > prev) latestClose.set(sym, ca);
+    }
+    if (!latestClose.size) return openRows || [];
+    return (openRows || []).filter((o) => {
+      const sym = String(o.symbol || "");
+      const oa = Number(o.opened_at) || 0;
+      const lc = latestClose.get(sym) || 0;
+      if (!sym || !lc || !oa) return true;
+      return oa > lc;
+    });
+  }
+
+  function dropOpensSupersededByClosed(out) {
+    const closedAll = [
+      ...(out.closed_trades || []),
+      ...(out.nb2_closed_trades || []),
+      ...(out.nb3_closed_trades || []),
+    ];
+    for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
+      if (!Array.isArray(out[key])) continue;
+      const next = filterOpenRowsSupersededByClosed(out[key], closedAll);
+      out[key] = next;
+      if (boardListsStable[key]) {
+        boardListsStable[key] = filterOpenRowsSupersededByClosed(
+          boardListsStable[key],
+          closedAll,
+        );
+      }
+    }
+  }
+
   function repartitionTradesByLine(data) {
     if (!data) return;
     const openMap = new Map();
@@ -2926,6 +2964,7 @@
     } else if (!out._financialsTrustSummaryUnreal) {
       out._financialsTrustSummaryUnreal = false;
     }
+    dropOpensSupersededByClosed(out);
     repartitionTradesByLine(out);
   }
 

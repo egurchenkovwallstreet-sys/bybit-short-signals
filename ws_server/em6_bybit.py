@@ -98,12 +98,21 @@ def overlay_engine_lists(base: dict[str, Any], src: dict[str, Any] | None) -> di
     """Списки и флаги движка — из Redis; закрытые и performance оставляем из UI-кэша."""
     if not src:
         return base
+    from signal_engine.live.em6_bybit.board import filter_open_rows_superseded_by_closed
+
+    closed_f = list(src.get("closed_trades") or base.get("closed_trades") or [])
     out = copy.deepcopy(base)
     for key in _ENGINE_LIST_KEYS:
         if key in src and isinstance(src[key], list):
             if _should_keep_cached_open_lists(base, src, key):
+                if key in _OPEN_OVERLAY_KEYS:
+                    cached = list(base.get(key) or [])
+                    out[key] = filter_open_rows_superseded_by_closed(cached, closed_f)
                 continue
-            out[key] = list(src[key])
+            rows = list(src[key])
+            if key in _OPEN_OVERLAY_KEYS:
+                rows = filter_open_rows_superseded_by_closed(rows, closed_f)
+            out[key] = rows
     bs = out.setdefault("summary", {})
     for key, val in (src.get("summary") or {}).items():
         if key not in _WALLET_SUMMARY_KEYS:

@@ -169,14 +169,49 @@ def _dedupe_open_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(by_sym.values())
 
 
+def filter_open_rows_superseded_by_closed(
+    open_rows: list[dict[str, Any]],
+    closed_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Убрать «зависшие» open, если та же монета уже в closed (другая сделка — opened_at позже)."""
+    latest_close_ms: dict[str, int] = {}
+    for r in closed_rows or []:
+        sym = str(r.get("symbol") or "")
+        if not sym:
+            continue
+        reason = str(r.get("exit_reason") or "")
+        if r.get("pnl_usd") is None and reason.endswith("_await_exchange"):
+            continue
+        ca = int(r.get("closed_at") or 0)
+        if ca > latest_close_ms.get(sym, 0):
+            latest_close_ms[sym] = ca
+    if not latest_close_ms:
+        return list(open_rows or [])
+    kept: list[dict[str, Any]] = []
+    for r in open_rows or []:
+        sym = str(r.get("symbol") or "")
+        oa = int(r.get("opened_at") or 0)
+        lc = latest_close_ms.get(sym, 0)
+        if lc > 0 and oa > 0 and oa <= lc:
+            continue
+        kept.append(r)
+    return kept
+
+
 def _split_snapshot_trades(data: dict[str, Any]) -> None:
     """NB1/NB2 таблицы для UI: не смешивать линии после merge с биржей."""
     from signal_engine.live.em6_bybit.history import _closed_key
     from signal_engine.live.em6_bybit.nb2_stats import nb2_summary_stats
 
+    closed_for_filter = list(data.get("closed_trades") or []) + list(
+        data.get("nb2_closed_trades") or []
+    )
     all_open = _dedupe_open_rows(
-        list(data.get("open_trades") or [])
-        + list(data.get("nb2_open_trades") or [])
+        filter_open_rows_superseded_by_closed(
+            list(data.get("open_trades") or [])
+            + list(data.get("nb2_open_trades") or []),
+            closed_for_filter,
+        )
     )
     nb1_open: list[dict[str, Any]] = []
     nb2_open: list[dict[str, Any]] = []
