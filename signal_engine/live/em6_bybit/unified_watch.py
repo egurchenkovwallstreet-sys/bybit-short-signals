@@ -9,10 +9,7 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
-from signal_engine.live.em6_bybit.nb1_m15_pretender import (
-    m15_stoch_watch_side,
-    nb1_m15_pretender_ok,
-)
+from signal_engine.live.em6_bybit.nb1_m30_pretender import m30_stoch_watch_side
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
@@ -47,7 +44,7 @@ def scan_unified_watch_universe(
     include_nb3: bool = True,
     on_nb1_found: Callable[[StochWatchCandidate], None] | None = None,
 ) -> UnifiedWatchScanResult:
-    """Топ-N turnover≥1M: NB1 — флэт M15 + стох/EMA M15; NB3 — без изменений."""
+    """Топ-N turnover≥1M: NB1 — флэт M15 + стох M30 25/75; NB3 — без изменений."""
     t0 = time.time()
     lim = symbol_limit or config.em6_bybit_nw_universe_top()
     stoch_iv = config.em6_bybit_entry_interval()
@@ -58,9 +55,10 @@ def scan_unified_watch_universe(
     long_max = config.em6_nb3_stoch_long_max()
     short_min = config.em6_nb3_stoch_short_min()
     m15_need = max(need, 260)
+    watch_iv = config.em6_bybit_nb1_watch_stoch_interval()
 
     log.info(
-        "em6 unified watch start: top %s (NB1 M15 pretender, NB3=%s, turnover≥%.0f)",
+        "em6 unified watch start: top %s (NB1 M30 stoch, NB3=%s, turnover≥%.0f)",
         lim,
         "on" if nb3_on else "off",
         min_turn,
@@ -158,26 +156,41 @@ def scan_unified_watch_universe(
                         )
                     )
 
-        expected = m15_stoch_watch_side(d15)
+        pack30 = fetch_klines_ohlc(http, sym, interval=watch_iv, limit=m15_need)
+        if pack30 is None:
+            continue
+        c30, s30, h30, l30 = pack30
+        bars30 = [
+            Bar(s30[i], c30[i], h30[i], l30[i], c30[i], 0.0)
+            for i in range(len(c30))
+        ]
+        closed30 = closed_bars(bars30, watch_iv, now_ms)
+        if len(closed30) < config.em6_bybit_stoch_k_len():
+            continue
+        h30_list = [b.high for b in closed30]
+        l30_list = [b.low for b in closed30]
+        c30_list = [b.close for b in closed30]
+        i30 = len(c30_list) - 1
+        d30 = stochastic_d_smoothed(h30_list, l30_list, c30_list, i30)
+        expected = m30_stoch_watch_side(d30)
         if expected is None:
             continue
-        pret_ok, pret_meta = nb1_m15_pretender_ok(
-            expected, c15_list, h15_list, l15_list
-        )
-        if not pret_ok:
-            log.debug("em6 nb1 skip %s: %s", sym, pret_meta.get("nb1_reason"))
-            continue
+        pret_meta = {
+            "nb1_ok": True,
+            "watch_mode": "nb1_m30_pretender",
+            "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
+        }
         filt = _watch_filt(
             sym,
             expected,
             {
                 **pret_meta,
                 **flat_meta,
-                "stoch_d": round(float(d15), 2) if d15 is not None else None,
-                "stoch_d_m15": round(float(d15), 2) if d15 is not None else None,
+                "stoch_d": round(float(d30), 2) if d30 is not None else None,
+                "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
                 "stoch_ok": True,
-                "stoch_long_max": config.em6_bybit_stoch_long_max(),
-                "stoch_short_min": config.em6_bybit_stoch_short_min(),
+                "stoch_long_max": config.em6_bybit_nb1_stoch_long_max(),
+                "stoch_short_min": config.em6_bybit_nb1_stoch_short_min(),
                 "arrow_tf": arrow_iv,
                 "expected_side": expected,
             },

@@ -30,14 +30,14 @@ def entry_arrow_bar_open_ms(now_ms: int, interval: str) -> int | None:
 
 
 def smoother_entry_arrow_bar_open_ms(now_ms: int) -> int | None:
-    """Primary entry_arrow TF (M5 для NB1)."""
+    """Primary entry_arrow TF (M15 для NB1)."""
     return entry_arrow_bar_open_ms(now_ms, config.em6_bybit_entry_arrow_interval())
 
 
 def smoother_entry_scans_due(
     now_ms: int, last_bar_open_ms: dict[str, int]
 ) -> list[tuple[str, int]]:
-    """Какие TF пора сканировать (NB1: только M5, после settle с закрытия)."""
+    """Какие TF пора сканировать (NB1: M15, после settle с закрытия)."""
     out: list[tuple[str, int]] = []
     for iv in config.em6_bybit_entry_arrow_try_intervals():
         bar_open = entry_arrow_bar_open_ms(now_ms, iv)

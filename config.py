@@ -109,7 +109,7 @@ EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
 # 0 = не подхватывать чужие позиции с Demo при рестарте (только журнал e6b-).
 EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 0)
 PUMP_SIGNALS_BOARD_ENABLED = _env_int("PUMP_SIGNALS_BOARD_ENABLED", 0)
-EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 500)
+EM6_BYBIT_NW_UNIVERSE_TOP = _env_int("EM6_BYBIT_NW_UNIVERSE_TOP", 400)
 # Watch top-N: только пары с turnover24h (USDT) ≥ порога (Bybit tickers).
 EM6_BYBIT_WATCH_MIN_TURNOVER_24H = _env_float("EM6_BYBIT_WATCH_MIN_TURNOVER_24H", 1_000_000.0)
 EM6_BYBIT_NW_BANDWIDTH = _env_float("EM6_BYBIT_NW_BANDWIDTH", 8.0)
@@ -118,13 +118,16 @@ EM6_BYBIT_NW_WINDOW = _env_int("EM6_BYBIT_NW_WINDOW", 500)
 EM6_BYBIT_NW_MAE_LEN = _env_int("EM6_BYBIT_NW_MAE_LEN", 499)
 EM6_BYBIT_NW_KLINE_LIMIT = _env_int("EM6_BYBIT_NW_KLINE_LIMIT", 1000)
 EM6_BYBIT_NW_REPAINT = _env_int("EM6_BYBIT_NW_REPAINT", 1)
-# Таймфрейм стоха/флэта/претендента (M15) и отдельно NW-стрелка входа NB1 (по умолчанию M5).
+# Флэт M15; стох watch M30; NW-стрелка входа NB1 на M15.
 EM6_BYBIT_ENTRY_INTERVAL = _env("EM6_BYBIT_ENTRY_INTERVAL", "15")
-EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "5")
+EM6_BYBIT_ENTRY_ARROW_INTERVAL = _env("EM6_BYBIT_ENTRY_ARROW_INTERVAL", "15")
+EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL = _env("EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL", "30")
+EM6_BYBIT_NB1_STOCH_LONG_MAX = _env_float("EM6_BYBIT_NB1_STOCH_LONG_MAX", 25.0)
+EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0)
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261208-flat-7-m5-ema100-close-ema200-prox2-stoch-30-70-no-kd",
+    "nb1-20261209-top400-m30stoch25-75-m15nw-trail50-ladder",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
@@ -143,12 +146,20 @@ EM6_NB3_ENTRY_ARROW_INTERVAL = _env("EM6_NB3_ENTRY_ARROW_INTERVAL", "3")
 EM6_BYBIT_HTF_INTERVAL = _env("EM6_BYBIT_HTF_INTERVAL", "60")
 # Не входить, если с закрытия сигнального бара прошло больше N мс.
 EM6_BYBIT_SIGNAL_MAX_AGE_MS = _env_int("EM6_BYBIT_SIGNAL_MAX_AGE_MS", 1_800_000)
-# NW smoother: стрелка на последнем закрытом M5; сигнал старше 5 мин — пропуск.
+# NW smoother: стрелка на последнем закрытом M15; сигнал старше 5 мин после close — пропуск.
 EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS = _env_int(
     "EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS", 300_000
 )
 EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS = _env_int("EM6_BYBIT_ENTRY_ARROW_LOOKBACK_BARS", 3)
-EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 1_000)
+EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 10_000)
+EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE", 50.0)
+EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE", 40.0)
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE", 30.0)
+EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE", 30.0)
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE", 50.0)
+EM6_BYBIT_SMOOTHER_TRAIL_DIST_50_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_50_ROE", 20.0)
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE", 70.0)
+EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE", 15.0)
 # Снимок входа: хранить не больше N стрелок на TF в JSON (на символ).
 EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS = _env_int(
     "EM6_BYBIT_ENTRY_RESEARCH_MAX_ARROWS", 800
@@ -382,7 +393,7 @@ def em6_bybit_entry_arrow_fallback_interval() -> str:
 
 
 def em6_bybit_entry_arrow_try_intervals() -> tuple[str, ...]:
-    """NB1: один TF входа (M5), без fallback-скана M3."""
+    """NB1: один TF входа (M15)."""
     primary = em6_bybit_entry_arrow_interval()
     return (primary,)
 
@@ -499,6 +510,49 @@ def em6_bybit_stoch_long_max() -> float:
 
 def em6_bybit_stoch_short_min() -> float:
     return float(EM6_BYBIT_STOCH_SHORT_MIN)
+
+
+def em6_bybit_nb1_watch_stoch_interval() -> str:
+    iv = str(EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL or "30").strip()
+    return iv if iv in ("15", "30", "60") else "30"
+
+
+def em6_bybit_nb1_stoch_long_max() -> float:
+    return float(EM6_BYBIT_NB1_STOCH_LONG_MAX)
+
+
+def em6_bybit_nb1_stoch_short_min() -> float:
+    return float(EM6_BYBIT_NB1_STOCH_SHORT_MIN)
+
+
+def em6_bybit_smoother_trail_initial_roe() -> float:
+    return abs(float(EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE))
+
+
+def em6_bybit_smoother_trail_milestones() -> list[tuple[int, float, float]]:
+    """(step, arm_max_roe, trail_gap_from_peak)."""
+    return [
+        (1, 0.0, em6_bybit_smoother_trail_be_dist_roe()),
+        (
+            2,
+            float(EM6_BYBIT_SMOOTHER_TRAIL_ARM_30_ROE),
+            abs(float(EM6_BYBIT_SMOOTHER_TRAIL_DIST_30_ROE)),
+        ),
+        (
+            3,
+            float(EM6_BYBIT_SMOOTHER_TRAIL_ARM_50_ROE),
+            abs(float(EM6_BYBIT_SMOOTHER_TRAIL_DIST_50_ROE)),
+        ),
+        (
+            4,
+            float(EM6_BYBIT_SMOOTHER_TRAIL_ARM_70_ROE),
+            abs(float(EM6_BYBIT_SMOOTHER_TRAIL_DIST_70_ROE)),
+        ),
+    ]
+
+
+def em6_bybit_smoother_trail_be_dist_roe() -> float:
+    return abs(float(EM6_BYBIT_SMOOTHER_TRAIL_BE_DIST_ROE))
 
 
 def em6_bybit_stoch_trail_dist_roe() -> float:

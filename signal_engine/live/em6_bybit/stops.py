@@ -1,4 +1,4 @@
-"""EMA6 Bybit: NW smoother — вход SL −50% ROE; +10% SL +2% net; max +20% trail 15%; stoch → trail 10%."""
+"""EMA6 Bybit: NW smoother — трейл 50% от пика на входе, лестница BE/30/50/70%; stoch trail."""
 
 from __future__ import annotations
 
@@ -15,8 +15,16 @@ from signal_engine.paper.position import (
 
 def em6_bybit_initial_trail_roe_pct() -> float:
     if config.em6_bybit_use_nw_smoother():
-        return 0.0
+        return config.em6_bybit_smoother_trail_initial_roe()
     return config.em6_bybit_trail_initial_roe()
+
+
+def em6_bybit_smoother_trail_gap_for_max_roe(max_roe: float) -> float:
+    gap = config.em6_bybit_smoother_trail_initial_roe()
+    for _step, arm, dist in config.em6_bybit_smoother_trail_milestones():
+        if max_roe + 1e-6 >= arm:
+            gap = dist
+    return gap
 
 
 def em6_bybit_trail_ladder_milestones() -> list[tuple[int, float, float]]:
@@ -33,12 +41,11 @@ def em6_bybit_next_trail_milestone(
 ) -> tuple[int, float] | None:
     """Следующая ступень, которую ещё не выставляли (max_roe — пик по сделке)."""
     if config.em6_bybit_use_nw_smoother():
-        arm = config.em6_bybit_trail_be_arm_roe()
-        gap = config.em6_bybit_trail_be_dist_roe()
-        if applied_step >= 1:
-            return None
-        if max_roe + 1e-6 >= arm:
-            return 1, gap
+        for step, arm, gap in config.em6_bybit_smoother_trail_milestones():
+            if applied_step >= step:
+                continue
+            if max_roe + 1e-6 >= arm:
+                return step, gap
         return None
     for step, arm, gap in em6_bybit_trail_ladder_milestones():
         if applied_step >= step:
@@ -87,9 +94,7 @@ def hard_stop_price(
 def em6_bybit_ladder_trail_gap_candidate(current_roe: float) -> float:
     """Ориентир зазора для UI по текущему ROE (не учитывает «уже выставлено один раз»)."""
     if config.em6_bybit_use_nw_smoother():
-        if current_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe():
-            return config.em6_bybit_trail_be_dist_roe()
-        return 0.0
+        return em6_bybit_smoother_trail_gap_for_max_roe(current_roe)
     if current_roe + 1e-6 >= config.em6_bybit_trail_tight_arm_roe():
         return config.em6_bybit_trail_tight_dist_roe()
     if current_roe + 1e-6 >= config.em6_bybit_trail_profit_arm_roe():
@@ -116,14 +121,19 @@ def normalize_locked_trail_gap(raw: float | None) -> float:
         return initial
     v = float(raw)
     if config.em6_bybit_use_nw_smoother() and v <= 0:
-        return 0.0
-    for ok in (
+        return config.em6_bybit_smoother_trail_initial_roe()
+    ok_gaps = [
         initial,
         config.em6_bybit_trail_be_dist_roe(),
         config.em6_bybit_trail_mid_dist_roe(),
         config.em6_bybit_trail_tight_dist_roe(),
         config.em6_bybit_stoch_trail_dist_roe(),
-    ):
+    ]
+    if config.em6_bybit_use_nw_smoother():
+        ok_gaps.append(config.em6_bybit_smoother_trail_initial_roe())
+        for _s, _a, dist in config.em6_bybit_smoother_trail_milestones():
+            ok_gaps.append(dist)
+    for ok in ok_gaps:
         if abs(v - ok) < 0.05:
             return ok
     if v <= 0 or v > 900:
@@ -135,24 +145,27 @@ def infer_trail_ladder_step(locked_gap: float, max_roe: float) -> int:
     """Восстановление ступени после рестарта (10% зазор на шагах 1 и 3)."""
     gap = normalize_locked_trail_gap(locked_gap)
     if config.em6_bybit_use_nw_smoother():
-        if gap <= 0:
-            return 0
         if abs(gap - config.em6_bybit_stoch_trail_dist_roe()) < 0.05:
-            return 1
-        if abs(gap - config.em6_bybit_trail_be_dist_roe()) < 0.05:
-            return 1
+            return 5
+        for step, _arm, dist in config.em6_bybit_smoother_trail_milestones():
+            if abs(gap - dist) < 0.05:
+                return step
+        if abs(gap - config.em6_bybit_smoother_trail_initial_roe()) < 0.05:
+            return 0
         return 0
     initial = em6_bybit_initial_trail_roe_pct()
-    if abs(gap - initial) < 0.05:
-        return 0
-    if abs(gap - config.em6_bybit_trail_mid_dist_roe()) < 0.05:
-        return 2
     if abs(gap - config.em6_bybit_stoch_trail_dist_roe()) < 0.05:
         return 1
     if abs(gap - config.em6_bybit_trail_be_dist_roe()) < 0.05:
         if max_roe + 1e-6 >= config.em6_bybit_trail_tight_arm_roe():
             return 3
         return 1
+    if abs(gap - config.em6_bybit_trail_mid_dist_roe()) < 0.05:
+        return 2
+    if abs(gap - config.em6_bybit_trail_tight_dist_roe()) < 0.05:
+        return 3
+    if abs(gap - initial) < 0.05:
+        return 0
     return 0
 
 
@@ -234,10 +247,7 @@ def chart_stop_line_price(
     sl = float(stop_loss or 0)
     if config.em6_bybit_use_nw_smoother():
         trail_gap = float(gap_roe or 0)
-        trail_on = trailing_active_exchange or (
-            trail_gap > 0
-            and max_roe + 1e-6 >= config.em6_bybit_trail_be_arm_roe()
-        )
+        trail_on = trailing_active_exchange or trail_gap > 0
         if not trail_on:
             if sl > 0:
                 return sl
@@ -392,23 +402,15 @@ def em6_bybit_stop_rule_text(
         return f"Вход −{hard:.0f}%"
 
     stoch_gap = config.em6_bybit_stoch_trail_dist_roe()
-    trail_arm = config.em6_bybit_trail_be_arm_roe()
-    trail_gap = config.em6_bybit_trail_be_dist_roe()
-    be_arm = config.em6_bybit_be_plus_arm_roe()
-    be_net = config.em6_bybit_be_plus_net_roe()
+    init_gap = config.em6_bybit_smoother_trail_initial_roe()
+    target_gap = em6_bybit_smoother_trail_gap_for_max_roe(max_roe)
 
     if trailing_active:
-        gap = gap_roe if gap_roe > 0 else trail_gap
+        gap = gap_roe if gap_roe > 0 else target_gap
         if stoch_trail_armed or abs(gap - stoch_gap) < 0.75:
             return f"Трейл {stoch_gap:.0f}% (stoch)"
         return f"Трейл {gap:.0f}%"
-    if max_roe + 1e-6 >= trail_arm:
-        return f"Нет трейла на бирже (нужен {trail_gap:.0f}%)"
-    if be_armed:
-        return f"Безубыток +{be_net:.0f}%"
-    if max_roe + 1e-6 >= be_arm:
-        return f"До трейла {trail_arm:.0f}% (пик {max_roe:.0f}%)"
-    return f"Вход −{hard:.0f}%"
+    return f"Трейл {init_gap:.0f}% (цель {target_gap:.0f}%)"
 
 
 def em6_bybit_stop_hint_text(

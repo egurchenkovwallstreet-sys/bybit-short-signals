@@ -663,8 +663,6 @@ def _nb1_entry_on_arrow_tf(
     pret_meta: dict[str, Any],
 ) -> tuple[NwArrowSignal | None, str | None]:
     """NW-стрелка на последнем закрытом баре arrow_iv (претендент уже проверен)."""
-    from signal_engine.live.em6_bybit.nb1_m15_pretender import m5_stoch_kd_cross_entry_ok
-
     s_closes, s_stamps, s_highs, s_lows = pack15
     a_closes, a_stamps, a_highs, a_lows = pack_arrow
     a_bars = [
@@ -679,8 +677,6 @@ def _nb1_entry_on_arrow_tf(
     ac = [b.close for b in a_closed]
     bar_ts = int(a_closed[-1].timestamp)
     prefill = dict(pret_meta)
-    _, kd_meta = m5_stoch_kd_cross_entry_ok(cand.side, ah, al, ac, bar_ts=bar_ts)
-    prefill.update(kd_meta)
     prefill["stoch_kd_entry_required"] = False
     prefill["stoch_ok"] = True
     prefill["signal_tf"] = stoch_iv
@@ -714,7 +710,7 @@ def scan_stoch_entries_for_watch(
     arrow_interval: str | None = None,
     use_watch_stoch_prefill: bool = False,
 ) -> tuple[list[NwArrowSignal], dict[str, Any]]:
-    """Entry scan: претендент M15 + NW на закрытом баре (M3 или M5 — отдельные слоты)."""
+    """Entry scan: повтор M30 претендента + NW на закрытом M15."""
     import time as _time
 
     from signal_engine.live.em6_bybit.em6_scan_schedule import entry_arrow_bar_open_ms
@@ -752,12 +748,12 @@ def scan_stoch_entries_for_watch(
         len(watch),
         scan_iv,
     )
-    from signal_engine.live.em6_bybit.nb1_m15_pretender import verify_nb1_m15_pretender_http
+    from signal_engine.live.em6_bybit.nb1_m30_pretender import verify_nb1_entry_pretender_http
 
     entries: list[NwArrowSignal] = []
     max_age = config.em6_bybit_smoother_signal_max_age_ms()
     for cand in watch:
-        pret_ok, pret_meta = verify_nb1_m15_pretender_http(
+        pret_ok, pret_meta = verify_nb1_entry_pretender_http(
             http, cand.symbol, cand.side, now_ms
         )
         if not pret_ok:
