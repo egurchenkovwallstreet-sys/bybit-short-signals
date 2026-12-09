@@ -118,6 +118,7 @@ async def em6_bybit_nw_chart(
         raise HTTPException(400, "interval")
     from collector.rest_client import BybitRest
     from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import (
+        H1_EMA200_ARROW_CHART_INTERVALS,
         H1_MIN_BARS,
         apply_h1_ema200_to_chart_pack,
     )
@@ -174,54 +175,57 @@ async def em6_bybit_nw_chart(
     closes = [float(c.get("close") or 0) for c in candles]
     stamps = [int(c.get("timestamp") or 0) for c in candles]
 
-    lim_h1 = min(max(H1_MIN_BARS, config.em6_bybit_nw_kline_limit()), 1000)
-    key_h1 = (sym, "60")
-    cached_h1 = list(hub.cache.klines.get(key_h1) or [])
-    candles_h1: list[dict[str, Any]] = []
-    if len(cached_h1) >= lim_h1:
-        candles_h1 = cached_h1[-lim_h1:]
-    else:
-        rest_h1: BybitRest | None = getattr(app.state, "bybit_rest", None)
-        if rest_h1 is None:
-            rest_h1 = BybitRest()
-            await rest_h1.open()
-        try:
-            msg_h1 = await rest_h1.fetch_klines(sym, "60", limit=lim_h1)
-        except Exception:
-            msg_h1 = None
-        fetched_h1 = (msg_h1.get("data") or {}).get("candles") or [] if msg_h1 else []
-        if fetched_h1:
-            candles_h1 = list(fetched_h1)
-            hub.cache.klines[key_h1] = list(candles_h1)
-        elif cached_h1:
-            candles_h1 = cached_h1[-lim_h1:] if len(cached_h1) > lim_h1 else list(cached_h1)
-
+    filter_arrows_h1 = iv in H1_EMA200_ARROW_CHART_INTERVALS
     closes_h1: list[float] = []
-    if candles_h1:
-        bars_h1 = [
-            Bar(
-                int(c.get("timestamp") or 0),
-                float(c.get("close") or 0),
-                float(c.get("high") or c.get("close") or 0),
-                float(c.get("low") or c.get("close") or 0),
-                float(c.get("close") or 0),
-                0.0,
-            )
-            for c in candles_h1
-        ]
-        closed_h1 = closed_bars(bars_h1, "60", now_ms)
-        if len(closed_h1) >= H1_MIN_BARS:
-            closes_h1 = [b.close for b in closed_h1]
+    if filter_arrows_h1:
+        lim_h1 = min(max(H1_MIN_BARS, config.em6_bybit_nw_kline_limit()), 1000)
+        key_h1 = (sym, "60")
+        cached_h1 = list(hub.cache.klines.get(key_h1) or [])
+        candles_h1: list[dict[str, Any]] = []
+        if len(cached_h1) >= lim_h1:
+            candles_h1 = cached_h1[-lim_h1:]
+        else:
+            rest_h1: BybitRest | None = getattr(app.state, "bybit_rest", None)
+            if rest_h1 is None:
+                rest_h1 = BybitRest()
+                await rest_h1.open()
+            try:
+                msg_h1 = await rest_h1.fetch_klines(sym, "60", limit=lim_h1)
+            except Exception:
+                msg_h1 = None
+            fetched_h1 = (msg_h1.get("data") or {}).get("candles") or [] if msg_h1 else []
+            if fetched_h1:
+                candles_h1 = list(fetched_h1)
+                hub.cache.klines[key_h1] = list(candles_h1)
+            elif cached_h1:
+                candles_h1 = cached_h1[-lim_h1:] if len(cached_h1) > lim_h1 else list(cached_h1)
+
+        if candles_h1:
+            bars_h1 = [
+                Bar(
+                    int(c.get("timestamp") or 0),
+                    float(c.get("close") or 0),
+                    float(c.get("high") or c.get("close") or 0),
+                    float(c.get("low") or c.get("close") or 0),
+                    float(c.get("close") or 0),
+                    0.0,
+                )
+                for c in candles_h1
+            ]
+            closed_h1 = closed_bars(bars_h1, "60", now_ms)
+            if len(closed_h1) >= H1_MIN_BARS:
+                closes_h1 = [b.close for b in closed_h1]
 
     def _pack() -> dict[str, Any]:
         pack = build_nw_chart(closes, stamps)
         pack["symbol"] = sym
         pack["interval"] = iv
+        if not filter_arrows_h1:
+            return pack
         if closes_h1:
-            pack = apply_h1_ema200_to_chart_pack(pack, closes_h1)
-        else:
-            pack["arrows"] = []
-            pack["h1_ema200"] = {"nb1_reason": "h1_ema200_warmup"}
+            return apply_h1_ema200_to_chart_pack(pack, closes_h1)
+        pack["arrows"] = []
+        pack["h1_ema200"] = {"nb1_reason": "h1_ema200_warmup"}
         return pack
 
     return await asyncio.to_thread(_pack)

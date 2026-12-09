@@ -13,6 +13,8 @@ from signal_engine.swing_highs import closed_bars
 H1_INTERVAL = "60"
 H1_EMA_LEN = 200
 H1_MIN_BARS = H1_EMA_LEN + 2
+# Фильтр стрелок на графике — только эти TF; M15/M5/… — все стрелки NW.
+H1_EMA200_ARROW_CHART_INTERVALS = frozenset({"30", "60"})
 
 
 def h1_ema200_arrow_allowed_side(closes: list[float]) -> tuple[Side | None, dict[str, Any]]:
