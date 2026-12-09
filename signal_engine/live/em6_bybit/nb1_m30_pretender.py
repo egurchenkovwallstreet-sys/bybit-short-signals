@@ -11,6 +11,7 @@ from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
     stochastic_d_smoothed,
 )
+from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import h1_ema200_permits_from_http
 from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
 from signal_engine.state import Bar
 from signal_engine.swing_highs import closed_bars
@@ -135,6 +136,10 @@ def verify_nb1_entry_pretender_http(
     ema_ok, ema_meta = m30_ema100_entry_ok(side, c30_list)
     meta.update(ema_meta)
     if not ema_ok:
+        return False, meta
+    h1_ok, h1_meta = h1_ema200_permits_from_http(http, symbol, side, now_ms, limit=need)
+    meta.update(h1_meta)
+    if not h1_ok:
         return False, meta
     meta["nb1_ok"] = True
     meta["nb1_reason"] = "ok"

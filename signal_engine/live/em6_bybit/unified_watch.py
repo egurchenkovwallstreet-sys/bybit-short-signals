@@ -9,6 +9,11 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
+from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import (
+    H1_INTERVAL,
+    H1_MIN_BARS,
+    h1_ema200_permits_arrow_side,
+)
 from signal_engine.live.em6_bybit.nb1_m30_pretender import (
     m30_ema100_entry_ok,
     m30_stoch_watch_side,
@@ -186,11 +191,29 @@ def scan_unified_watch_universe(
                 ema_meta.get("nb1_reason"),
             )
             continue
+        pack1h = fetch_klines_ohlc(http, sym, interval=H1_INTERVAL, limit=max(m15_need, H1_MIN_BARS))
+        if pack1h is None:
+            continue
+        c1h, s1h, _, _ = pack1h
+        bars1h = [Bar(s1h[i], c1h[i], c1h[i], c1h[i], c1h[i], 0.0) for i in range(len(c1h))]
+        closed1h = closed_bars(bars1h, H1_INTERVAL, now_ms)
+        if len(closed1h) < H1_MIN_BARS:
+            continue
+        c1h_list = [b.close for b in closed1h]
+        h1_ok, h1_meta = h1_ema200_permits_arrow_side(expected, c1h_list)
+        if not h1_ok:
+            log.debug(
+                "em6 nb1 skip %s: %s",
+                sym,
+                h1_meta.get("nb1_reason"),
+            )
+            continue
         pret_meta = {
             "nb1_ok": True,
             "watch_mode": "nb1_m30_pretender",
             "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
             **ema_meta,
+            **h1_meta,
         }
         filt = _watch_filt(
             sym,
