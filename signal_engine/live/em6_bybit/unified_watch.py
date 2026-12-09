@@ -9,15 +9,8 @@ from typing import Any, Callable
 
 import config
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
-from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import (
-    H1_INTERVAL,
-    H1_MIN_BARS,
-    h1_ema200_permits_arrow_side,
-)
-from signal_engine.live.em6_bybit.nb1_m30_pretender import (
-    m30_ema100_entry_ok,
-    m30_stoch_watch_side,
-)
+from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import H1_INTERVAL
+from signal_engine.live.em6_bybit.h1_ema200_pretender import h1_ema200_slope_side
 from signal_engine.live.em6_bybit.nb3_watch import nb3_stoch_side
 from signal_engine.live.em6_bybit.nw_entry_filters import (
     em6_entry_flat_blocked,
@@ -63,13 +56,15 @@ def scan_unified_watch_universe(
     long_max = config.em6_nb3_stoch_long_max()
     short_min = config.em6_nb3_stoch_short_min()
     m15_need = max(need, 260)
-    watch_iv = config.em6_bybit_nb1_watch_stoch_interval()
+    h1_lb = config.em6_bybit_h1_ema200_slope_lookback_bars()
+    h1_slope = config.em6_bybit_h1_ema200_slope_min_pct()
 
     log.info(
-        "em6 unified watch start: top %s (NB1 M30 stoch, NB3=%s, turnover≥%.0f)",
+        "em6 unified watch start: top %s (NB1 H1 EMA200 Δ≥%.0f%%/%sh, NB3=%s)",
         lim,
+        h1_slope,
+        h1_lb,
         "on" if nb3_on else "off",
-        min_turn,
     )
 
     from signal_engine.live.em6_bybit.entry_research import (
@@ -164,56 +159,28 @@ def scan_unified_watch_universe(
                         )
                     )
 
-        pack30 = fetch_klines_ohlc(http, sym, interval=watch_iv, limit=m15_need)
-        if pack30 is None:
-            continue
-        c30, s30, h30, l30 = pack30
-        bars30 = [
-            Bar(s30[i], c30[i], h30[i], l30[i], c30[i], 0.0)
-            for i in range(len(c30))
-        ]
-        closed30 = closed_bars(bars30, watch_iv, now_ms)
-        if len(closed30) < config.em6_bybit_stoch_k_len():
-            continue
-        h30_list = [b.high for b in closed30]
-        l30_list = [b.low for b in closed30]
-        c30_list = [b.close for b in closed30]
-        i30 = len(c30_list) - 1
-        d30 = stochastic_d_smoothed(h30_list, l30_list, c30_list, i30)
-        expected = m30_stoch_watch_side(d30)
-        if expected is None:
-            continue
-        ema_ok, ema_meta = m30_ema100_entry_ok(expected, c30_list)
-        if not ema_ok:
-            log.debug(
-                "em6 nb1 skip %s: %s",
-                sym,
-                ema_meta.get("nb1_reason"),
-            )
-            continue
-        pack1h = fetch_klines_ohlc(http, sym, interval=H1_INTERVAL, limit=max(m15_need, H1_MIN_BARS))
+        pack1h = fetch_klines_ohlc(http, sym, interval=H1_INTERVAL, limit=m15_need)
         if pack1h is None:
             continue
         c1h, s1h, _, _ = pack1h
         bars1h = [Bar(s1h[i], c1h[i], c1h[i], c1h[i], c1h[i], 0.0) for i in range(len(c1h))]
         closed1h = closed_bars(bars1h, H1_INTERVAL, now_ms)
-        if len(closed1h) < H1_MIN_BARS:
+        need_h1 = 200 + config.em6_bybit_h1_ema200_slope_lookback_bars()
+        if len(closed1h) < need_h1:
             continue
         c1h_list = [b.close for b in closed1h]
-        h1_ok, h1_meta = h1_ema200_permits_arrow_side(expected, c1h_list)
-        if not h1_ok:
+        expected, slope_meta = h1_ema200_slope_side(c1h_list)
+        if expected is None:
             log.debug(
                 "em6 nb1 skip %s: %s",
                 sym,
-                h1_meta.get("nb1_reason"),
+                slope_meta.get("nb1_reason"),
             )
             continue
         pret_meta = {
             "nb1_ok": True,
-            "watch_mode": "nb1_m30_pretender",
-            "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
-            **ema_meta,
-            **h1_meta,
+            "watch_mode": "nb1_h1_ema200_slope",
+            **slope_meta,
         }
         filt = _watch_filt(
             sym,
@@ -221,11 +188,7 @@ def scan_unified_watch_universe(
             {
                 **pret_meta,
                 **flat_meta,
-                "stoch_d": round(float(d30), 2) if d30 is not None else None,
-                "stoch_d_m30": round(float(d30), 2) if d30 is not None else None,
                 "stoch_ok": True,
-                "stoch_long_max": config.em6_bybit_nb1_stoch_long_max(),
-                "stoch_short_min": config.em6_bybit_nb1_stoch_short_min(),
                 "arrow_tf": arrow_iv,
                 "expected_side": expected,
             },

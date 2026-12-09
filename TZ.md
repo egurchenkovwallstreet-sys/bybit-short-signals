@@ -55,17 +55,19 @@
 |---|---------|
 | O1 | Топ **`EM6_BYBIT_NW_UNIVERSE_TOP`** (400), **`turnover24h ≥ 1M USDT`**. |
 | O2 | **Не флэт** M15: **6h**, диапазон **≤ 7%** (`EM6_BYBIT_FLAT_MAX_RANGE_PCT`). |
-| O3 | **Стох %D M30** (`EM6_BYBIT_NB1_WATCH_STOCH_INTERVAL`): long **≤ 25**, short **≥ 75**. |
-| O4 | NW на **1h** для watch **не** требуется. |
-| O5 | **EMA100 M30:** long — close **выше** EMA100 и EMA100 **растёт**; short — close **ниже** и EMA100 **падает** (последняя закрытая M30). |
-| O6 | **EMA200 1h:** close **выше** EMA200 → только **long** NW-стрелки (watch/вход); **ниже** → только **short**. На **графике M30/1h** стрелки по O6 **по истории** (на каждом баре — режим 1h на момент закрытия стрелки); M15/M5/… — все стрелки NW. |
+| O3 | **EMA200 1h, наклон:** за **`EM6_BYBIT_H1_EMA200_SLOPE_LOOKBACK_BARS`** (10) закрытых 1h — **long**, если EMA200 выросла **≥ `EM6_BYBIT_H1_EMA200_SLOPE_MIN_PCT`** (20%); **short**, если упала **≥ 20%**. Иначе не претендент. |
+| O4 | График M30/1h: NW-стрелки по режиму close vs EMA200 1h **по истории** (`h1_ema200_arrow_gate`); M15/M5 — все стрелки. |
 
-**Код:** `nb1_m30_pretender.py`, `unified_watch.py`, `h1_ema200_arrow_gate.py`.
+**Код:** `h1_ema200_pretender.py`, `unified_watch.py`.
+
+**Вход NB1 (временно):** `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=0` — только watch/претенденты; новые правила входа — отдельно.
 
 ## 3. Вход NB1 (лёгкий скан)
 
-- **M15:** после закрытия M15, **≥ 10 с** settle (`EM6_BYBIT_ENTRY_M5_SETTLE_MS`), entry-scan **NW-стрелка** на последней закрытой **M15** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=15`).
-- Символы из watch; **на входе повтор:** флэт M15 + M30 стох + **EMA100 M30** + **режим EMA200 1h** (O6); **K/D не смотрим**; **`entry_arrow_bars_ago = 0`**.
+**Пауза:** entry-scan выключен (`EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=0`), пока не заданы новые правила входа.
+
+- **M15:** после закрытия M15, **≥ 10 с** settle (`EM6_BYBIT_ENTRY_M5_SETTLE_MS`), entry-scan **NW-стрелка** на последней закрытой **M15** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=15`) — *legacy, при включении scan*.
+- Символы из watch; **на входе повтор** претендента O2+O3; **K/D не смотрим**; **`entry_arrow_bars_ago = 0`**.
 - Сигнал действителен **5 мин** после close M15 (`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`).
 - Рыночный вход → audit в SQLite → **трейл на бирже** (§4).
 - `EM6_BYBIT_RECOVER_ADOPT_EXCHANGE=0`.

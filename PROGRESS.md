@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-09 — NB1: претендент H1 EMA200 slope 10×20%; entry-scan off
+
+- Watch: long/short по наклону EMA200 1h; `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=0`.
+
 ### 2026-12-09 — NB1: H1 EMA200 — только стрелки по стороне режима
 
 - Close 1h выше EMA200 → long NW; ниже → short (watch, вход).

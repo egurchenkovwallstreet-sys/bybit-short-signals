@@ -3457,7 +3457,7 @@ class Em6BybitStrategy:
         now_ms: int,
         arrow_intervals: list[str],
     ) -> None:
-        if not config.em6_bybit_trading_enabled():
+        if not config.em6_bybit_nb1_entry_allowed():
             with self._universe_lock:
                 self._entry_scan_running = False
             return
@@ -3516,7 +3516,7 @@ class Em6BybitStrategy:
     def _schedule_entry_scan_if_slot(
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
-        if not self.broker.configured() or not config.em6_bybit_trading_enabled():
+        if not self.broker.configured() or not config.em6_bybit_nb1_entry_allowed():
             return
         entry_bar_ms = -1
         arrow_intervals: list[str] = []
@@ -4555,8 +4555,15 @@ class Em6BybitStrategy:
                 f"{iv}m" if iv.isdigit() else iv for iv in arrow_try
             )
             flat_cap = config.em6_bybit_flat_max_range_pct()
+            h1_lb = config.em6_bybit_h1_ema200_slope_lookback_bars()
+            h1_sl = config.em6_bybit_h1_ema200_slope_min_pct()
+            entry_note = (
+                "вход выкл"
+                if not config.em6_bybit_nb1_entry_allowed()
+                else f"вход {arrow_lbl}"
+            )
             label = (
-                f"NB1 M15 pretender · Bybit Demo · флэт M15≤{flat_cap:g}% · вход {arrow_lbl}"
+                f"NB1 H1 EMA200 Δ≥{h1_sl:g}%/{h1_lb}h · Bybit Demo · флэт M15≤{flat_cap:g}% · {entry_note}"
             )
         elif config.em6_bybit_use_nw_entry():
             label = "NW Envelope · Bybit Demo · 1h"
@@ -4605,6 +4612,8 @@ class Em6BybitStrategy:
                 "nb3_enabled": config.em6_nb3_enabled(),
                 "nb3_trading_enabled": config.em6_nb3_trading_enabled(),
                 "bybit_trading_enabled": config.em6_bybit_trading_enabled(),
+                "nb1_entry_scan_enabled": config.em6_bybit_nb1_entry_scan_enabled(),
+                "nb1_entry_allowed": config.em6_bybit_nb1_entry_allowed(),
                 "nb2_entry_arrow_interval": config.em6_nb2_entry_arrow_interval()
                 if config.em6_nb2_enabled()
                 else None,
