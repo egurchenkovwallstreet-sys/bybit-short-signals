@@ -74,18 +74,22 @@ class TestEm6NwSmootherTrail(unittest.TestCase):
         self.assertAlmostEqual(em6_bybit_smoother_trail_gap_for_max_roe(19.0), 0.0)
         self.assertAlmostEqual(em6_bybit_smoother_trail_gap_for_max_roe(24.0), 0.0)
         self.assertAlmostEqual(em6_bybit_smoother_trail_gap_for_max_roe(25.0), 20.0)
-        self.assertAlmostEqual(em6_bybit_smoother_trail_gap_for_max_roe(75.0), 20.0)
+        self.assertAlmostEqual(em6_bybit_smoother_trail_gap_for_max_roe(55.0), 15.0)
+        self.assertAlmostEqual(em6_bybit_smoother_trail_gap_for_max_roe(75.0), 10.0)
 
     def test_infer_nw_smoother_ladder(self) -> None:
-        self.assertEqual(infer_trail_ladder_step(50.0, 5.0), 1)
-        self.assertEqual(infer_trail_ladder_step(20.0, 5.0), 1)
+        self.assertEqual(infer_trail_ladder_step(20.0, 25.0), 1)
+        self.assertEqual(infer_trail_ladder_step(15.0, 55.0), 2)
+        self.assertEqual(infer_trail_ladder_step(10.0, 75.0), 3)
         self.assertEqual(infer_trail_ladder_step(0.0, 0.0), 0)
 
     def test_smoother_next_milestone(self) -> None:
         self.assertEqual(em6_bybit_next_trail_milestone(-5.0, 0), None)
         self.assertEqual(em6_bybit_next_trail_milestone(0.0, 0), None)
         self.assertEqual(em6_bybit_next_trail_milestone(25.0, 0), (1, 20.0))
-        self.assertEqual(em6_bybit_next_trail_milestone(30.0, 1), None)
+        self.assertEqual(em6_bybit_next_trail_milestone(55.0, 1), (2, 15.0))
+        self.assertEqual(em6_bybit_next_trail_milestone(75.0, 2), (3, 10.0))
+        self.assertEqual(em6_bybit_next_trail_milestone(30.0, 3), None)
 
     def test_trail_distance_roundtrip(self) -> None:
         mark = 0.021359

@@ -20,11 +20,11 @@ def em6_bybit_initial_trail_roe_pct() -> float:
 
 
 def em6_bybit_smoother_trail_gap_for_max_roe(max_roe: float) -> float:
-    arm = config.em6_bybit_smoother_trail_arm_roe()
-    dist = config.em6_bybit_smoother_trail_peak_gap_roe()
-    if max_roe + 1e-6 >= arm:
-        return dist
-    return 0.0
+    gap = 0.0
+    for _step, arm, dist in config.em6_bybit_smoother_trail_milestones():
+        if max_roe + 1e-6 >= arm:
+            gap = dist
+    return gap
 
 
 def em6_bybit_trail_ladder_milestones() -> list[tuple[int, float, float]]:
@@ -130,7 +130,8 @@ def normalize_locked_trail_gap(raw: float | None) -> float:
         config.em6_bybit_stoch_trail_dist_roe(),
     ]
     if config.em6_bybit_use_nw_smoother():
-        ok_gaps.append(config.em6_bybit_smoother_trail_peak_gap_roe())
+        for _s, _a, g in config.em6_bybit_smoother_trail_milestones():
+            ok_gaps.append(g)
     for ok in ok_gaps:
         if abs(v - ok) < 0.05:
             return ok
@@ -143,8 +144,9 @@ def infer_trail_ladder_step(locked_gap: float, max_roe: float) -> int:
     """Восстановление ступени после рестарта (10% зазор на шагах 1 и 3)."""
     gap = normalize_locked_trail_gap(locked_gap)
     if config.em6_bybit_use_nw_smoother():
-        if abs(gap - config.em6_bybit_smoother_trail_peak_gap_roe()) < 0.05:
-            return 1
+        for step, _arm, g in reversed(config.em6_bybit_smoother_trail_milestones()):
+            if abs(gap - g) < 0.05:
+                return step
         return 0
     initial = em6_bybit_initial_trail_roe_pct()
     if abs(gap - config.em6_bybit_stoch_trail_dist_roe()) < 0.05:

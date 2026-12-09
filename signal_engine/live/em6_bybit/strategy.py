@@ -1819,6 +1819,9 @@ class Em6BybitStrategy:
             step, target_gap = nxt
             if step == live.trail_ladder_step and ex_trail > 0:
                 return
+            locked_gap = normalize_locked_trail_gap(live.locked_trail_gap_roe)
+            if locked_gap > 0 and target_gap > locked_gap + 1e-6:
+                return
         try:
             resp = self._stop_until_exchange_confirmed(
                 live.symbol,
