@@ -331,17 +331,11 @@
     };
   }
 
-  function lineOpenStatsFromRows(rows, summaryUpnl, trustSummary) {
+  function lineOpenStatsFromRows(rows, summaryUpnl) {
     const n = (rows || []).length;
     if (!n) {
       return {
         n: 0,
-        upnl: Math.round((Number(summaryUpnl) || 0) * 100) / 100,
-      };
-    }
-    if (trustSummary) {
-      return {
-        n,
         upnl: Math.round((Number(summaryUpnl) || 0) * 100) / 100,
       };
     }
@@ -365,7 +359,6 @@
   function reconcileLineCardStats(data) {
     if (!data?.summary) return;
     const s = data.summary;
-    const trust = !!data._financialsTrustSummaryUnreal;
     const nb1c = lineClosedStatsFromRows(data.closed_trades);
     if (
       Array.isArray(data.closed_trades) &&
@@ -386,38 +379,18 @@
       s.total_pnl_closed = Math.round(Number(s.nb1_pnl_closed ?? 0) * 100) / 100;
       if (s.nb1_closed_trades != null) s.closed_trades = s.nb1_closed_trades;
     }
-    const nb1o = lineOpenStatsFromRows(
-      data.open_trades,
-      s.nb1_unrealised_pnl,
-      trust
-    );
-    if (trust) {
-      if (Number(s.nb1_open_trades ?? 0) > 0) {
-        /* uPnL — из summary (Bybit), не из удержанных строк */
-      } else if (nb1o.n > 0) {
-        s.nb1_open_trades = nb1o.n;
-        s.nb1_unrealised_pnl = nb1o.upnl;
-      }
-    } else if (nb1o.n > 0) {
+    const nb1o = lineOpenStatsFromRows(data.open_trades, s.nb1_unrealised_pnl);
+    if (nb1o.n > 0) {
       s.nb1_open_trades = nb1o.n;
       s.nb1_unrealised_pnl = nb1o.upnl;
     }
-    const nb2o = lineOpenStatsFromRows(
-      data.nb2_open_trades,
-      s.nb2_unrealised_pnl,
-      trust
-    );
-    if (trust) {
-      if (Number(s.nb2_open_trades ?? 0) > 0) {
-        /* uPnL из summary */
-      } else if (nb2o.n > 0) {
-        s.nb2_open_trades = nb2o.n;
-        s.nb2_unrealised_pnl = nb2o.upnl;
-      }
-    } else if (nb2o.n > 0) {
+    const nb2o = lineOpenStatsFromRows(data.nb2_open_trades, s.nb2_unrealised_pnl);
+    if (nb2o.n > 0) {
       s.nb2_open_trades = nb2o.n;
       s.nb2_unrealised_pnl = nb2o.upnl;
     }
+    const u = sumOpenUnrealisedFromRows(data);
+    s.total_unrealised_pnl = u.total;
   }
 
   function sumOpenUnrealisedFromRows(data) {
@@ -554,20 +527,35 @@
       denom > 0.01 ? Math.round((10000 * live) / denom) / 100 : 0;
   }
 
-  function recomputeLivePerformance(summary) {
+  function recomputeLivePerformance(summary, data) {
     if (!summary) return;
+    const rowPack = data ? sumOpenUnrealisedFromRows(data) : null;
+    const openRowN = data
+      ? (data.open_trades?.length || 0) + (data.nb2_open_trades?.length || 0)
+      : 0;
+    const totalUnreal =
+      rowPack && openRowN > 0 ? rowPack.total : Number(summary.total_unrealised_pnl ?? 0);
+    const nb1Unreal =
+      data?.open_trades?.length > 0
+        ? lineUpnlFromOpenRows(data, "nb1")
+        : Number(summary.nb1_unrealised_pnl ?? 0);
+    const nb2Unreal =
+      data?.nb2_open_trades?.length > 0
+        ? lineUpnlFromOpenRows(data, "nb2")
+        : Number(summary.nb2_unrealised_pnl ?? 0);
+    summary.total_unrealised_pnl = totalUnreal;
+    summary.nb1_unrealised_pnl = nb1Unreal;
+    summary.nb2_unrealised_pnl = nb2Unreal;
     let equity = liveEquityFromSummary(summary);
     if (!(equity > 0)) {
-      equity =
-        Number(summary.wallet_usdt ?? 0) +
-        Number(summary.total_unrealised_pnl ?? 0);
+      equity = Number(summary.wallet_usdt ?? 0) + totalUnreal;
     }
     if (!(equity > 0)) return;
     summary.wallet_equity = equity;
     applyLivePerfFromUnrealOpen(
       summary,
       "performance",
-      Number(summary.total_unrealised_pnl ?? 0),
+      totalUnreal,
       summary.period_unreal_open,
       equity
     );
@@ -586,7 +574,7 @@
     applyLivePerfFromUnrealOpen(
       summary,
       "nb1_performance",
-      Number(summary.nb1_unrealised_pnl ?? 0),
+      nb1Unreal,
       summary.nb1_period_unreal_open,
       equity
     );
@@ -594,7 +582,7 @@
       applyLivePerfFromUnrealOpen(
         summary,
         "nb2_performance",
-        Number(summary.nb2_unrealised_pnl ?? 0),
+        nb2Unreal,
         summary.nb2_period_unreal_open,
         equity
       );
@@ -673,7 +661,7 @@
       ) / 100;
     }
     reconcileLineCardStats(data);
-    recomputeLivePerformance(s);
+    recomputeLivePerformance(s, data);
   }
 
   /** Mark / uPnL / ROE в открытых таблицах — те же числа, что в summary. */
@@ -808,13 +796,13 @@
 
   let liveOpenPollTimer = null;
   let liveOpenFetchCtrl = null;
-  const LIVE_OPEN_POLL_MS = 3000;
+  const LIVE_OPEN_POLL_MS = 2000;
   const SNAPSHOT_FULL_RENDER_MS = 2500;
 
   function startEm6LiveOpenPoll() {
     if (liveOpenPollTimer) return;
     liveOpenPollTimer = setInterval(() => {
-      if (!em6NvTabVisible() || window.em6WsLive) return;
+      if (!em6NvTabVisible()) return;
       if (liveOpenFetchCtrl) liveOpenFetchCtrl.abort();
       const ctrl = new AbortController();
       liveOpenFetchCtrl = ctrl;
@@ -836,7 +824,7 @@
   function startEm6LiveUpnlTick() {
     if (liveUpnlTickTimer) return;
     liveUpnlTickTimer = setInterval(() => {
-      if (!em6NvTabVisible() || !lastData?.summary || window.em6WsLive) return;
+      if (!em6NvTabVisible() || !lastData?.summary) return;
       flushLiveUpnlUi(lastData);
     }, 2000);
   }
@@ -1582,7 +1570,8 @@
     }
     if (el.dataset.built !== "1") el.dataset.built = "1";
     const s = data.summary || {};
-    recomputeLivePerformance(s);
+    syncSummaryUnrealFromOpenRows(data);
+    recomputeLivePerformance(s, data);
     const meta = strategyStatsMeta(s, line, data);
     const tag = line;
     const perf = meta.perf;

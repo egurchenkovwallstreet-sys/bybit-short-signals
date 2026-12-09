@@ -24,7 +24,7 @@ from ws_server.stats import compute_stats
 log = logging.getLogger(__name__)
 
 # Bybit REST на каждый WS-тик убивает UI; движок и так шлёт кандидатов из Redis.
-_EM6_WS_OPEN_REFRESH_MIN_SEC = 3.0
+_EM6_WS_OPEN_REFRESH_MIN_SEC = 2.0
 _EM6_STICKY_SUMMARY_KEYS = (
     "wallet_usdt",
     "wallet_equity",
@@ -41,9 +41,6 @@ _EM6_STICKY_SUMMARY_KEYS = (
     "period_unreal_open",
     "nb1_period_unreal_open",
     "nb2_period_unreal_open",
-    "performance",
-    "nb1_performance",
-    "nb2_performance",
 )
 
 
