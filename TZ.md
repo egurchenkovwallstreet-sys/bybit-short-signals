@@ -38,7 +38,7 @@
 - USDT-перпы Bybit, сортировка по обороту 24h.
 - **`EM6_BYBIT_NW_UNIVERSE_TOP`** (по умолчанию **400**).
 - REST klines, лимит **`EM6_BYBIT_NW_KLINE_LIMIT`** (1000).
-- NW: **`EM6_BYBIT_NW_BANDWIDTH`** (8), окно **`EM6_BYBIT_NW_WINDOW`** (500).
+- NW: **`EM6_BYBIT_NW_BANDWIDTH`** (7), окно **`EM6_BYBIT_NW_WINDOW`** (500).
 
 ## 2. Watch (тяжёлый скан)
 
