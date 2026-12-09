@@ -954,16 +954,25 @@
   function isEm6WatchCandidate(c) {
     const col = String(c?.stretch_column || "");
     const ph = String(c?.phase || "");
-  return (
+    const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
+    const wm = String(ej.watch_mode || "");
+    return (
       ph.startsWith("nw") ||
       ph === "stoch_watch" ||
+      ph === "nb1_h1_ema200_pretender" ||
+      ph === "nb1_m15_pretender" ||
+      ph === "nb1_m30_pretender" ||
       ph === "nb3_stoch_watch" ||
       ph.startsWith("stoch") ||
+      wm === "nb1_h1_ema200_slope" ||
       col.includes("NB3") ||
       c.pending === true ||
       (c.nw_out != null && c.nw_out !== 0) ||
       col.includes("NW") ||
       col.includes("STOCH") ||
+      /^H1·/.test(col) ||
+      /^M15·/.test(col) ||
+      /^M30·/.test(col) ||
       c.stoch_k != null ||
       c.stoch_ok != null
     );
@@ -1034,19 +1043,15 @@
   }
 
   const CAND_PANEL_DEFS = [
-    { label: "M15 ▼ short" },
-    { label: "M15 ▲ long" },
+    { label: "▼ short" },
+    { label: "▲ long" },
   ];
 
   function candPanelIndex(c, colLabel) {
     const sc = String(c?.stretch_column || colLabel || "");
     if (/^NB3/.test(sc)) return c?.side === "long" ? 3 : 2;
-    if (/^M15·▼/.test(sc) || /^M30·▼/.test(sc)) return 0;
-    if (/^M15·▲/.test(sc) || /^M30·▲/.test(sc)) return 1;
-    if (/^NW·▼/.test(sc)) return 0;
-    if (/^NW·▲/.test(sc)) return 1;
-    if (/^STOCH·▼/.test(sc)) return 2;
-    if (/^STOCH·▲/.test(sc)) return 3;
+    if (/·▼/.test(sc) || sc.includes("▼")) return 0;
+    if (/·▲/.test(sc) || sc.includes("▲")) return 1;
     if (c?.side === "long") return 1;
     return 0;
   }
@@ -1413,7 +1418,7 @@
       data.nb3_candidate_columns
     );
     return {
-      nb1Count: nb1Panel > 0 ? nb1Panel : Number(s.watch_count ?? 0),
+      nb1Count: Math.max(nb1Panel, Number(s.watch_count ?? 0)),
       nb2Count: nb2Panel > 0 ? nb2Panel : Number(s.nb2_queue_count ?? 0),
       nb3Count: nb3Panel,
       nb1Hint: candidateStatusText(
@@ -1915,8 +1920,14 @@
   function candGridListItem(c) {
     const arrow = c.side === "long" ? "▲" : "▼";
     const ej = typeof c?.entry_json === "object" ? c.entry_json || {} : {};
-    const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
-    const st = d30 != null ? ` · M30 D ${Number(d30).toFixed(1)}` : "";
+    const slope = ej.h1_ema200_slope_pct;
+    let st = "";
+    if (slope != null && slope !== "") {
+      st = ` · H1 EMA200 Δ ${Number(slope).toFixed(2)}%`;
+    } else {
+      const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
+      if (d30 != null) st = ` · M30 D ${Number(d30).toFixed(1)}`;
+    }
     const sub = `${arrow} ${c.side}${st} · close ${num(c.close)} · ${c.pending ? "форм." : "—"}`;
     return `<li class="em6b-cand-pick" data-symbol="${c.symbol}"><strong>${c.symbol}</strong> ${sub}</li>`;
   }
@@ -2212,7 +2223,7 @@
     const cols = (data.candidate_columns || [])
       .filter((col) => {
         const l = String(col.label || "");
-        return l.includes("NW") || l.includes("STOCH");
+        return /NW|STOCH|H1·|M15·|M30·/.test(l);
       })
       .map((col) => ({
         ...col,

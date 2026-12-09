@@ -2534,13 +2534,20 @@ class Em6BybitStrategy:
         """Скан: добавить/обновить прошедших; снять не прошедших (при partial — только в scope)."""
         if line == "nb3" and not config.em6_nb3_enabled():
             return
+        nb1_pretender_phases = self._nb1_watch_phases("nb1")
         stoch_phase = (
             "nb3_stoch_watch"
             if line == "nb3"
-            else "nb1_m30_pretender"
+            else "nb1_h1_ema200_pretender"
             if line == "nb1"
             else "stoch_watch"
         )
+
+        def _watch_list_phase(phase: str) -> bool:
+            if line == "nb1":
+                return phase in nb1_pretender_phases
+            return phase == stoch_phase
+
         bundle = nb1_line_bundle(self, line)
         watch_map = bundle.watch
         with self._universe_lock:
@@ -2549,7 +2556,7 @@ class Em6BybitStrategy:
                 for w in watch_map.values()
                 if w.symbol not in self.open_trades
                 and isinstance(w, NwCandidateWatch)
-                and w.phase == stoch_phase
+                and _watch_list_phase(w.phase)
             )
         if not watch and cached_stoch > 0:
             if partial_scope is None and line != "nb3":
@@ -2571,6 +2578,8 @@ class Em6BybitStrategy:
                 phase = "nb1_m15_pretender"
             elif wm == "nb1_m30_pretender":
                 phase = "nb1_m30_pretender"
+            elif wm == "nb1_h1_ema200_slope":
+                phase = "nb1_h1_ema200_pretender"
             elif line == "nb3" or wm == "nb3_stoch_m3_m5_m15":
                 phase = "nb3_stoch_watch"
             built[cand.symbol] = NwCandidateWatch.from_stoch(
@@ -2582,7 +2591,7 @@ class Em6BybitStrategy:
                 for sym, w in watch_map.items()
                 if sym not in self.open_trades
                 and isinstance(w, NwCandidateWatch)
-                and w.phase == stoch_phase
+                and _watch_list_phase(w.phase)
             }
             merged: dict[str, CandidateWatch | NwCandidateWatch] = {
                 sym: w for sym, w in watch_map.items() if sym in self.open_trades
@@ -2609,7 +2618,7 @@ class Em6BybitStrategy:
                     1
                     for w in merged.values()
                     if isinstance(w, NwCandidateWatch)
-                    and w.phase == stoch_phase
+                    and _watch_list_phase(w.phase)
                     and w.symbol not in self.open_trades
                 )
                 if partial_scope is None:
@@ -2617,7 +2626,7 @@ class Em6BybitStrategy:
             bundle.last_universe = {
                 sym: w
                 for sym, w in merged.items()
-                if isinstance(w, NwCandidateWatch) and w.phase == stoch_phase
+                if isinstance(w, NwCandidateWatch) and _watch_list_phase(w.phase)
             }
             for sym in removed:
                 merged.pop(sym, None)
@@ -2766,7 +2775,14 @@ class Em6BybitStrategy:
 
     def _nb1_watch_phases(self, line: Nb1LineId = "nb1") -> frozenset[str]:
         if line == "nb1":
-            return frozenset({"nb1_m15_pretender", "nb1_m30_pretender", "stoch_watch"})
+            return frozenset(
+                {
+                    "nb1_m15_pretender",
+                    "nb1_m30_pretender",
+                    "nb1_h1_ema200_pretender",
+                    "stoch_watch",
+                }
+            )
         if line == "nb3":
             return frozenset({"nb3_stoch_watch"})
         return frozenset({"stoch_watch"})
