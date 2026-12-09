@@ -2272,7 +2272,7 @@
         ? `Обратный претендент: ${n}` + (openN ? ` (открыто позиций: ${openN})` : "")
         : openN
           ? `Открыто позиций: ${openN}; обратных претендентов нет`
-          : "—";
+          : "Нет открытых позиций — обратный список пуст";
     if (status && status.textContent !== txt) status.textContent = txt;
     const panels =
       cols.length >= 2
@@ -4973,6 +4973,7 @@
         syncOpenTradeTables(data);
         patchLiveFinancialsDom(data);
         patchAllOpenTradeTables(data);
+        renderOppositeCandidates(data);
       }
       patchLiveFinancialsDom(data);
       flushLiveUpnlUi(data);
