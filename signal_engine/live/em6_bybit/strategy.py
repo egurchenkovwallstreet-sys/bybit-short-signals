@@ -211,6 +211,7 @@ class Em6BybitStrategy:
     _pending_entry_arrows: list[tuple[Any, ...]] = field(default_factory=list, repr=False)
     _last_candidate_ms: int = -1
     _last_open_ms: int = -1
+    _nw_m30_exit_acted_bar: dict[str, int] = field(default_factory=dict)
     _last_peak_ms: int = -1
     _last_journal_sync_ms: int = -1
     _wallet_avail: float = 0.0
@@ -2538,19 +2539,7 @@ class Em6BybitStrategy:
             if live.trade_line != trade_line:
                 acted[sig.symbol] = sig.bar_ts
                 return
-            flip_ef = sig.entry_filters or {}
-            flip_reason = (
-                "nw_flip_opposite_break"
-                if flip_ef.get("entry_via") == "opposite_break_flip"
-                or "opposite_break_flip" in str(flip_ef.get("entry_logic") or "")
-                else "nw_flip"
-            )
-            if not self._close_live_market(sig.symbol, reason=flip_reason):
-                return
             acted[sig.symbol] = sig.bar_ts
-            with self._universe_lock:
-                self._watch_opposite_nb1.pop(sig.symbol, None)
-            self._execute_open_from_arrow(sig, st, now_ms, trade_line=trade_line)
             return
         if self._open_count() >= config.em6_bybit_max_open_trades():
             return
@@ -3601,27 +3590,7 @@ class Em6BybitStrategy:
                 for sig in entries:
                     with self._pending_entry_lock:
                         self._pending_entry_arrows.append(("nb1", sig, now_ms))
-            from signal_engine.live.em6_bybit.nb1_opposite_pretender import (
-                scan_nb1_flip_break_arrows,
-            )
-
-            if any(str(iv).strip() == "30" for iv in arrow_intervals):
-                with self._universe_lock:
-                    opp_snap = dict(self._watch_opposite_nb1)
-                    open_copy = dict(self.open_trades)
-                for iv in arrow_intervals:
-                    if str(iv).strip() != "30":
-                        continue
-                    flips = scan_nb1_flip_break_arrows(
-                        http,
-                        now_ms=now_ms,
-                        open_trades=open_copy,
-                        arrow_interval=iv,
-                        opposite_watch=opp_snap,
-                    )
-                    for sig in flips:
-                        with self._pending_entry_lock:
-                            self._pending_entry_arrows.append(("nb1", sig, now_ms))
+            self._run_nb1_m30_nw_line_exits(http, now_ms)
         except Exception:
             log.exception("em6 bybit entry scan (async)")
         finally:
@@ -3698,6 +3667,32 @@ class Em6BybitStrategy:
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
         self._watch_scan_worker(states, now_ms)
+
+    def _run_nb1_m30_nw_line_exits(self, http: Any, now_ms: int) -> None:
+        if not config.em6_bybit_use_nw_smoother():
+            return
+        from signal_engine.live.em6_bybit.nb1_m30_nw_line_exit import (
+            scan_nb1_m30_nw_line_exits,
+        )
+
+        with self._universe_lock:
+            open_copy = dict(self.open_trades)
+            acted = dict(self._nw_m30_exit_acted_bar)
+        try:
+            exits = scan_nb1_m30_nw_line_exits(
+                http,
+                now_ms=now_ms,
+                open_trades=open_copy,
+                acted_bar_open_ms=acted,
+            )
+        except Exception:
+            log.exception("em6 nb1 m30 NW line exit scan")
+            return
+        for sym, bar_open, _meta in exits:
+            if sym not in self.open_trades:
+                continue
+            if self._close_live_market(sym, reason="nw_m30_close_against"):
+                self._nw_m30_exit_acted_bar[sym] = int(bar_open)
 
     def _drain_pending_entry_arrows(
         self, states: dict[str, SymbolState], now_ms: int
@@ -4234,6 +4229,12 @@ class Em6BybitStrategy:
             pos_list = []
         self._reconcile_exchange_positions(pos_list)
         self._sync_closures()
+        if config.em6_bybit_use_nw_smoother() and self.open_trades:
+            try:
+                http = self._em6_async_http()
+                self._run_nb1_m30_nw_line_exits(http, now_ms)
+            except Exception:
+                log.exception("em6 nb1 m30 NW line exit tick")
         for sym, live in list(self.open_trades.items()):
             st = states.get(sym)
             pos = by_sym.get(sym)

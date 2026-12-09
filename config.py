@@ -169,7 +169,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_EXIT_RULES_VERSION = _env(
     "EM6_BYBIT_EXIT_RULES_VERSION",
-    "nw_sl50_arm20_trail20_flip_m30",
+    "nw_sl50_arm20_trail20_m30_close",
 )
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
