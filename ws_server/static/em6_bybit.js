@@ -182,15 +182,25 @@
       ...(out.nb2_closed_trades || []),
       ...(out.nb3_closed_trades || []),
     ];
+    const exN = expectedOpenCount(out.summary);
     for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
       if (!Array.isArray(out[key])) continue;
+      const beforeN = out[key].length;
       const next = filterOpenRowsSupersededByClosed(out[key], closedAll);
+      if (exN > 0 && beforeN >= exN && next.length < exN) {
+        continue;
+      }
       out[key] = next;
       if (boardListsStable[key]) {
-        boardListsStable[key] = filterOpenRowsSupersededByClosed(
+        const stableBefore = boardListsStable[key].length;
+        const stableNext = filterOpenRowsSupersededByClosed(
           boardListsStable[key],
           closedAll,
         );
+        if (exN > 0 && stableBefore >= exN && stableNext.length < exN) {
+          continue;
+        }
+        boardListsStable[key] = stableNext;
       }
     }
   }
@@ -282,13 +292,10 @@
   /** Пустой open_trades из Redis при живых позициях на бирже — держим предыдущую таблицу. */
   function shouldHoldOpenTradesList(next, prev, summary) {
     if (!Array.isArray(next) || next.length > 0) return false;
+    const exN = expectedOpenCount(summary);
+    if (exN > 0) return true;
     if (!Array.isArray(prev) || prev.length === 0) return false;
-    const s = summary || {};
-    const exN = Number(s.exchange_open_positions ?? 0);
-    const sumN =
-      Number(s.nb1_open_trades ?? 0) + Number(s.nb2_open_trades ?? 0);
-    if (exN > 0 || sumN > 0) return true;
-    return boardOpenHoldBusy(s);
+    return boardOpenHoldBusy(summary || {});
   }
 
   function expectedOpenCount(summary) {
@@ -368,12 +375,12 @@
   function mergeOpenTradesIncoming(prev, next, summary, preferNextFinancial = true) {
     if (!Array.isArray(next)) return Array.isArray(prev) ? prev : [];
     if (shouldHoldOpenTradesList(next, prev, summary)) {
-      return Array.isArray(prev) ? prev : next;
+      return Array.isArray(prev) && prev.length > 0 ? prev : next;
     }
-    if (!Array.isArray(prev) || prev.length === 0) return next;
     const exN = expectedOpenCount(summary);
-    if (exN > 0 && next.length < exN && next.length < prev.length) {
-      return mergeOpenTradesBySymbol(prev, next, preferNextFinancial);
+    if (!Array.isArray(prev) || prev.length === 0) {
+      if (next.length === 0 && exN > 0 && Array.isArray(prev)) return prev;
+      return next;
     }
     return mergeOpenTradesBySymbol(prev, next, preferNextFinancial);
   }

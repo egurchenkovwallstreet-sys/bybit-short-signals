@@ -118,13 +118,36 @@ def _em6_capture_open_overlay(payload: dict[str, Any]) -> dict[str, Any]:
     return ov
 
 
+def _em6_expected_open_positions(payload: dict[str, Any]) -> int:
+    summ = payload.get("summary") or {}
+    ex_n = int(summ.get("exchange_open_positions") or 0)
+    if ex_n > 0:
+        return ex_n
+    return (
+        int(summ.get("nb1_open_trades") or 0)
+        + int(summ.get("nb2_open_trades") or 0)
+        + int(summ.get("nb3_open_trades") or 0)
+    )
+
+
 def _em6_apply_open_overlay(payload: dict[str, Any], overlay: dict[str, Any] | None) -> None:
     if not overlay:
         return
+    ex_n = _em6_expected_open_positions(payload)
     for key in _EM6_OPEN_LIST_KEYS:
-        rows = overlay.get(key)
-        if isinstance(rows, list):
-            payload[key] = copy.deepcopy(rows)
+        incoming = payload.get(key)
+        if not isinstance(incoming, list):
+            incoming = []
+        cached = overlay.get(key)
+        if not isinstance(cached, list) or not cached:
+            continue
+        use_cached = False
+        if len(incoming) == 0 and (ex_n > 0 or len(cached) > 0):
+            use_cached = True
+        elif ex_n > 0 and len(incoming) < ex_n and len(cached) > len(incoming):
+            use_cached = True
+        if use_cached:
+            payload[key] = copy.deepcopy(cached)
     for key in _EM6_CLOSED_LIST_KEYS:
         incoming = payload.get(key)
         if isinstance(incoming, list) and incoming:
