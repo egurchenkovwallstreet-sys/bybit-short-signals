@@ -1093,6 +1093,33 @@ def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]
     return out
 
 
+def refresh_dashboard_tick_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Открытые (Bybit) + закрытые (журнал) + summary — единый tick для UI (~2 с)."""
+    out = refresh_open_financials_snapshot(snapshot)
+    broker = Em6BybitBroker()
+    if broker.api_available():
+        try:
+            hints = [str(r["symbol"]) for r in out.get("open_trades") or []]
+            closed = load_closed_for_dashboard(
+                broker, symbol_hints=hints, limit=500, sync_journal=False
+            )
+            out["closed_trades"] = closed
+            out["nb2_closed_trades"] = []
+            out["nb3_closed_trades"] = []
+        except Exception:
+            log.exception("em6 bybit dashboard tick closed")
+    _split_snapshot_trades(out)
+    closed_f = list(out.get("closed_trades") or []) + list(
+        out.get("nb2_closed_trades") or []
+    )
+    for key in ("open_trades", "nb2_open_trades", "nb3_open_trades"):
+        out[key] = filter_open_rows_superseded_by_closed(
+            list(out.get(key) or []), closed_f
+        )
+    out.setdefault("summary", {})["financials_refreshed"] = True
+    return out
+
+
 def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]:
     """Снимок движка + кошелёк/позиции. Без REST EMA60."""
     if not engine_cache:

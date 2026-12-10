@@ -945,7 +945,7 @@
     if (!raw) return;
     initEm6BoardShells();
     if (!lastData?.summary) {
-      applySnapshotPayload(raw);
+      applyTradingTick(raw);
       return;
     }
     const data = ingestLiveOpenPayload(raw);
@@ -3008,7 +3008,171 @@
     "nb3_closed_trades",
   ];
 
-  /** Сделки и деньги — всегда с последнего пакета с сервера; списки претендентов могут «держаться». */
+  /** Торговые блоки — только REST tick 2 с; WS — кандидаты и флаги сканов. */
+  const DASHBOARD_POLL_MS = 2000;
+  const DASHBOARD_TICK_URL = "/api/em6-bybit/snapshot?dashboard_tick=1";
+
+  const TRADING_LIST_KEYS = [
+    "open_trades",
+    "nb2_open_trades",
+    "nb3_open_trades",
+    "closed_trades",
+    "nb2_closed_trades",
+    "nb3_closed_trades",
+  ];
+
+  const TRADING_LIST_KEY_SET = new Set(TRADING_LIST_KEYS);
+
+  const ENGINE_EXTRA_LIST_KEYS = [
+    "volume_stair_candidates",
+    "volume_stair_candidate_columns",
+    "opposite_candidates",
+    "opposite_candidate_columns",
+  ];
+
+  function isEngineSummaryKey(key) {
+    if (LIVE_SUMMARY_ALWAYS_FRESH_KEYS.includes(key)) return false;
+    const engineExact = new Set([
+      "label",
+      "entry_mode",
+      "entry_arrow_interval",
+      "entry_arrow_fallback_interval",
+      "entry_arrow_try_intervals",
+      "max_open_trades",
+      "margin_usd",
+      "leverage",
+      "notional_usd",
+      "nw_universe_top",
+      "nw_bandwidth",
+      "nb2_enabled",
+      "nb3_enabled",
+      "nb3_trading_enabled",
+      "bybit_trading_enabled",
+      "nb1_entry_scan_enabled",
+      "nb1_watch_scan_enabled",
+      "nb1_entry_allowed",
+      "stretch_floor_pct",
+      "nb2_entry_arrow_interval",
+      "nb2_queue_count",
+    ]);
+    if (engineExact.has(key)) return true;
+    return (
+      key.includes("scan") ||
+      key.startsWith("watch") ||
+      key.startsWith("last_") ||
+      key.startsWith("universe") ||
+      key.endsWith("_count")
+    );
+  }
+
+  function applyEngineLayerFromWs(data, raw) {
+    if (!data || !raw) return;
+    data.summary = data.summary || {};
+    const rs = raw.summary || {};
+    const engineLists = [
+      ...BOARD_STABLE_LIST_KEYS.filter((k) => !TRADING_LIST_KEY_SET.has(k)),
+      ...ENGINE_EXTRA_LIST_KEYS,
+    ];
+    for (const key of engineLists) {
+      if (!Array.isArray(raw[key])) continue;
+      const next = raw[key];
+      const prev = boardListsStable[key];
+      if (next.length > 0) {
+        data[key] = next;
+        boardListsStable[key] = next;
+      } else if (shouldHoldStableList(key, next, prev, rs)) {
+        if (Array.isArray(prev)) data[key] = prev;
+      } else {
+        data[key] = next;
+        boardListsStable[key] = next;
+      }
+    }
+    for (const key of Object.keys(rs)) {
+      if (isEngineSummaryKey(key) && rs[key] !== undefined) {
+        data.summary[key] = rs[key];
+      }
+    }
+  }
+
+  function applyTradingTick(raw) {
+    if (!raw?.summary) return;
+    initEm6BoardShells();
+    if (!lastData) {
+      lastData = { summary: {} };
+      for (const k of TRADING_LIST_KEYS) lastData[k] = [];
+    }
+    const data = lastData;
+    data.summary = data.summary || {};
+    const rs = raw.summary;
+    for (const k of LIVE_SUMMARY_ALWAYS_FRESH_KEYS) {
+      if (rs[k] !== undefined) data.summary[k] = rs[k];
+    }
+    data.summary.financials_refreshed = true;
+    if (rs.data_source !== undefined) data.summary.data_source = rs.data_source;
+    for (const k of TRADING_LIST_KEYS) {
+      if (Array.isArray(raw[k])) {
+        data[k] = raw[k].map((r) => ({ ...r }));
+        boardListsStable[k] = data[k];
+      }
+    }
+    data._financialsTrustSummaryUnreal = true;
+    applyEngineLayerFromWs(data, raw);
+    reconcileSummaryFinancials(data);
+    preserveUiScroll(() => {
+      if (isNwMode(data) && !data.summary.entry_arrow_interval) {
+        chartInterval = String(rs.entry_arrow_interval || "3");
+      }
+      renderSummary(data);
+      const renderKey = boardRenderKey(data);
+      if (renderKey !== lastCandidatesRenderKey) {
+        lastCandidatesRenderKey = renderKey;
+        renderCandidates(data);
+        renderVolumeStairCandidates(data);
+        renderOppositeCandidates(data);
+      } else {
+        renderVolumeStairCandidates(data);
+        renderOppositeCandidates(data);
+      }
+      refreshTradeTablesIncremental(data);
+      patchLiveFinancialsDom(data);
+      lastOpenStructureSig = openTradesStructureSig(data.open_trades);
+      lastClosedStructureSig = closedTradesStructureSig(data.closed_trades);
+      scheduleEm6CandlePrefetch(data, { refreshStale: false });
+      const now = Date.now();
+      if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
+        lastChartCandleRefresh = now;
+        scheduleChartRefreshFromSnapshot();
+      }
+    });
+  }
+
+  let dashboardPollTimer = null;
+  let dashboardFetchCtrl = null;
+
+  function startEm6DashboardPoll() {
+    if (dashboardPollTimer) return;
+    const runTick = () => {
+      if (!em6NvTabVisible()) return;
+      if (dashboardFetchCtrl) dashboardFetchCtrl.abort();
+      const ctrl = new AbortController();
+      dashboardFetchCtrl = ctrl;
+      const abortTimer = setTimeout(() => ctrl.abort(), 15_000);
+      fetch(DASHBOARD_TICK_URL, { signal: ctrl.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((raw) => {
+          if (raw) applyTradingTick(raw);
+        })
+        .catch(() => {})
+        .finally(() => {
+          clearTimeout(abortTimer);
+          if (dashboardFetchCtrl === ctrl) dashboardFetchCtrl = null;
+        });
+    };
+    runTick();
+    dashboardPollTimer = setInterval(runTick, DASHBOARD_POLL_MS);
+  }
+
+  /** @deprecated WS больше не мержит торговые списки — см. applyTradingTick */
   function applyFreshLiveTradingLayer(out, fresh) {
     if (!out || !fresh?.summary) return;
     const finRefreshed = !!fresh.summary.financials_refreshed;
@@ -5193,136 +5357,35 @@
     syncClosedTradeTables(data);
   }
 
-  function applySnapshotPayload(payload) {
-    const raw = payload && payload.data ? payload.data : payload;
-    if (!raw) return;
-    initEm6BoardShells();
-    const data = stabilizeBoardSnapshot(raw);
-    applyFreshLiveTradingLayer(data, raw);
-    reconcileSummaryFinancials(data);
-    preserveUiScroll(() => {
-      if (isNwMode(data) && !lastData) {
-        chartInterval = String(data.summary?.entry_arrow_interval || "3");
-      }
-      lastData = data;
-      renderSummary(data);
-      const renderKey = boardRenderKey(data);
-      if (renderKey !== lastCandidatesRenderKey) {
-        lastCandidatesRenderKey = renderKey;
-        renderCandidates(data);
-        renderVolumeStairCandidates(data);
-        renderOppositeCandidates(data);
-        renderTables(data);
-        lastOpenStructureSig = openTradesStructureSig(data?.open_trades);
-        lastClosedStructureSig = closedTradesStructureSig(data?.closed_trades);
-      } else {
-        refreshTradeTablesIncremental(data);
-        patchLiveFinancialsDom(data);
-        renderVolumeStairCandidates(data);
-        renderOppositeCandidates(data);
-      }
-      patchLiveFinancialsDom(data);
-      flushLiveUpnlUi(data);
-      scheduleClosedRowsRepair(data);
-      scheduleEm6CandlePrefetch(data, { refreshStale: false });
-      const now = Date.now();
-      if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
-        lastChartCandleRefresh = now;
-        scheduleChartRefreshFromSnapshot();
-      }
-    });
-  }
-
   function onSnapshot(payload) {
     const raw = payload && payload.data ? payload.data : payload;
-    if (raw?.summary && lastData) {
-      applyFreshLiveTradingLayer(lastData, raw);
-      reconcileSummaryFinancials(lastData);
-      refreshTradeTablesIncremental(lastData);
-      patchLiveFinancialsDom(lastData);
-      scheduleClosedRowsRepair(lastData);
-    }
-    snapshotPending = payload;
-    const now = Date.now();
-    const elapsed = now - lastFullSnapshotRenderAt;
-    if (elapsed >= SNAPSHOT_FULL_RENDER_MS) {
-      lastFullSnapshotRenderAt = now;
-      if (snapshotApplyTimer) {
-        clearTimeout(snapshotApplyTimer);
-        snapshotApplyTimer = null;
+    if (!raw?.summary) return;
+    if (!lastData) return;
+    applyEngineLayerFromWs(lastData, raw);
+    preserveUiScroll(() => {
+      const renderKey = boardRenderKey(lastData);
+      if (renderKey !== lastCandidatesRenderKey) {
+        lastCandidatesRenderKey = renderKey;
+        renderCandidates(lastData);
+        renderVolumeStairCandidates(lastData);
+        renderOppositeCandidates(lastData);
+      } else {
+        renderVolumeStairCandidates(lastData);
+        renderOppositeCandidates(lastData);
       }
-      applySnapshotPayload(payload);
-      snapshotPending = null;
-      return;
-    }
-    if (snapshotApplyTimer) return;
-    snapshotApplyTimer = setTimeout(() => {
-      snapshotApplyTimer = null;
-      lastFullSnapshotRenderAt = Date.now();
-      const p = snapshotPending;
-      snapshotPending = null;
-      if (p) applySnapshotPayload(p);
-    }, SNAPSHOT_FULL_RENDER_MS - elapsed);
-  }
-
-  let closedRowsRepairTimer = null;
-
-  function scheduleClosedRowsRepair(data) {
-    const srv = closedTradesServerCount(data?.summary);
-    const n = (data?.closed_trades || []).length;
-    if (srv <= 0 || n > 0 || closedRowsRepairTimer) return;
-    closedRowsRepairTimer = setTimeout(() => {
-      closedRowsRepairTimer = null;
-      void fetchClosedRowsFallback();
-    }, 400);
-  }
-
-  async function fetchClosedRowsFallback() {
-    try {
-      const r = await fetch("/api/em6-bybit/snapshot?force_refresh=1");
-      if (!r.ok) return;
-      const raw = await r.json();
-      if (!lastData?.summary) {
-        onSnapshot(raw);
-        return;
-      }
-      applyFreshLiveTradingLayer(lastData, raw);
-      reconcileSummaryFinancials(lastData);
-      refreshTradeTablesIncremental(lastData);
-      patchLiveFinancialsDom(lastData);
-    } catch (_) {
-      /* ignore */
-    }
-  }
-
-  async function fetchFallback() {
-    try {
-      const r = await fetch("/api/em6-bybit/snapshot?force_refresh=1");
-      if (r.ok) onSnapshot(await r.json());
-    } catch (_) {
-      /* ignore */
-    }
+    });
   }
 
   window.em6Bybit = {
     onSnapshot,
     onTab() {
       initEm6BoardShells();
-      fetchFallback();
       startEm6CandleWarmLoop();
-      startEm6LiveOpenPoll();
-      startEm6LiveUpnlTick();
+      startEm6DashboardPoll();
     },
   };
 
   initEm6BoardShells();
   startEm6CandleWarmLoop();
-  startEm6LiveOpenPoll();
-  startEm6LiveUpnlTick();
-
-  setInterval(() => {
-    const view = document.getElementById("view-em6-bybit");
-    if (!view || view.hidden || window.em6WsLive) return;
-    fetchFallback();
-  }, 4000);
+  startEm6DashboardPoll();
 })();

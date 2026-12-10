@@ -82,7 +82,11 @@ async def paper_snapshot() -> dict[str, Any]:
 
 
 @app.get("/api/em6-bybit/snapshot")
-async def em6_bybit_snapshot(live_open: bool = False) -> dict[str, Any]:
+async def em6_bybit_snapshot(
+    live_open: bool = False,
+    force_refresh: bool = False,
+    dashboard_tick: bool = False,
+) -> dict[str, Any]:
     engine_cache: dict[str, Any] | None = None
     try:
         raw = await app.state.redis.get(config.REDIS_EM6_SNAPSHOT_KEY)
@@ -95,7 +99,9 @@ async def em6_bybit_snapshot(live_open: bool = False) -> dict[str, Any]:
     return await asyncio.to_thread(
         em6_bybit_db.snapshot_for_ui,
         engine_cache,
-        refresh_open=live_open,
+        force_refresh=force_refresh,
+        refresh_open=live_open or dashboard_tick,
+        dashboard_tick=dashboard_tick,
     )
 
 

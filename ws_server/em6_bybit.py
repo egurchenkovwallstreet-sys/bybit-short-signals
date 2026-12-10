@@ -11,6 +11,7 @@ from typing import Any
 import config
 from signal_engine.live.em6_bybit.board import (
     merge_public_snapshot,
+    refresh_dashboard_tick_snapshot,
     refresh_open_financials_snapshot,
     snapshot_from_db_fallback,
 )
@@ -194,16 +195,23 @@ def snapshot_for_ui(
     *,
     force_refresh: bool = False,
     refresh_open: bool = False,
+    dashboard_tick: bool = False,
 ) -> dict[str, Any]:
-    """Кэш UI: тяжёлый merge редко; live_open и WS — быстрый refresh позиций."""
+    """Кэш UI: тяжёлый merge редко; dashboard_tick — открытые/закрытые/деньги для UI."""
     global _ui_merging, _ui_payload, _ui_payload_at
     global _last_full_merge_at, _last_open_refresh_at
     src = engine_cache if engine_cache else engine_cache_from_redis()
     now = time.monotonic()
     with _ui_cond:
-        if _ui_merging and _ui_payload is not None:
+        if _ui_merging and _ui_payload is not None and not dashboard_tick:
             return copy.deepcopy(overlay_engine_lists(_ui_payload, src))
-        if refresh_open and not force_refresh and _ui_payload is not None:
+        if (
+            dashboard_tick
+            and not force_refresh
+            and _ui_payload is not None
+        ):
+            _ui_merging = True
+        elif refresh_open and not force_refresh and not dashboard_tick and _ui_payload is not None:
             if now - _last_open_refresh_at >= _UI_OPEN_REFRESH_MIN_SEC:
                 base = overlay_engine_lists(_ui_payload, src)
                 _ui_merging = True
@@ -229,7 +237,15 @@ def snapshot_for_ui(
         else:
             _ui_merging = True
     try:
-        if refresh_open and not force_refresh and _ui_payload is not None:
+        if dashboard_tick and not force_refresh:
+            base = (
+                overlay_engine_lists(_ui_payload, src)
+                if _ui_payload is not None
+                else merge_public_snapshot(src)
+            )
+            payload = refresh_dashboard_tick_snapshot(base)
+            _last_open_refresh_at = time.monotonic()
+        elif refresh_open and not force_refresh and _ui_payload is not None:
             base = overlay_engine_lists(_ui_payload, src)
             payload = refresh_open_financials_snapshot(base)
             _last_open_refresh_at = time.monotonic()
