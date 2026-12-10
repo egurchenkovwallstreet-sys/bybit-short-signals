@@ -36,7 +36,7 @@ class TestEm6BePlusHoldZone(unittest.TestCase):
 
     def test_hold_zone_when_be_armed_below_trail_arm(self) -> None:
         live = self._live()
-        self.assertTrue(Em6BybitStrategy._nw_in_be_plus_hold_zone(live, 12.0))
+        self.assertTrue(Em6BybitStrategy._nw_in_be_plus_hold_zone(live, 35.0))
         self.assertFalse(
             Em6BybitStrategy._nw_in_be_plus_hold_zone(
                 live, config.em6_bybit_smoother_trail_arm_roe()
@@ -51,7 +51,7 @@ class TestEm6BePlusHoldZone(unittest.TestCase):
             "exchange_confirmed": True,
         }
         live = self._live()
-        strat._set_exchange_trailing(live, 0.046, 10.0, max_roe=12.0)
+        strat._set_exchange_trailing(live, 0.046, 10.0, max_roe=35.0)
         strat.broker.set_stop_loss.assert_called_once()
         strat.broker.set_trailing_stop_roe.assert_not_called()
 

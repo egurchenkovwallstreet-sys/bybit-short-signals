@@ -1,4 +1,4 @@
-"""EMA6 Bybit: NW smoother — трейл 50% от пика на входе, лестница BE/30/50/70%; stoch trail."""
+"""EMA6 Bybit: NW smoother — hard SL, BE+ при arm, трейл от пика; stoch trail (legacy path)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Пауза входа после убытка по −30% ROE (hard stop)."""
+"""Пауза входа после убытка по hard stop ROE."""
 
 from __future__ import annotations
 
@@ -32,18 +32,18 @@ class TestEm6HardStopCooldown(unittest.TestCase):
             worst_price=0.97,
             opened_at=0,
         )
-        row = {"max_roe": 3.0, "min_roe": -28.0}
+        row = {"max_roe": 3.0, "min_roe": -78.0}
         self.assertTrue(
             strat._is_hard_stop_loss_close(
-                live, row, pnl=-12.0, roe_val=-24.0, margin=50.0
+                live, row, pnl=-40.0, roe_val=-80.0, margin=50.0
             )
         )
         self.assertFalse(
             strat._is_hard_stop_loss_close(
                 None,
-                {"max_roe": 12.0, "min_roe": -28.0},
-                pnl=-12.0,
-                roe_val=-24.0,
+                {"max_roe": 35.0, "min_roe": -78.0},
+                pnl=-40.0,
+                roe_val=-80.0,
                 margin=50.0,
             )
         )

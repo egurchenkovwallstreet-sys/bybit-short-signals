@@ -127,15 +127,13 @@ UI: блок НВ3 (претенденты, открытые, закрытые, 
 | Механизм | Условие |
 |----------|---------|
 | Размер | **`EM6_BYBIT_MARGIN_USD`** ($50) × **`EM6_BYBIT_LEVERAGE`** (10), макс. **`EM6_BYBIT_MAX_OPEN_TRADES`** (50) |
-| Вход | фикс. **hard SL −50% ROE** (`EM6_BYBIT_HARD_STOP_ROE`); **без** трейла до arm |
-| Пик ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (12%) | SL нетто **+2% ROE** (`BE_PLUS_NET`) |
-| Пик ROE ≥ **`EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE`** (25%) | trailing **20%** от пика (`SMOOTHER_TRAIL_PEAK_GAP`) |
-| Пик ROE ≥ **50%** | trailing **15%** от пика (`SMOOTHER_TRAIL_DIST_50_ROE`) |
-| Пик ROE ≥ **70%** | trailing **10%** от пика (`SMOOTHER_TRAIL_DIST_70_ROE`) |
+| Вход | фикс. **hard SL −80% ROE** (`EM6_BYBIT_HARD_STOP_ROE`); **без** трейла до arm |
+| Пик ROE ≥ **`EM6_BYBIT_BE_PLUS_ARM_ROE`** (30%) | SL нетто **+2% ROE** (`BE_PLUS_NET`) |
+| Пик ROE ≥ **`EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE`** (50%) | trailing **20%** от пика (`SMOOTHER_TRAIL_PEAK_GAP`) |
 | Закрытие по M30 NW | **long** + close M30 **ниже** линии; **short** + close **выше** → только **закрытие** (`nw_m30_close_against`) |
-| Пауза после hard stop | убыток по hard stop (пик &lt; **+12%** BE+, просадка ~**−50%** ROE) → **нет входов** в символ **`EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS`** (дефолт **30 мин**) |
+| Пауза после hard stop | убыток по hard stop (пик &lt; **+30%** BE+, просадка ~**−80%** ROE) → **нет входов** в символ **`EM6_BYBIT_INITIAL_STOP_COOLDOWN_MS`** (дефолт **30 мин**) |
 
-Стопы на бирже: **подтверждение** при каждом переходе (`broker.py`, `stops.py`). BE+ **+2%** — при **+12%** ROE; трейл — при **+25%** / **+50%** / **+70%** ROE (зазор только **ужесточается**, при просадке текущего ROE не откатывается).
+Стопы на бирже: **подтверждение** при каждом переходе (`broker.py`, `stops.py`). BE+ **+2%** — при **+30%** ROE; трейл **20%** от пика — при **+50%** ROE (зазор не откатывается при просадке текущего ROE).
 
 Живые позиции вести до закрытия; журнал `e6b-*` / `e6b2-*` — **`entry_fill_ms` и колонка «Открыта» = последнее исполнение входа с Bybit** (max: fill по orderLinkId, последний e6b-вход, последняя сделка в сторону позиции за 5 дней), не старый `opened_at` и не `createdTime` позиции.
 

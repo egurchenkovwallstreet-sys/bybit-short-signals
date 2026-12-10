@@ -1998,11 +1998,11 @@
       const g = Number(r.trail_roe_exchange || r.trail_roe_pct || 0);
       return `<span class="em6b-stop-trail">Трейл ${g > 0 ? g.toFixed(0) : "?"}%</span> ✓`;
     }
-    if (maxR >= 20) {
-      return `<span class="em6b-stop-missing">Нет трейла на бирже (нужен 15%)</span>`;
+    if (maxR >= 50) {
+      return `<span class="em6b-stop-missing">Нет трейла на бирже (нужен 20%)</span>`;
     }
-    if (maxR >= 10) return `<span class="em6b-stop-be">Безубыток +1%</span>`;
-    return `<span class="em6b-stop-hard">Вход −30%</span>`;
+    if (maxR >= 30) return `<span class="em6b-stop-be">Безубыток +2%</span>`;
+    return `<span class="em6b-stop-hard">Вход −80%</span>`;
   }
 
   function fmtStop(r) {

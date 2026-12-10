@@ -2082,7 +2082,7 @@ class Em6BybitStrategy:
         roe_val: float | None,
         margin: float,
     ) -> bool:
-        """Убыток по hard stop ROE: пик < +10% BE+ и просадка близка к −HARD_STOP%."""
+        """Убыток по hard stop ROE: пик < BE+ arm и просадка близка к −HARD_STOP%."""
         if pnl is None or pnl >= -0.01:
             return False
         max_roe = self._max_roe(live) if live else float(row.get("max_roe") or 0)
