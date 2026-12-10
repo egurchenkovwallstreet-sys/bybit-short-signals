@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NW · Bybit Demo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261210-h1-reclaim-priority">
+  <link rel="stylesheet" href="/static/styles.css?v=20261210-pretender-scroll">
 </head>
 <body>
   <header class="topbar">
@@ -48,13 +48,23 @@
         <h3 class="em6b-block-subhead">EMA200 H1 · закрепление LONG <span class="hint">приоритет</span></h3>
         <p id="em6b-h1-reclaim-long-status" class="em6b-section-status quiet">—</p>
         <p class="quiet em6b-section-note"><strong>14</strong> календ. дней close <strong>ниже</strong> EMA200 H1 → пробой <strong>вверх</strong> за последние <strong>24ч</strong> → <strong>3</strong> закрытых H1 <strong>выше</strong> линии. Только <strong>long</strong>. Тот же top-universe. Мониторинг.</p>
-        <div id="em6b-h1-reclaim-long-grid" class="em6b-cand-grid em6b-cand-grid--1" aria-label="H1 EMA200 reclaim long"></div>
+        <div id="em6b-h1-reclaim-long-grid" class="em6b-cand-grid em6b-cand-grid--1" aria-label="H1 EMA200 reclaim long">
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">EMA200 H1 ↑ · только LONG</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+        </div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-priority em6b-h1-ema200-reclaim-short">
         <h3 class="em6b-block-subhead">EMA200 H1 · закрепление SHORT <span class="hint">приоритет</span></h3>
         <p id="em6b-h1-reclaim-short-status" class="em6b-section-status quiet">—</p>
         <p class="quiet em6b-section-note"><strong>14</strong> дней <strong>выше</strong> EMA200 H1 → пробой <strong>вниз</strong> за <strong>24ч</strong> → <strong>3×</strong> close <strong>ниже</strong>. Только <strong>short</strong>. Мониторинг.</p>
-        <div id="em6b-h1-reclaim-short-grid" class="em6b-cand-grid em6b-cand-grid--1" aria-label="H1 EMA200 reclaim short"></div>
+        <div id="em6b-h1-reclaim-short-grid" class="em6b-cand-grid em6b-cand-grid--1" aria-label="H1 EMA200 reclaim short">
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">EMA200 H1 ↓ · только SHORT</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+        </div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-nb1">
         <h3 class="em6b-block-subhead">Претенденты</h3>
@@ -76,25 +86,61 @@
         <h3 class="em6b-block-subhead">Претенденты · объём M15</h3>
         <p id="em6b-volume-stair-cand-status" class="em6b-section-status quiet">—</p>
         <p class="quiet em6b-section-note">Отдельный скан top-N: на закрытых <strong>M15</strong> подряд <strong>≥4</strong> свечи в одну сторону, объём каждой следующей <strong>≥+10%</strong> к предыдущей. <strong>Не</strong> входит в основной NW-претендент; только наблюдение.</p>
-        <div id="em6b-volume-stair-candidates-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Претенденты объём M15"></div>
+        <div id="em6b-volume-stair-candidates-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Претенденты объём M15">
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">VOL ▲ long</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">VOL ▼ short</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+        </div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-amplitude-expand">
         <h3 class="em6b-block-subhead">Амплитуда M15 · расширение</h3>
         <p id="em6b-amp-expand-status" class="em6b-section-status quiet">—</p>
         <p class="quiet em6b-section-note">Тело + объём в окне flat lookback (оба ≥ <strong>×1.25</strong>) <strong>и</strong> явный тренд: <strong>|Δ| ≥ 15%</strong> за <strong>10h</strong> на M15. Только мониторинг.</p>
-        <div id="em6b-amp-expand-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Амплитуда M15 расширение"></div>
+        <div id="em6b-amp-expand-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Амплитуда M15 расширение">
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">BODY+VOL ↑ · ▲ long</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">BODY+VOL ↑ · ▼ short</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+        </div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-amplitude-contract">
         <h3 class="em6b-block-subhead">Амплитуда M15 · сужение</h3>
         <p id="em6b-amp-contract-status" class="em6b-section-status quiet">—</p>
         <p class="quiet em6b-section-note">Тело и объём в окне — оба ≤ <strong>×0.80</strong> к прошлому окну. Только мониторинг.</p>
-        <div id="em6b-amp-contract-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Амплитуда M15 сужение"></div>
+        <div id="em6b-amp-contract-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Амплитуда M15 сужение">
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">BODY+VOL ↓ · ▲ long</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">BODY+VOL ↓ · ▼ short</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+        </div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-opposite">
         <h3 class="em6b-block-subhead">Обратный претендент (есть позиция)</h3>
         <p id="em6b-opposite-cand-status" class="em6b-section-status quiet">—</p>
         <p class="quiet em6b-section-note">Те же фильтры, что у претендента, но <strong>противоположная</strong> сторона к открытой позиции. Пробой NW на <strong>M30</strong> → закрытие позиции и вход по пробою (окно 10 с после settle).</p>
-        <div id="em6b-opposite-candidates-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Обратные претенденты NB1"></div>
+        <div id="em6b-opposite-candidates-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Обратные претенденты NB1">
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">поз. LONG · претенд. SHORT</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+          <div class="em6b-cand-pane" data-cand-panel>
+            <h4><span class="em6b-pane-label">поз. SHORT · претенд. LONG</span> <span class="hint">(0)</span></h4>
+            <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
+          </div>
+        </div>
       </section>
       <section class="em6b-strategy-section em6b-trades-open-zone">
         <h3 class="em6b-block-subhead">Открытые</h3>
