@@ -2125,7 +2125,9 @@
         ej.amp_body_ratio != null ? `×${Number(ej.amp_body_ratio).toFixed(2)}` : "—";
       const vr = ej.amp_vol_ratio != null ? `×${Number(ej.amp_vol_ratio).toFixed(2)}` : "—";
       const tag = ej.amp_regime === "contract" ? "суж." : "расш.";
-      st = ` · ${tag} мин.${Number(ej.amp_ratio).toFixed(2)} · тело ${bc}% ${br} · vol ${vr}`;
+      const mh = ej.amp_move_lookback_hours ?? ej.price_move_lookback_hours ?? 10;
+      const mv = ej.amp_move_pct != null ? Number(ej.amp_move_pct).toFixed(1) : ej.price_move_pct != null ? Number(ej.price_move_pct).toFixed(1) : "—";
+      st = ` · ${tag} ×${Number(ej.amp_ratio).toFixed(2)} · ${mh}h Δ ${mv}% · тело ${bc}% ${br} · vol ${vr}`;
     } else {
       const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
       if (d30 != null) st = ` · M30 D ${Number(d30).toFixed(1)}`;
@@ -2464,8 +2466,8 @@
     const n = (data.amplitude_expand_candidates || []).length;
     const txt =
       n > 0
-        ? `Расширение: ${n} символов (тело и vol ≥ ×1.25)`
-        : "Нет расширения тела+объёма M15 относительно прошлого окна";
+        ? `Расширение: ${n} символов (тело+vol ×1.25 и движение ≥15%/10h)`
+        : "Нет пар с расширением тела+vol и движением ≥15% за 10h";
     if (status && status.textContent !== txt) status.textContent = txt;
     const panels =
       cols.length >= 2

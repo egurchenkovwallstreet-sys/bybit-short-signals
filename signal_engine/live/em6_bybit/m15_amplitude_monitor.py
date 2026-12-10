@@ -9,7 +9,6 @@ from typing import Any, Literal
 import config
 from signal_engine.live.em6_bybit.m15_volume_stair_watch import fetch_klines_ohlcv
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
-from signal_engine.live.em6_bybit.price_move_pretender import price_move_side
 from signal_engine.state import Bar
 from signal_engine.swing_highs import closed_bars
 
@@ -44,6 +43,52 @@ def window_mean_body_pct(
         total += bar_body_pct(opens[i], closes[i], highs[i], lows[i])
         n += 1
     return total / n if n else 0.0
+
+
+def amplitude_price_move_side(
+    closes: list[float],
+    bar_index: int,
+    *,
+    interval: str = "15",
+) -> tuple[Side | None, dict[str, Any]]:
+    """Явное движение цены за amp_move lookback (дефолт 10h, ≥15%)."""
+    iv = interval
+    lookback = config.em6_bybit_m15_amplitude_move_lookback_bars(iv)
+    min_pct = config.em6_bybit_m15_amplitude_move_min_pct()
+    hours = config.em6_bybit_m15_amplitude_move_lookback_hours()
+    meta: dict[str, Any] = {
+        "amp_move_lookback_hours": hours,
+        "amp_move_lookback_bars": lookback,
+        "amp_move_min_pct": min_pct,
+        "amp_move_interval": iv,
+    }
+    j = bar_index - lookback
+    if j < 0 or bar_index >= len(closes):
+        meta["amp_move_reason"] = "warmup"
+        return None, meta
+    c_now = float(closes[bar_index])
+    c_old = float(closes[j])
+    if c_old <= 0:
+        meta["amp_move_reason"] = "warmup"
+        return None, meta
+    pct = (c_now - c_old) / c_old * 100.0
+    meta.update(
+        {
+            "price_move_pct": round(pct, 4),
+            "price_move_lookback_hours": hours,
+            "amp_move_pct": round(pct, 4),
+            "amp_move_close_now": round(c_now, 8),
+            "amp_move_close_ref": round(c_old, 8),
+        }
+    )
+    if pct >= min_pct - 1e-12:
+        meta["amp_move_trend"] = "up"
+        return "long", meta
+    if pct <= -min_pct + 1e-12:
+        meta["amp_move_trend"] = "down"
+        return "short", meta
+    meta["amp_move_reason"] = "move_too_small"
+    return None, meta
 
 
 def window_volume_sum(volumes: list[float], *, start: int, end: int) -> float:
@@ -184,7 +229,8 @@ def scan_m15_amplitude_symbol(
         return None
     iv = "15"
     lookback = config.em6_bybit_flat_lookback_bars(iv)
-    need = max(32, 2 * lookback + 4)
+    move_lb = config.em6_bybit_m15_amplitude_move_lookback_bars(iv)
+    need = max(32, 2 * lookback + 4, move_lb + 8)
     pack = fetch_klines_ohlcv(http, symbol, interval=iv, limit=need)
     if pack is None:
         return None
@@ -207,8 +253,14 @@ def scan_m15_amplitude_symbol(
     )
     if regime is None:
         return None
-    move_side, move_meta = price_move_side(c_list, i_last, interval=iv)
-    side: Side = move_side if move_side in ("long", "short") else "long"
+    move_side, move_meta = amplitude_price_move_side(c_list, i_last, interval=iv)
+    if regime == "expand":
+        if move_side not in ("long", "short"):
+            return None
+        side: Side = move_side
+    else:
+        pct = float(move_meta.get("amp_move_pct") or move_meta.get("price_move_pct") or 0)
+        side = move_side if move_side in ("long", "short") else ("long" if pct >= 0 else "short")
     amp_meta["amp_bar_start_ts"] = int(closed[max(0, i_last - lookback + 1)].timestamp)
     amp_meta["amp_bar_end_ts"] = int(closed[i_last].timestamp)
     return amplitude_candidate_view(

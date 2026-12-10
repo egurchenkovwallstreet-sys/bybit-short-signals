@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from signal_engine.live.em6_bybit.m15_amplitude_monitor import (
+    amplitude_price_move_side,
     bar_body_pct,
     m15_amplitude_regime_at_bar,
 )
@@ -78,6 +79,17 @@ class TestM15AmplitudeMonitor(unittest.TestCase):
         self.assertEqual(regime, "contract")
         self.assertLessEqual(meta["amp_body_ratio"], 0.80)
         self.assertLessEqual(meta["amp_vol_ratio"], 0.80)
+
+
+    @patch("signal_engine.live.em6_bybit.m15_amplitude_monitor.config")
+    def test_price_move_long_threshold(self, mock_cfg) -> None:
+        mock_cfg.em6_bybit_m15_amplitude_move_lookback_hours.return_value = 10.0
+        mock_cfg.em6_bybit_m15_amplitude_move_min_pct.return_value = 15.0
+        mock_cfg.em6_bybit_m15_amplitude_move_lookback_bars.return_value = 4
+        closes = [100.0, 100.0, 100.0, 100.0, 116.0]
+        side, meta = amplitude_price_move_side(closes, 4, interval="15")
+        self.assertEqual(side, "long")
+        self.assertGreaterEqual(meta["amp_move_pct"], 15.0)
 
 
 if __name__ == "__main__":

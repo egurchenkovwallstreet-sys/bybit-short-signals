@@ -121,6 +121,13 @@ EM6_BYBIT_M15_AMPLITUDE_EXPAND_RATIO = _env_float(
 EM6_BYBIT_M15_AMPLITUDE_CONTRACT_RATIO = _env_float(
     "EM6_BYBIT_M15_AMPLITUDE_CONTRACT_RATIO", 0.80
 )
+# Расширение: доп. фильтр явного тренда (|Δclose| за окно).
+EM6_BYBIT_M15_AMPLITUDE_MOVE_LOOKBACK_HOURS = _env_float(
+    "EM6_BYBIT_M15_AMPLITUDE_MOVE_LOOKBACK_HOURS", 10.0
+)
+EM6_BYBIT_M15_AMPLITUDE_MOVE_MIN_PCT = _env_float(
+    "EM6_BYBIT_M15_AMPLITUDE_MOVE_MIN_PCT", 15.0
+)
 # NB1: long + M30 close ниже NW / short + выше → закрыть (без flip). 0 = выкл.
 EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED = _env_int(
     "EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED", 0
@@ -594,6 +601,28 @@ def em6_bybit_m15_amplitude_expand_ratio() -> float:
 def em6_bybit_m15_amplitude_contract_ratio() -> float:
     r = float(EM6_BYBIT_M15_AMPLITUDE_CONTRACT_RATIO)
     return min(0.99, max(0.1, r))
+
+
+def em6_bybit_m15_amplitude_move_lookback_hours() -> float:
+    return max(1.0, float(EM6_BYBIT_M15_AMPLITUDE_MOVE_LOOKBACK_HOURS))
+
+
+def em6_bybit_m15_amplitude_move_min_pct() -> float:
+    return max(0.1, float(EM6_BYBIT_M15_AMPLITUDE_MOVE_MIN_PCT))
+
+
+def em6_bybit_m15_amplitude_move_lookback_bars(interval: str = "15") -> int:
+    hours = em6_bybit_m15_amplitude_move_lookback_hours()
+    mins = {
+        "1": 1,
+        "3": 3,
+        "5": 5,
+        "15": 15,
+        "30": 30,
+        "60": 60,
+        "240": 240,
+    }.get(str(interval), 15)
+    return max(1, int(hours * 60.0 / mins))
 
 
 def em6_bybit_m30_ema200_slope_lookback_bars() -> int:
