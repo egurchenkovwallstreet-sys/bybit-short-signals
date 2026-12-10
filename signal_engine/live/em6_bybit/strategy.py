@@ -4716,12 +4716,12 @@ class Em6BybitStrategy:
             long_con.sort(key=_amp_ratio)
             short_con.sort(key=_amp_ratio)
             amplitude_expand_columns = [
-                {"label": "RANGE ↑ · ▲ long", "candidates": long_exp},
-                {"label": "RANGE ↑ · ▼ short", "candidates": short_exp},
+                {"label": "BODY+VOL ↑ · ▲ long", "candidates": long_exp},
+                {"label": "BODY+VOL ↑ · ▼ short", "candidates": short_exp},
             ]
             amplitude_contract_columns = [
-                {"label": "RANGE ↓ · ▲ long", "candidates": long_con},
-                {"label": "RANGE ↓ · ▼ short", "candidates": short_con},
+                {"label": "BODY+VOL ↓ · ▲ long", "candidates": long_con},
+                {"label": "BODY+VOL ↓ · ▼ short", "candidates": short_con},
             ]
         triple_stoch_rows: list[dict[str, Any]] = []
         triple_stoch_columns: list[dict[str, Any]] = []

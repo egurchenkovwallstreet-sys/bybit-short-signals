@@ -111,7 +111,7 @@ EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS = _env_int("EM6_BYBIT_M15_VOLUME_STAIR_MIN_B
 EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT = _env_float(
     "EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT", 10.0
 )
-# UI: M15 диапазон high-low vs предыдущее окно (как flat lookback).
+# UI: M15 среднее тело свечи + сумма объёма внутри окна vs предыдущее окно (flat lookback).
 EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED = _env_int(
     "EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED", 1
 )

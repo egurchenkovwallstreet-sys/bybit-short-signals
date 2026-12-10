@@ -2120,10 +2120,12 @@
       const ratio = ej.vol_stair_vol_ratio != null ? ` ×${Number(ej.vol_stair_vol_ratio).toFixed(2)}` : "";
       st = ` · ${ej.vol_stair_bars}×M15 vol +${Number(step).toFixed(0)}%${ratio}`;
     } else if (ej.watch_mode === "m15_amplitude" && ej.amp_ratio != null) {
-      const rc = ej.amp_range_cur_pct != null ? Number(ej.amp_range_cur_pct).toFixed(2) : "—";
-      const rp = ej.amp_range_prev_pct != null ? Number(ej.amp_range_prev_pct).toFixed(2) : "—";
+      const bc = ej.amp_body_mean_cur_pct != null ? Number(ej.amp_body_mean_cur_pct).toFixed(2) : "—";
+      const br =
+        ej.amp_body_ratio != null ? `×${Number(ej.amp_body_ratio).toFixed(2)}` : "—";
+      const vr = ej.amp_vol_ratio != null ? `×${Number(ej.amp_vol_ratio).toFixed(2)}` : "—";
       const tag = ej.amp_regime === "contract" ? "суж." : "расш.";
-      st = ` · ${tag} ×${Number(ej.amp_ratio).toFixed(2)} · range ${rc}% / ${rp}%`;
+      st = ` · ${tag} мин.${Number(ej.amp_ratio).toFixed(2)} · тело ${bc}% ${br} · vol ${vr}`;
     } else {
       const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
       if (d30 != null) st = ` · M30 D ${Number(d30).toFixed(1)}`;
@@ -2462,15 +2464,15 @@
     const n = (data.amplitude_expand_candidates || []).length;
     const txt =
       n > 0
-        ? `Расширение: ${n} символов (ratio ≥ ×1.25)`
-        : "Нет расширения диапазона M15 относительно прошлого окна";
+        ? `Расширение: ${n} символов (тело и vol ≥ ×1.25)`
+        : "Нет расширения тела+объёма M15 относительно прошлого окна";
     if (status && status.textContent !== txt) status.textContent = txt;
     const panels =
       cols.length >= 2
         ? cols
         : [
-            { label: "RANGE ↑ · ▲ long", candidates: [] },
-            { label: "RANGE ↑ · ▼ short", candidates: [] },
+            { label: "BODY+VOL ↑ · ▲ long", candidates: [] },
+            { label: "BODY+VOL ↑ · ▼ short", candidates: [] },
           ];
     patchCandGridPanels(panels, grid);
     bindChartClicks();
@@ -2487,15 +2489,15 @@
     const n = (data.amplitude_contract_candidates || []).length;
     const txt =
       n > 0
-        ? `Сужение: ${n} символов (ratio ≤ ×0.80)`
-        : "Нет сужения диапазона M15 относительно прошлого окна";
+        ? `Сужение: ${n} символов (тело и vol ≤ ×0.80)`
+        : "Нет сужения тела+объёма M15 относительно прошлого окна";
     if (status && status.textContent !== txt) status.textContent = txt;
     const panels =
       cols.length >= 2
         ? cols
         : [
-            { label: "RANGE ↓ · ▲ long", candidates: [] },
-            { label: "RANGE ↓ · ▼ short", candidates: [] },
+            { label: "BODY+VOL ↓ · ▲ long", candidates: [] },
+            { label: "BODY+VOL ↓ · ▼ short", candidates: [] },
           ];
     patchCandGridPanels(panels, grid);
     bindChartClicks();

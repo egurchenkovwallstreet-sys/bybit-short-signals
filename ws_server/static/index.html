@@ -69,13 +69,13 @@
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-amplitude-expand">
         <h3 class="em6b-block-subhead">Амплитуда M15 · расширение</h3>
         <p id="em6b-amp-expand-status" class="em6b-section-status quiet">—</p>
-        <p class="quiet em6b-section-note">Диапазон high–low за окно flat lookback на <strong>M15</strong> ≥ <strong>×1.25</strong> к предыдущему такому же окну. Сторона — по Δ цены за 6h. <strong>Только мониторинг</strong>, не влияет на вход.</p>
+        <p class="quiet em6b-section-note">Средний <strong>размер тела</strong> M15 и <strong>сумма объёма</strong> внутри окна flat lookback — оба ≥ <strong>×1.25</strong> к предыдущему окну. Сторона — Δ цены 6h. Только мониторинг.</p>
         <div id="em6b-amp-expand-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Амплитуда M15 расширение"></div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-amplitude-contract">
         <h3 class="em6b-block-subhead">Амплитуда M15 · сужение</h3>
         <p id="em6b-amp-contract-status" class="em6b-section-status quiet">—</p>
-        <p class="quiet em6b-section-note">Тот же расчёт; коэффициент ≤ <strong>×0.80</strong> — сжатие диапазона. <strong>Только мониторинг</strong>.</p>
+        <p class="quiet em6b-section-note">Тело и объём в окне — оба ≤ <strong>×0.80</strong> к прошлому окну. Только мониторинг.</p>
         <div id="em6b-amp-contract-grid" class="em6b-cand-grid em6b-cand-grid--2" aria-label="Амплитуда M15 сужение"></div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-opposite">
@@ -119,7 +119,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261210-h4-extremes"></script>
-  <script src="/static/em6_bybit.js?v=20261210-exit-sl80-arm30"></script>
+  <script src="/static/em6_bybit.js?v=20261210-amp-body-vol"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>
