@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-10 — H1 EMA200 reclaim: приоритетные блоки LONG/SHORT (14d → пробой 24h → 3×H1)
+
+- Скан top-universe; ключи `h1_ema200_reclaim_*` в snapshot; UI над основными претендентами.
+
 ### 2026-12-10 — BE+ net ROE 2% → 10% при arm +30% (остальные выходы без изменений)
 
 - `EM6_BYBIT_BE_PLUS_NET_ROE=10`; VPS `.env` обновлён. Версия выходов `nw_sl80_arm30_be10_trail50_20`.

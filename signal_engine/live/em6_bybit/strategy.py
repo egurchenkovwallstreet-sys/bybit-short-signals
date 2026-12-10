@@ -65,6 +65,9 @@ from signal_engine.live.em6_bybit.nb1_line_runtime import (
     ORDER_PREFIX,
     nb1_line_bundle,
 )
+from signal_engine.live.em6_bybit.h1_ema200_reclaim_watch import (
+    scan_h1_ema200_reclaim_universe,
+)
 from signal_engine.live.em6_bybit.m15_amplitude_monitor import (
     scan_m15_amplitude_universe,
 )
@@ -208,6 +211,8 @@ class Em6BybitStrategy:
     _amplitude_contract_candidates: list[dict[str, Any]] = field(
         default_factory=list
     )
+    _h1_ema200_reclaim_long: list[dict[str, Any]] = field(default_factory=list)
+    _h1_ema200_reclaim_short: list[dict[str, Any]] = field(default_factory=list)
     _watch_scan_found: int = 0
     _watch_scan_universe: int = 0
     _watch_ranked: list[str] = field(default_factory=list)
@@ -3319,6 +3324,16 @@ class Em6BybitStrategy:
                                 self._volume_stair_candidates = stairs
                         except Exception:
                             log.exception("em6 m15 volume stair scan")
+                    if config.em6_bybit_h1_ema200_reclaim_monitor_enabled():
+                        try:
+                            recl_long, recl_short = scan_h1_ema200_reclaim_universe(
+                                client, now_ms=now_ms, symbols=sym_list
+                            )
+                            with self._universe_lock:
+                                self._h1_ema200_reclaim_long = recl_long
+                                self._h1_ema200_reclaim_short = recl_short
+                        except Exception:
+                            log.exception("em6 h1 ema200 reclaim scan")
                     if config.em6_bybit_m15_amplitude_monitor_enabled():
                         try:
                             amp_exp, amp_con = scan_m15_amplitude_universe(
@@ -4611,6 +4626,10 @@ class Em6BybitStrategy:
         opposite_columns: list[dict[str, Any]] = []
         volume_stair_rows: list[dict[str, Any]] = []
         volume_stair_columns: list[dict[str, Any]] = []
+        h1_reclaim_long_rows: list[dict[str, Any]] = []
+        h1_reclaim_long_columns: list[dict[str, Any]] = []
+        h1_reclaim_short_rows: list[dict[str, Any]] = []
+        h1_reclaim_short_columns: list[dict[str, Any]] = []
         amplitude_expand_rows: list[dict[str, Any]] = []
         amplitude_expand_columns: list[dict[str, Any]] = []
         amplitude_contract_rows: list[dict[str, Any]] = []
@@ -4679,6 +4698,33 @@ class Em6BybitStrategy:
             volume_stair_columns = [
                 {"label": "VOL ▲ long", "candidates": long_vol},
                 {"label": "VOL ▼ short", "candidates": short_vol},
+            ]
+        if config.em6_bybit_h1_ema200_reclaim_monitor_enabled():
+            with self._universe_lock:
+                rl_snap = list(self._h1_ema200_reclaim_long)
+                rs_snap = list(self._h1_ema200_reclaim_short)
+
+            def _reclaim_row(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                out: list[dict[str, Any]] = []
+                for v in raw:
+                    if self._skip_stale_candidate_view(v):
+                        continue
+                    out.append(v)
+                return out
+
+            h1_reclaim_long_rows = _reclaim_row(rl_snap)
+            h1_reclaim_short_rows = _reclaim_row(rs_snap)
+
+            def _reclaim_sort(r: dict[str, Any]) -> int:
+                return int((r.get("entry_json") or {}).get("h1_reclaim_ms_since_cross") or 10**9)
+
+            h1_reclaim_long_rows.sort(key=_reclaim_sort)
+            h1_reclaim_short_rows.sort(key=_reclaim_sort)
+            h1_reclaim_long_columns = [
+                {"label": "EMA200 H1 ↑ · только LONG", "candidates": h1_reclaim_long_rows}
+            ]
+            h1_reclaim_short_columns = [
+                {"label": "EMA200 H1 ↓ · только SHORT", "candidates": h1_reclaim_short_rows}
             ]
         if config.em6_bybit_m15_amplitude_monitor_enabled():
             with self._universe_lock:
@@ -4920,6 +4966,8 @@ class Em6BybitStrategy:
                 ),
                 "watch_count": len(cand_rows),
                 "volume_stair_count": len(volume_stair_rows),
+                "h1_ema200_reclaim_long_count": len(h1_reclaim_long_rows),
+                "h1_ema200_reclaim_short_count": len(h1_reclaim_short_rows),
                 "amplitude_expand_count": len(amplitude_expand_rows),
                 "amplitude_contract_count": len(amplitude_contract_rows),
                 "triple_stoch_count": len(triple_stoch_rows),
@@ -4996,6 +5044,10 @@ class Em6BybitStrategy:
             "candidate_columns": columns,
             "opposite_candidates": opposite_rows,
             "opposite_candidate_columns": opposite_columns,
+            "h1_ema200_reclaim_long_candidates": h1_reclaim_long_rows,
+            "h1_ema200_reclaim_long_candidate_columns": h1_reclaim_long_columns,
+            "h1_ema200_reclaim_short_candidates": h1_reclaim_short_rows,
+            "h1_ema200_reclaim_short_candidate_columns": h1_reclaim_short_columns,
             "volume_stair_candidates": volume_stair_rows,
             "volume_stair_candidate_columns": volume_stair_columns,
             "amplitude_expand_candidates": amplitude_expand_rows,

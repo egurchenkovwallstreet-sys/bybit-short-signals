@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NW · Bybit Demo</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261209-opposite-cand-grid">
+  <link rel="stylesheet" href="/static/styles.css?v=20261210-h1-reclaim-priority">
 </head>
 <body>
   <header class="topbar">
@@ -43,6 +43,18 @@
       <section class="em6b-strategy-stats-wrap">
         <h3 class="em6b-block-subhead">Доходность и сделки</h3>
         <div id="em6b-nb1-stats-body" class="em6b-strategy-stats-body"></div>
+      </section>
+      <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-priority em6b-h1-ema200-reclaim-long">
+        <h3 class="em6b-block-subhead">EMA200 H1 · закрепление LONG <span class="hint">приоритет</span></h3>
+        <p id="em6b-h1-reclaim-long-status" class="em6b-section-status quiet">—</p>
+        <p class="quiet em6b-section-note"><strong>14</strong> календ. дней close <strong>ниже</strong> EMA200 H1 → пробой <strong>вверх</strong> за последние <strong>24ч</strong> → <strong>3</strong> закрытых H1 <strong>выше</strong> линии. Только <strong>long</strong>. Тот же top-universe. Мониторинг.</p>
+        <div id="em6b-h1-reclaim-long-grid" class="em6b-cand-grid em6b-cand-grid--1" aria-label="H1 EMA200 reclaim long"></div>
+      </section>
+      <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-priority em6b-h1-ema200-reclaim-short">
+        <h3 class="em6b-block-subhead">EMA200 H1 · закрепление SHORT <span class="hint">приоритет</span></h3>
+        <p id="em6b-h1-reclaim-short-status" class="em6b-section-status quiet">—</p>
+        <p class="quiet em6b-section-note"><strong>14</strong> дней <strong>выше</strong> EMA200 H1 → пробой <strong>вниз</strong> за <strong>24ч</strong> → <strong>3×</strong> close <strong>ниже</strong>. Только <strong>short</strong>. Мониторинг.</p>
+        <div id="em6b-h1-reclaim-short-grid" class="em6b-cand-grid em6b-cand-grid--1" aria-label="H1 EMA200 reclaim short"></div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-nb1">
         <h3 class="em6b-block-subhead">Претенденты</h3>
@@ -119,7 +131,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261210-h4-extremes"></script>
-  <script src="/static/em6_bybit.js?v=20261210-amp-move10h"></script>
+  <script src="/static/em6_bybit.js?v=20261210-h1-ema200-reclaim"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>

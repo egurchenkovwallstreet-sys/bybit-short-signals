@@ -2138,6 +2138,11 @@ th { cursor: pointer; color: var(--muted); }
     white-space: normal;
   }
 }
+#view-em6-bybit .em6b-pretenders-priority {
+  border-left: 3px solid var(--em6b-accent, #c9a227);
+  padding-left: 0.65rem;
+}
+
 #view-em6-bybit .em6b-pretenders-zone {
   min-height: 22rem;
   contain: layout style;

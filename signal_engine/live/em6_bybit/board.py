@@ -1132,6 +1132,18 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         "opposite_candidate_columns": list(
             engine_cache.get("opposite_candidate_columns") or []
         ),
+        "h1_ema200_reclaim_long_candidates": list(
+            engine_cache.get("h1_ema200_reclaim_long_candidates") or []
+        ),
+        "h1_ema200_reclaim_long_candidate_columns": list(
+            engine_cache.get("h1_ema200_reclaim_long_candidate_columns") or []
+        ),
+        "h1_ema200_reclaim_short_candidates": list(
+            engine_cache.get("h1_ema200_reclaim_short_candidates") or []
+        ),
+        "h1_ema200_reclaim_short_candidate_columns": list(
+            engine_cache.get("h1_ema200_reclaim_short_candidate_columns") or []
+        ),
         "volume_stair_candidates": list(
             engine_cache.get("volume_stair_candidates") or []
         ),

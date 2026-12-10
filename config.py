@@ -128,6 +128,19 @@ EM6_BYBIT_M15_AMPLITUDE_MOVE_LOOKBACK_HOURS = _env_float(
 EM6_BYBIT_M15_AMPLITUDE_MOVE_MIN_PCT = _env_float(
     "EM6_BYBIT_M15_AMPLITUDE_MOVE_MIN_PCT", 15.0
 )
+# UI: 14d под/над EMA200 H1 → пробой за 24h → 3× close закрепление.
+EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED = _env_int(
+    "EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED", 1
+)
+EM6_BYBIT_H1_EMA200_RECLAIM_DAYS = _env_float(
+    "EM6_BYBIT_H1_EMA200_RECLAIM_DAYS", 14.0
+)
+EM6_BYBIT_H1_EMA200_RECLAIM_CONFIRM_BARS = _env_int(
+    "EM6_BYBIT_H1_EMA200_RECLAIM_CONFIRM_BARS", 3
+)
+EM6_BYBIT_H1_EMA200_RECLAIM_BREAKOUT_HOURS = _env_float(
+    "EM6_BYBIT_H1_EMA200_RECLAIM_BREAKOUT_HOURS", 24.0
+)
 # NB1: long + M30 close ниже NW / short + выше → закрыть (без flip). 0 = выкл.
 EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED = _env_int(
     "EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED", 0
@@ -609,6 +622,23 @@ def em6_bybit_m15_amplitude_move_lookback_hours() -> float:
 
 def em6_bybit_m15_amplitude_move_min_pct() -> float:
     return max(0.1, float(EM6_BYBIT_M15_AMPLITUDE_MOVE_MIN_PCT))
+
+
+def em6_bybit_h1_ema200_reclaim_monitor_enabled() -> bool:
+    return int(EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED) != 0
+
+
+def em6_bybit_h1_ema200_reclaim_days() -> float:
+    return max(1.0, float(EM6_BYBIT_H1_EMA200_RECLAIM_DAYS))
+
+
+def em6_bybit_h1_ema200_reclaim_confirm_bars() -> int:
+    return max(2, int(EM6_BYBIT_H1_EMA200_RECLAIM_CONFIRM_BARS))
+
+
+def em6_bybit_h1_ema200_reclaim_breakout_ms() -> int:
+    h = max(1.0, float(EM6_BYBIT_H1_EMA200_RECLAIM_BREAKOUT_HOURS))
+    return int(h * 3_600_000)
 
 
 def em6_bybit_m15_amplitude_move_lookback_bars(interval: str = "15") -> int:
