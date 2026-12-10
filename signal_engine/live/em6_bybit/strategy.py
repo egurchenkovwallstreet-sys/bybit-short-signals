@@ -65,6 +65,9 @@ from signal_engine.live.em6_bybit.nb1_line_runtime import (
     ORDER_PREFIX,
     nb1_line_bundle,
 )
+from signal_engine.live.em6_bybit.m15_amplitude_monitor import (
+    scan_m15_amplitude_universe,
+)
 from signal_engine.live.em6_bybit.m15_volume_stair_watch import (
     scan_m15_volume_stair_universe,
 )
@@ -199,6 +202,12 @@ class Em6BybitStrategy:
         default_factory=dict
     )
     _volume_stair_candidates: list[dict[str, Any]] = field(default_factory=list)
+    _amplitude_expand_candidates: list[dict[str, Any]] = field(
+        default_factory=list
+    )
+    _amplitude_contract_candidates: list[dict[str, Any]] = field(
+        default_factory=list
+    )
     _watch_scan_found: int = 0
     _watch_scan_universe: int = 0
     _watch_ranked: list[str] = field(default_factory=list)
@@ -3310,6 +3319,16 @@ class Em6BybitStrategy:
                                 self._volume_stair_candidates = stairs
                         except Exception:
                             log.exception("em6 m15 volume stair scan")
+                    if config.em6_bybit_m15_amplitude_monitor_enabled():
+                        try:
+                            amp_exp, amp_con = scan_m15_amplitude_universe(
+                                client, now_ms=now_ms, symbols=sym_list
+                            )
+                            with self._universe_lock:
+                                self._amplitude_expand_candidates = amp_exp
+                                self._amplitude_contract_candidates = amp_con
+                        except Exception:
+                            log.exception("em6 m15 amplitude scan")
                     if self._conn is not None:
                         self._persist_watch_snapshot(now_ms)
                     return
@@ -4592,6 +4611,10 @@ class Em6BybitStrategy:
         opposite_columns: list[dict[str, Any]] = []
         volume_stair_rows: list[dict[str, Any]] = []
         volume_stair_columns: list[dict[str, Any]] = []
+        amplitude_expand_rows: list[dict[str, Any]] = []
+        amplitude_expand_columns: list[dict[str, Any]] = []
+        amplitude_contract_rows: list[dict[str, Any]] = []
+        amplitude_contract_columns: list[dict[str, Any]] = []
         if config.em6_bybit_use_nw_smoother():
             from signal_engine.live.em6_bybit.nw_entry_filters import (
                 sort_candidates_by_stoch,
@@ -4656,6 +4679,49 @@ class Em6BybitStrategy:
             volume_stair_columns = [
                 {"label": "VOL ▲ long", "candidates": long_vol},
                 {"label": "VOL ▼ short", "candidates": short_vol},
+            ]
+        if config.em6_bybit_m15_amplitude_monitor_enabled():
+            with self._universe_lock:
+                amp_exp_snap = list(self._amplitude_expand_candidates)
+                amp_con_snap = list(self._amplitude_contract_candidates)
+
+            def _amp_rows(raw: list[dict[str, Any]]) -> list[dict[str, Any]]:
+                out: list[dict[str, Any]] = []
+                for v in raw:
+                    if self._skip_stale_candidate_view(v):
+                        continue
+                    out.append(v)
+                return out
+
+            amplitude_expand_rows = _amp_rows(amp_exp_snap)
+            amplitude_contract_rows = _amp_rows(amp_con_snap)
+
+            def _amp_ratio(r: dict[str, Any]) -> float:
+                return float((r.get("entry_json") or {}).get("amp_ratio") or 0)
+
+            long_exp = [
+                r for r in amplitude_expand_rows if r.get("side") == "long"
+            ]
+            short_exp = [
+                r for r in amplitude_expand_rows if r.get("side") == "short"
+            ]
+            long_con = [
+                r for r in amplitude_contract_rows if r.get("side") == "long"
+            ]
+            short_con = [
+                r for r in amplitude_contract_rows if r.get("side") == "short"
+            ]
+            long_exp.sort(key=_amp_ratio, reverse=True)
+            short_exp.sort(key=_amp_ratio, reverse=True)
+            long_con.sort(key=_amp_ratio)
+            short_con.sort(key=_amp_ratio)
+            amplitude_expand_columns = [
+                {"label": "RANGE ↑ · ▲ long", "candidates": long_exp},
+                {"label": "RANGE ↑ · ▼ short", "candidates": short_exp},
+            ]
+            amplitude_contract_columns = [
+                {"label": "RANGE ↓ · ▲ long", "candidates": long_con},
+                {"label": "RANGE ↓ · ▼ short", "candidates": short_con},
             ]
         triple_stoch_rows: list[dict[str, Any]] = []
         triple_stoch_columns: list[dict[str, Any]] = []
@@ -4854,6 +4920,8 @@ class Em6BybitStrategy:
                 ),
                 "watch_count": len(cand_rows),
                 "volume_stair_count": len(volume_stair_rows),
+                "amplitude_expand_count": len(amplitude_expand_rows),
+                "amplitude_contract_count": len(amplitude_contract_rows),
                 "triple_stoch_count": len(triple_stoch_rows),
                 "quad_stoch_count": len(quad_stoch_rows),
                 "universe_scan_in_progress": self._universe_scan_running,
@@ -4930,6 +4998,10 @@ class Em6BybitStrategy:
             "opposite_candidate_columns": opposite_columns,
             "volume_stair_candidates": volume_stair_rows,
             "volume_stair_candidate_columns": volume_stair_columns,
+            "amplitude_expand_candidates": amplitude_expand_rows,
+            "amplitude_expand_candidate_columns": amplitude_expand_columns,
+            "amplitude_contract_candidates": amplitude_contract_rows,
+            "amplitude_contract_candidate_columns": amplitude_contract_columns,
             "triple_stoch_candidates": triple_stoch_rows,
             "triple_stoch_columns": triple_stoch_columns,
             "quad_stoch_candidates": quad_stoch_rows,

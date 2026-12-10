@@ -82,6 +82,10 @@
     "opposite_candidate_columns",
     "volume_stair_candidates",
     "volume_stair_candidate_columns",
+    "amplitude_expand_candidates",
+    "amplitude_expand_candidate_columns",
+    "amplitude_contract_candidates",
+    "amplitude_contract_candidate_columns",
     "triple_stoch_candidates",
     "triple_stoch_columns",
     "quad_stoch_candidates",
@@ -1123,6 +1127,7 @@
       wm === "nb1_m30_ema200_slope" ||
       wm === "nb1_price_move_6h" ||
       wm === "m15_volume_stair" ||
+      wm === "m15_amplitude" ||
       wm === "nb1_opposite_pretender" ||
       ph === "nb1_opposite_pretender" ||
       col.includes("NB3") ||
@@ -2114,6 +2119,11 @@
       const step = ej.vol_stair_step_pct != null ? ej.vol_stair_step_pct : 10;
       const ratio = ej.vol_stair_vol_ratio != null ? ` ×${Number(ej.vol_stair_vol_ratio).toFixed(2)}` : "";
       st = ` · ${ej.vol_stair_bars}×M15 vol +${Number(step).toFixed(0)}%${ratio}`;
+    } else if (ej.watch_mode === "m15_amplitude" && ej.amp_ratio != null) {
+      const rc = ej.amp_range_cur_pct != null ? Number(ej.amp_range_cur_pct).toFixed(2) : "—";
+      const rp = ej.amp_range_prev_pct != null ? Number(ej.amp_range_prev_pct).toFixed(2) : "—";
+      const tag = ej.amp_regime === "contract" ? "суж." : "расш.";
+      st = ` · ${tag} ×${Number(ej.amp_ratio).toFixed(2)} · range ${rc}% / ${rp}%`;
     } else {
       const d30 = c.stoch_d_m30 ?? ej.stoch_d_m30 ?? candStochD(c);
       if (d30 != null) st = ` · M30 D ${Number(d30).toFixed(1)}`;
@@ -2441,6 +2451,56 @@
     bindChartClicks();
   }
 
+  function renderAmplitudeExpandCandidates(data) {
+    const grid = document.getElementById("em6b-amp-expand-grid");
+    const status = document.getElementById("em6b-amp-expand-status");
+    if (!grid) return;
+    const cols = (data.amplitude_expand_candidate_columns || []).map((col) => ({
+      ...col,
+      candidates: col.candidates || [],
+    }));
+    const n = (data.amplitude_expand_candidates || []).length;
+    const txt =
+      n > 0
+        ? `Расширение: ${n} символов (ratio ≥ ×1.25)`
+        : "Нет расширения диапазона M15 относительно прошлого окна";
+    if (status && status.textContent !== txt) status.textContent = txt;
+    const panels =
+      cols.length >= 2
+        ? cols
+        : [
+            { label: "RANGE ↑ · ▲ long", candidates: [] },
+            { label: "RANGE ↑ · ▼ short", candidates: [] },
+          ];
+    patchCandGridPanels(panels, grid);
+    bindChartClicks();
+  }
+
+  function renderAmplitudeContractCandidates(data) {
+    const grid = document.getElementById("em6b-amp-contract-grid");
+    const status = document.getElementById("em6b-amp-contract-status");
+    if (!grid) return;
+    const cols = (data.amplitude_contract_candidate_columns || []).map((col) => ({
+      ...col,
+      candidates: col.candidates || [],
+    }));
+    const n = (data.amplitude_contract_candidates || []).length;
+    const txt =
+      n > 0
+        ? `Сужение: ${n} символов (ratio ≤ ×0.80)`
+        : "Нет сужения диапазона M15 относительно прошлого окна";
+    if (status && status.textContent !== txt) status.textContent = txt;
+    const panels =
+      cols.length >= 2
+        ? cols
+        : [
+            { label: "RANGE ↓ · ▲ long", candidates: [] },
+            { label: "RANGE ↓ · ▼ short", candidates: [] },
+          ];
+    patchCandGridPanels(panels, grid);
+    bindChartClicks();
+  }
+
   function renderOppositeCandidates(data) {
     const grid = document.getElementById("em6b-opposite-candidates-grid");
     const status = document.getElementById("em6b-opposite-cand-status");
@@ -2677,6 +2737,8 @@
     return (
       pick(lastData?.candidates) ||
       pick(lastData?.volume_stair_candidates) ||
+      pick(lastData?.amplitude_expand_candidates) ||
+      pick(lastData?.amplitude_contract_candidates) ||
       pick(lastData?.opposite_candidates) ||
       pick(lastData?.nb2_candidates) ||
       pick(lastData?.triple_stoch_candidates) ||
@@ -3033,6 +3095,10 @@
   const ENGINE_EXTRA_LIST_KEYS = [
     "volume_stair_candidates",
     "volume_stair_candidate_columns",
+    "amplitude_expand_candidates",
+    "amplitude_expand_candidate_columns",
+    "amplitude_contract_candidates",
+    "amplitude_contract_candidate_columns",
     "opposite_candidates",
     "opposite_candidate_columns",
   ];
@@ -3135,9 +3201,13 @@
         lastCandidatesRenderKey = renderKey;
         renderCandidates(data);
         renderVolumeStairCandidates(data);
+        renderAmplitudeExpandCandidates(data);
+        renderAmplitudeContractCandidates(data);
         renderOppositeCandidates(data);
       } else {
         renderVolumeStairCandidates(data);
+        renderAmplitudeExpandCandidates(data);
+        renderAmplitudeContractCandidates(data);
         renderOppositeCandidates(data);
       }
       refreshTradeTablesIncremental(data);
@@ -5418,6 +5488,8 @@
       (data?.candidate_columns || []).length,
       cand.length,
       (data?.volume_stair_candidates || []).length,
+      (data?.amplitude_expand_candidates || []).length,
+      (data?.amplitude_contract_candidates || []).length,
       (data?.opposite_candidates || []).length,
       syms.join("|"),
       expectedOpenCount(s),
@@ -5457,9 +5529,13 @@
         lastCandidatesRenderKey = renderKey;
         renderCandidates(lastData);
         renderVolumeStairCandidates(lastData);
+        renderAmplitudeExpandCandidates(lastData);
+        renderAmplitudeContractCandidates(lastData);
         renderOppositeCandidates(lastData);
       } else {
         renderVolumeStairCandidates(lastData);
+        renderAmplitudeExpandCandidates(lastData);
+        renderAmplitudeContractCandidates(lastData);
         renderOppositeCandidates(lastData);
       }
     });

@@ -1138,6 +1138,18 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
         "volume_stair_candidate_columns": list(
             engine_cache.get("volume_stair_candidate_columns") or []
         ),
+        "amplitude_expand_candidates": list(
+            engine_cache.get("amplitude_expand_candidates") or []
+        ),
+        "amplitude_expand_candidate_columns": list(
+            engine_cache.get("amplitude_expand_candidate_columns") or []
+        ),
+        "amplitude_contract_candidates": list(
+            engine_cache.get("amplitude_contract_candidates") or []
+        ),
+        "amplitude_contract_candidate_columns": list(
+            engine_cache.get("amplitude_contract_candidate_columns") or []
+        ),
         "triple_stoch_candidates": list(
             engine_cache.get("triple_stoch_candidates") or []
         ),

@@ -111,6 +111,16 @@ EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS = _env_int("EM6_BYBIT_M15_VOLUME_STAIR_MIN_B
 EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT = _env_float(
     "EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT", 10.0
 )
+# UI: M15 диапазон high-low vs предыдущее окно (как flat lookback).
+EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED = _env_int(
+    "EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED", 1
+)
+EM6_BYBIT_M15_AMPLITUDE_EXPAND_RATIO = _env_float(
+    "EM6_BYBIT_M15_AMPLITUDE_EXPAND_RATIO", 1.25
+)
+EM6_BYBIT_M15_AMPLITUDE_CONTRACT_RATIO = _env_float(
+    "EM6_BYBIT_M15_AMPLITUDE_CONTRACT_RATIO", 0.80
+)
 # NB1: long + M30 close ниже NW / short + выше → закрыть (без flip). 0 = выкл.
 EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED = _env_int(
     "EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED", 0
@@ -571,6 +581,19 @@ def em6_bybit_m15_volume_stair_min_bars() -> int:
 
 def em6_bybit_m15_volume_stair_step_pct() -> float:
     return max(0.0, float(EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT))
+
+
+def em6_bybit_m15_amplitude_monitor_enabled() -> bool:
+    return int(EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED) != 0
+
+
+def em6_bybit_m15_amplitude_expand_ratio() -> float:
+    return max(1.01, float(EM6_BYBIT_M15_AMPLITUDE_EXPAND_RATIO))
+
+
+def em6_bybit_m15_amplitude_contract_ratio() -> float:
+    r = float(EM6_BYBIT_M15_AMPLITUDE_CONTRACT_RATIO)
+    return min(0.99, max(0.1, r))
 
 
 def em6_bybit_m30_ema200_slope_lookback_bars() -> int:
