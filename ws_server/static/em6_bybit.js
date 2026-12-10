@@ -1091,6 +1091,9 @@
   let emaChartSeries = {};
   let lineSeries = [];
   let nwSmootherSeries = null;
+  let m15Ema20Series = null;
+  const M15_EMA20_LINE_COLOR = "#ffffff";
+  const NW_LINE_WIDTH = 2.5;
   let chartInterval = "5";
   let stochKSeries = null;
   let stochDSeries = null;
@@ -2561,6 +2564,11 @@
   const ENTRY_NW_ARROW_COLOR = "#ef4444";
   const SIGNAL_SEEN_LINE_COLOR = "#ef4444";
   const NW_SMOOTHER_LINE_COLOR = "#ff1a1a";
+  const H4_EXTREME_LINE_COLOR = "#ffffff";
+  const H4_EXTREME_MAX = 10;
+  const H4_EXTREME_PIVOT = 2;
+  const H4_EXTREME_CACHE_MS = 120_000;
+  const h4ExtremeCache = new Map();
   let entryVLineEl = null;
   let entryVLineLabelEl = null;
   let signalVLineEl = null;
@@ -3147,16 +3155,16 @@
   }
 
   let dashboardPollTimer = null;
-  let dashboardFetchCtrl = null;
+  let dashboardFetchInFlight = false;
 
   function startEm6DashboardPoll() {
     if (dashboardPollTimer) return;
     const runTick = () => {
       if (!em6NvTabVisible()) return;
-      if (dashboardFetchCtrl) dashboardFetchCtrl.abort();
+      if (dashboardFetchInFlight) return;
+      dashboardFetchInFlight = true;
       const ctrl = new AbortController();
-      dashboardFetchCtrl = ctrl;
-      const abortTimer = setTimeout(() => ctrl.abort(), 15_000);
+      const abortTimer = setTimeout(() => ctrl.abort(), 45_000);
       fetch(DASHBOARD_TICK_URL, { signal: ctrl.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((raw) => {
@@ -3165,7 +3173,7 @@
         .catch(() => {})
         .finally(() => {
           clearTimeout(abortTimer);
-          if (dashboardFetchCtrl === ctrl) dashboardFetchCtrl = null;
+          dashboardFetchInFlight = false;
         });
     };
     runTick();
@@ -3737,6 +3745,31 @@
     }
   }
 
+  async function applyM15Ema20Overlay(symbol, viewBars, loadSeq, forceRefresh) {
+    if (!chartApi || !symbol) return;
+    const bars15 = await fetchCandles(symbol, "15", !!forceRefresh);
+    if (loadSeq !== chartLoadSeq) return;
+    const full = engineEmaLineData(bars15, "15", 20);
+    let line = trimSeriesToBars(full, viewBars);
+    if (!line.length && full.length) line = full;
+    if (!m15Ema20Series) {
+      m15Ema20Series = chartApi.addLineSeries({
+        color: M15_EMA20_LINE_COLOR,
+        lineWidth: NW_LINE_WIDTH,
+        title: "EMA20 M15",
+        priceLineVisible: false,
+        lastValueVisible: true,
+      });
+      lineSeries.push(m15Ema20Series);
+    } else {
+      m15Ema20Series.applyOptions({
+        color: M15_EMA20_LINE_COLOR,
+        lineWidth: NW_LINE_WIDTH,
+      });
+    }
+    m15Ema20Series.setData(line);
+  }
+
   function clearChartEmaOverlays() {
     for (const s of Object.values(emaChartSeries)) {
       if (s) s.setData([]);
@@ -4177,6 +4210,34 @@
     }
   }
 
+  function paintH4ExtremeLevelLines(extremes) {
+    if (!extremes?.length) return;
+    for (const ex of extremes) {
+      const title = ex.kind === "high" ? "4h H" : "4h L";
+      addPriceLine(ex.price, H4_EXTREME_LINE_COLOR, title, {
+        lineWidth: 1,
+        axisLabelVisible: true,
+      });
+    }
+  }
+
+  async function resolveH4ExtremeLevels(symbol, forceRefresh) {
+    const BC = window.boardChart;
+    if (!BC?.swingExtremesFromBars || !symbol) return [];
+    const now = Date.now();
+    const cached = h4ExtremeCache.get(symbol);
+    if (!forceRefresh && cached && now - cached.at < H4_EXTREME_CACHE_MS) {
+      return cached.levels;
+    }
+    const bars4h = await fetchCandles(symbol, "240", forceRefresh);
+    const levels = BC.swingExtremesFromBars(bars4h, "240", {
+      pivot: H4_EXTREME_PIVOT,
+      maxExtremes: H4_EXTREME_MAX,
+    });
+    h4ExtremeCache.set(symbol, { at: now, levels });
+    return levels;
+  }
+
   function paintTradePriceLines(base, mark) {
     const entry = Number(base.entry_price || 0);
     const showEntryMarks = canShowChartEntry(base);
@@ -4326,6 +4387,8 @@
     ]);
     clearPriceLinesOnly();
     paintTradePriceLines(base, mark);
+    const cachedH4 = h4ExtremeCache.get(selectedChartSymbol);
+    paintH4ExtremeLevelLines(cachedH4?.levels || []);
     refreshEntryNwArrowMarker(base, chartInterval);
     updateChartTradeHud(
       base,
@@ -4745,7 +4808,7 @@
     if (!nwSmootherSeries) {
       nwSmootherSeries = chartApi.addLineSeries({
         color: NW_SMOOTHER_LINE_COLOR,
-        lineWidth: 2.5,
+        lineWidth: NW_LINE_WIDTH,
         title: lineTitle,
         priceLineVisible: false,
         lastValueVisible: true,
@@ -4756,7 +4819,7 @@
       nwSmootherSeries.applyOptions({
         title: lineTitle,
         color: NW_SMOOTHER_LINE_COLOR,
-        lineWidth: 2.5,
+        lineWidth: NW_LINE_WIDTH,
         lastValueVisible: true,
       });
     }
@@ -4800,6 +4863,7 @@
     nwOverlayFetchedAt = 0;
     nwOverlayCacheKey = "";
     nwSmootherSeries = null;
+    m15Ema20Series = null;
     for (const s of [stochKSeries, stochDSeries]) {
       if (!s) continue;
       try {
@@ -4972,7 +5036,7 @@
       base.kind === "open" && base.unrealised_pnl != null
         ? ` · uPnL $${num(base.unrealised_pnl)} (${pct(base.roe_pct)})`
         : "";
-    const emaHint = " · EMA50/100/200";
+    const emaHint = " · EMA50/100/200 · EMA20 M15 · 4h lvl";
     title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
       showNwLine ? " · NW" : " · сетка"
     }${emaHint}${upnlHint}`;
@@ -4983,6 +5047,12 @@
     const plotBars = bars.length ? bars : barsForChart;
     applyStochasticOverlay(plotBars);
     applyChartEmaOverlays(plotBars, chartInterval);
+    void applyM15Ema20Overlay(
+      base.symbol,
+      plotBars,
+      loadSeq,
+      refresh || resetView
+    );
 
     const mark =
       Number(base.mark_price || 0) > 0
@@ -5026,6 +5096,12 @@
       ...candlePriceSamples(plotBars),
     ]);
     paintTradePriceLines(base, mark);
+    const h4Levels = await resolveH4ExtremeLevels(base.symbol, refresh);
+    if (loadSeq !== chartLoadSeq) {
+      finishChartFullPaint(loadSeq);
+      return;
+    }
+    paintH4ExtremeLevelLines(h4Levels);
     refreshEntryNwArrowMarker(base, chartInterval);
     const hudEl = document.getElementById("em6b-chart-hud");
     updateChartTradeHud(
@@ -5360,7 +5436,10 @@
   function onSnapshot(payload) {
     const raw = payload && payload.data ? payload.data : payload;
     if (!raw?.summary) return;
-    if (!lastData) return;
+    if (!lastData) {
+      applyTradingTick(raw);
+      return;
+    }
     applyEngineLayerFromWs(lastData, raw);
     preserveUiScroll(() => {
       const renderKey = boardRenderKey(lastData);

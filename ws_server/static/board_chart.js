@@ -1417,6 +1417,39 @@ window.boardChart = {
     });
   },
 
+  /**
+   * Локальные swing high/low на закрытых барах (как h1_extreme_trend_lines).
+   * Возвращает последние maxExtremes точек по времени.
+   */
+  swingExtremesFromBars(bars, interval, { pivot = 2, maxExtremes = 10, nowMs } = {}) {
+    const BC = window.boardChart;
+    const closed = BC.closedBarsForEngine(bars, interval, nowMs);
+    const n = closed.length;
+    const p = Math.max(1, Math.min(Number(pivot) || 2, 5));
+    const cap = Math.max(1, Number(maxExtremes) || 10);
+    if (n < p * 2 + 1) return [];
+    const points = [];
+    for (let i = p; i < n - p; i += 1) {
+      const b = closed[i];
+      const hi = Number(b.high ?? b.close);
+      const lo = Number(b.low ?? b.close);
+      let isHigh = true;
+      let isLow = true;
+      for (let j = 1; j <= p; j += 1) {
+        const hL = Number(closed[i - j].high ?? closed[i - j].close);
+        const hR = Number(closed[i + j].high ?? closed[i + j].close);
+        const lL = Number(closed[i - j].low ?? closed[i - j].close);
+        const lR = Number(closed[i + j].low ?? closed[i + j].close);
+        if (!(hi > hL && hi > hR)) isHigh = false;
+        if (!(lo < lL && lo < lR)) isLow = false;
+      }
+      if (isHigh) points.push({ index: i, time: b.time, price: hi, kind: "high" });
+      if (isLow) points.push({ index: i, time: b.time, price: lo, kind: "low" });
+    }
+    points.sort((a, b) => a.index - b.index || (a.kind < b.kind ? -1 : 1));
+    return points.slice(-cap);
+  },
+
   /** EMA60 только по закрытым барам — тот же алгоритм, что signal_engine.indicators.ema. */
   ema333EngineLineData(bars, { interval = "5", nowMs } = {}) {
     const BC = window.boardChart;
