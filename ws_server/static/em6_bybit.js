@@ -1091,8 +1091,9 @@
   let emaChartSeries = {};
   let lineSeries = [];
   let nwSmootherSeries = null;
-  let m15Ema20Series = null;
-  const M15_EMA20_LINE_COLOR = "#ffffff";
+  let m15Ema30Series = null;
+  const M15_EMA30_LINE_COLOR = "#ffffff";
+  const M15_EMA30_PERIOD = 30;
   const NW_LINE_WIDTH = 2.5;
   let chartInterval = "5";
   let stochKSeries = null;
@@ -2564,9 +2565,9 @@
   const ENTRY_NW_ARROW_COLOR = "#ef4444";
   const SIGNAL_SEEN_LINE_COLOR = "#ef4444";
   const NW_SMOOTHER_LINE_COLOR = "#ff1a1a";
-  const M15_EMA20_BAR_COUNT = 200;
-  const m15Ema20BarsCache = new Map();
-  const m15Ema20BarsCacheAt = new Map();
+  const M15_EMA30_BAR_COUNT = 200;
+  const m15Ema30BarsCache = new Map();
+  const m15Ema30BarsCacheAt = new Map();
   let entryVLineEl = null;
   let entryVLineLabelEl = null;
   let signalVLineEl = null;
@@ -3743,55 +3744,65 @@
     }
   }
 
-  async function fetchM15BarsForEma20(symbol, forceRefresh) {
+  async function fetchM15BarsForEma30(symbol, forceRefresh) {
     const sym = String(symbol || "");
     if (!sym) return [];
     const now = Date.now();
-    if (!forceRefresh && m15Ema20BarsCache.has(sym)) {
-      const at = m15Ema20BarsCacheAt.get(sym) || 0;
+    if (!forceRefresh && m15Ema30BarsCache.has(sym)) {
+      const at = m15Ema30BarsCacheAt.get(sym) || 0;
       if (now - at < CANDLE_CACHE_STALE_MS) {
-        return m15Ema20BarsCache.get(sym) || [];
+        return m15Ema30BarsCache.get(sym) || [];
       }
     }
     const q = new URLSearchParams({
       interval: "15",
-      bars: String(M15_EMA20_BAR_COUNT),
+      bars: String(M15_EMA30_BAR_COUNT),
       refresh: forceRefresh ? "1" : "0",
     });
     const resp = await fetch(`/api/klines/${encodeURIComponent(sym)}?${q}`);
-    if (!resp.ok) return m15Ema20BarsCache.get(sym) || [];
+    if (!resp.ok) return m15Ema30BarsCache.get(sym) || [];
     const payload = await resp.json();
     const parsed = parseCandleBars(payload.candles || payload.klines || [], "15");
     if (parsed.length) {
-      m15Ema20BarsCache.set(sym, parsed);
-      m15Ema20BarsCacheAt.set(sym, now);
+      m15Ema30BarsCache.set(sym, parsed);
+      m15Ema30BarsCacheAt.set(sym, now);
     }
-    return parsed.length ? parsed : m15Ema20BarsCache.get(sym) || [];
+    return parsed.length ? parsed : m15Ema30BarsCache.get(sym) || [];
   }
 
-  async function applyM15Ema20Overlay(symbol, viewBars, loadSeq, forceRefresh) {
+  async function applyM15Ema30Overlay(
+    symbol,
+    viewBars,
+    loadSeq,
+    forceRefresh,
+    chartIv
+  ) {
     if (!chartApi || !symbol) return;
-    const bars15 = await fetchM15BarsForEma20(symbol, !!forceRefresh);
+    if (String(chartIv) !== "15") {
+      if (m15Ema30Series) m15Ema30Series.setData([]);
+      return;
+    }
+    const bars15 = await fetchM15BarsForEma30(symbol, !!forceRefresh);
     if (loadSeq !== chartLoadSeq) return;
-    const full = engineEmaLineData(bars15, "15", 20);
+    const full = engineEmaLineData(bars15, "15", M15_EMA30_PERIOD);
     let line = trimSeriesToBars(full, viewBars);
     if (!line.length && full.length) line = full;
-    if (!m15Ema20Series) {
-      m15Ema20Series = chartApi.addLineSeries({
-        color: M15_EMA20_LINE_COLOR,
+    if (!m15Ema30Series) {
+      m15Ema30Series = chartApi.addLineSeries({
+        color: M15_EMA30_LINE_COLOR,
         lineWidth: NW_LINE_WIDTH,
-        title: "EMA20 M15 (200)",
+        title: "EMA30 M15 (200)",
         priceLineVisible: false,
         lastValueVisible: true,
       });
-      lineSeries.push(m15Ema20Series);
+      lineSeries.push(m15Ema30Series);
     } else {
-      m15Ema20Series.applyOptions({
-        color: M15_EMA20_LINE_COLOR,
+      m15Ema30Series.applyOptions({
+        color: M15_EMA30_LINE_COLOR,
         lineWidth: NW_LINE_WIDTH,
       });
     }
-    m15Ema20Series.setData(line);
+    m15Ema30Series.setData(line);
   }
 
   function clearChartEmaOverlays() {
@@ -4366,6 +4377,13 @@
     }
     applyStochasticOverlay(live);
     applyChartEmaOverlays(live, chartInterval);
+    void applyM15Ema30Overlay(
+      selectedChartSymbol,
+      live,
+      loadSeq,
+      false,
+      chartInterval
+    );
     const base = chartLiveCtx();
     if (!base) return;
     lastChartCtx = base;
@@ -4857,7 +4875,7 @@
     nwOverlayFetchedAt = 0;
     nwOverlayCacheKey = "";
     nwSmootherSeries = null;
-    m15Ema20Series = null;
+    m15Ema30Series = null;
     for (const s of [stochKSeries, stochDSeries]) {
       if (!s) continue;
       try {
@@ -5030,7 +5048,10 @@
       base.kind === "open" && base.unrealised_pnl != null
         ? ` · uPnL $${num(base.unrealised_pnl)} (${pct(base.roe_pct)})`
         : "";
-    const emaHint = " · EMA50/100/200 · EMA20 M15×200";
+    const emaHint =
+      chartInterval === "15"
+        ? " · EMA50/100/200 · EMA30"
+        : " · EMA50/100/200";
     title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
       showNwLine ? " · NW" : " · сетка"
     }${emaHint}${upnlHint}`;
@@ -5041,11 +5062,12 @@
     const plotBars = bars.length ? bars : barsForChart;
     applyStochasticOverlay(plotBars);
     applyChartEmaOverlays(plotBars, chartInterval);
-    void applyM15Ema20Overlay(
+    void applyM15Ema30Overlay(
       base.symbol,
       plotBars,
       loadSeq,
-      refresh || resetView
+      refresh || resetView,
+      chartInterval
     );
 
     const mark =
