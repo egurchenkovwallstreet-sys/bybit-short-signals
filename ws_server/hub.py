@@ -30,6 +30,11 @@ _EM6_OPEN_LIST_KEYS = (
     "nb2_open_trades",
     "nb3_open_trades",
 )
+_EM6_CLOSED_LIST_KEYS = (
+    "closed_trades",
+    "nb2_closed_trades",
+    "nb3_closed_trades",
+)
 _EM6_OPEN_OVERLAY_SUMMARY_KEYS = (
     "exchange_open_positions",
     "nb1_open_trades",
@@ -102,6 +107,10 @@ def _em6_capture_open_overlay(payload: dict[str, Any]) -> dict[str, Any]:
         rows = payload.get(key)
         if isinstance(rows, list):
             ov[key] = copy.deepcopy(rows)
+    for key in _EM6_CLOSED_LIST_KEYS:
+        rows = payload.get(key)
+        if isinstance(rows, list) and rows:
+            ov[key] = copy.deepcopy(rows)
     summ = payload.get("summary") or {}
     ov["summary"] = {
         k: summ[k] for k in _EM6_OPEN_OVERLAY_SUMMARY_KEYS if k in summ
@@ -116,6 +125,13 @@ def _em6_apply_open_overlay(payload: dict[str, Any], overlay: dict[str, Any] | N
         rows = overlay.get(key)
         if isinstance(rows, list):
             payload[key] = copy.deepcopy(rows)
+    for key in _EM6_CLOSED_LIST_KEYS:
+        incoming = payload.get(key)
+        if isinstance(incoming, list) and incoming:
+            continue
+        cached = overlay.get(key)
+        if isinstance(cached, list) and cached:
+            payload[key] = copy.deepcopy(cached)
     bs = payload.setdefault("summary", {})
     for key, val in (overlay.get("summary") or {}).items():
         bs[key] = val

@@ -394,27 +394,42 @@
   }
 
   function closedTradesStructureSig(rows) {
-    return syncedClosedRowsForUi(rows || [])
-      .map((r) => closedRowKey(r))
-      .join("|");
+    return (rows || []).map((r) => closedRowKey(r)).join("|");
+  }
+
+  function closedTradesServerCount(summary) {
+    const s = summary || {};
+    return Number(s.nb1_closed_trades ?? s.closed_trades ?? 0);
   }
 
   function shouldHoldClosedTradesList(next, prev, summary) {
     if (!Array.isArray(next)) return true;
+    const srv = closedTradesServerCount(summary);
+    const nNextRaw = next.length;
+    const nPrevRaw = Array.isArray(prev) ? prev.length : 0;
+  /** Счётчик в summary есть, а список пустой — не затирать таблицу (типичный WS/redis глитч). */
+    if (srv > 0 && nNextRaw === 0) return true;
     if (!Array.isArray(prev) || prev.length === 0) return false;
     const nNext = syncedClosedRowsForUi(next).length;
     const nPrev = syncedClosedRowsForUi(prev).length;
-    const srv = Number(summary?.nb1_closed_trades ?? summary?.closed_trades ?? 0);
     if (nNext === 0 && nPrev > 0 && srv > 0) return true;
     if (srv > 0 && nPrev >= 3 && nNext + 2 < Math.min(nPrev, srv)) return true;
+    if (srv > 0 && nPrevRaw > 0 && nNextRaw + 2 < Math.min(nPrevRaw, srv)) {
+      return true;
+    }
     return false;
   }
 
   function pickClosedTradesIncoming(prev, next, summary) {
     if (shouldHoldClosedTradesList(next, prev, summary)) {
-      return Array.isArray(prev) ? prev : next || [];
+      if (Array.isArray(prev) && prev.length > 0) return prev;
+      return Array.isArray(next) ? next : prev || [];
     }
     return Array.isArray(next) ? next : prev || [];
+  }
+
+  function mergeClosedTradesIncoming(prev, next, summary) {
+    return pickClosedTradesIncoming(prev, next, summary);
   }
 
   function syncedClosedRowsForUi(rows) {
@@ -1027,7 +1042,12 @@
         boardListsStable[key] = next;
         out[key] = next;
       } else if (shouldHoldStableList(key, next, prev, summary)) {
-        out[key] = prev;
+        if (Array.isArray(prev) && prev.length > 0) out[key] = prev;
+      } else if (
+        (key === "closed_trades" || key.endsWith("_closed_trades")) &&
+        closedTradesServerCount(summary) > 0
+      ) {
+        /* summary говорит «есть закрытые» — не кэшировать пустой список */
       } else {
         boardListsStable[key] = next;
         out[key] = next;
@@ -3034,10 +3054,7 @@
     for (const key of LIVE_CLOSED_LIST_KEYS) {
       if (!Array.isArray(fresh[key])) continue;
       const prev = boardListsStable[key] || out[key];
-      const picked =
-        key === "closed_trades"
-          ? pickClosedTradesIncoming(prev, fresh[key], fresh.summary)
-          : fresh[key];
+      const picked = mergeClosedTradesIncoming(prev, fresh[key], fresh.summary);
       out[key] = picked;
       boardListsStable[key] = picked;
     }
@@ -5149,7 +5166,7 @@
       expectedOpenCount(s),
       (data?.open_trades || []).length,
       openSig,
-      syncedClosedRowsForUi(data?.closed_trades).length,
+      (data?.closed_trades || []).length,
       closedSig,
     ].join(";");
   }
@@ -5199,6 +5216,7 @@
       }
       patchLiveFinancialsDom(data);
       flushLiveUpnlUi(data);
+      scheduleClosedRowsRepair(data);
       scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();
       if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
@@ -5215,6 +5233,7 @@
       reconcileSummaryFinancials(lastData);
       refreshTradeTablesIncremental(lastData);
       patchLiveFinancialsDom(lastData);
+      scheduleClosedRowsRepair(lastData);
     }
     snapshotPending = payload;
     const now = Date.now();
@@ -5239,9 +5258,39 @@
     }, SNAPSHOT_FULL_RENDER_MS - elapsed);
   }
 
+  let closedRowsRepairTimer = null;
+
+  function scheduleClosedRowsRepair(data) {
+    const srv = closedTradesServerCount(data?.summary);
+    const n = (data?.closed_trades || []).length;
+    if (srv <= 0 || n > 0 || closedRowsRepairTimer) return;
+    closedRowsRepairTimer = setTimeout(() => {
+      closedRowsRepairTimer = null;
+      void fetchClosedRowsFallback();
+    }, 400);
+  }
+
+  async function fetchClosedRowsFallback() {
+    try {
+      const r = await fetch("/api/em6-bybit/snapshot?force_refresh=1");
+      if (!r.ok) return;
+      const raw = await r.json();
+      if (!lastData?.summary) {
+        onSnapshot(raw);
+        return;
+      }
+      applyFreshLiveTradingLayer(lastData, raw);
+      reconcileSummaryFinancials(lastData);
+      refreshTradeTablesIncremental(lastData);
+      patchLiveFinancialsDom(lastData);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
   async function fetchFallback() {
     try {
-      const r = await fetch("/api/em6-bybit/snapshot");
+      const r = await fetch("/api/em6-bybit/snapshot?force_refresh=1");
       if (r.ok) onSnapshot(await r.json());
     } catch (_) {
       /* ignore */
