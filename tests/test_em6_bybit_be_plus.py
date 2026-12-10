@@ -19,8 +19,8 @@ class TestEm6BePlusStop(unittest.TestCase):
     def tearDown(self) -> None:
         self._nw.stop()
 
-    def test_be_plus_net_roe_default_two(self) -> None:
-        self.assertAlmostEqual(config.em6_bybit_be_plus_net_roe(), 2.0)
+    def test_be_plus_net_roe_default_ten(self) -> None:
+        self.assertAlmostEqual(config.em6_bybit_be_plus_net_roe(), 10.0)
 
     def test_be_plus_stop_uses_actual_qty_leverage(self) -> None:
         entry = 1.0

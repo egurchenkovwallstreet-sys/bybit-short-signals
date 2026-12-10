@@ -30,7 +30,7 @@ class TestEm6BybitStopRule(unittest.TestCase):
             trailing_active=False,
             be_armed=True,
         )
-        self.assertEqual(t, "SL +2%")
+        self.assertEqual(t, "SL +10%")
 
     def test_between_be_and_trail_arm(self) -> None:
         t = em6_bybit_stop_rule_text(

@@ -2001,7 +2001,7 @@
     if (maxR >= 50) {
       return `<span class="em6b-stop-missing">Нет трейла на бирже (нужен 20%)</span>`;
     }
-    if (maxR >= 30) return `<span class="em6b-stop-be">Безубыток +2%</span>`;
+    if (maxR >= 30) return `<span class="em6b-stop-be">Безубыток +10%</span>`;
     return `<span class="em6b-stop-hard">Вход −80%</span>`;
   }
 
