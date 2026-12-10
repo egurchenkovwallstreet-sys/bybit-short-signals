@@ -2564,11 +2564,9 @@
   const ENTRY_NW_ARROW_COLOR = "#ef4444";
   const SIGNAL_SEEN_LINE_COLOR = "#ef4444";
   const NW_SMOOTHER_LINE_COLOR = "#ff1a1a";
-  const H4_EXTREME_LINE_COLOR = "#ffffff";
-  const H4_EXTREME_MAX = 10;
-  const H4_EXTREME_PIVOT = 2;
-  const H4_EXTREME_CACHE_MS = 120_000;
-  const h4ExtremeCache = new Map();
+  const M15_EMA20_BAR_COUNT = 200;
+  const m15Ema20BarsCache = new Map();
+  const m15Ema20BarsCacheAt = new Map();
   let entryVLineEl = null;
   let entryVLineLabelEl = null;
   let signalVLineEl = null;
@@ -3745,9 +3743,35 @@
     }
   }
 
+  async function fetchM15BarsForEma20(symbol, forceRefresh) {
+    const sym = String(symbol || "");
+    if (!sym) return [];
+    const now = Date.now();
+    if (!forceRefresh && m15Ema20BarsCache.has(sym)) {
+      const at = m15Ema20BarsCacheAt.get(sym) || 0;
+      if (now - at < CANDLE_CACHE_STALE_MS) {
+        return m15Ema20BarsCache.get(sym) || [];
+      }
+    }
+    const q = new URLSearchParams({
+      interval: "15",
+      bars: String(M15_EMA20_BAR_COUNT),
+      refresh: forceRefresh ? "1" : "0",
+    });
+    const resp = await fetch(`/api/klines/${encodeURIComponent(sym)}?${q}`);
+    if (!resp.ok) return m15Ema20BarsCache.get(sym) || [];
+    const payload = await resp.json();
+    const parsed = parseCandleBars(payload.candles || payload.klines || [], "15");
+    if (parsed.length) {
+      m15Ema20BarsCache.set(sym, parsed);
+      m15Ema20BarsCacheAt.set(sym, now);
+    }
+    return parsed.length ? parsed : m15Ema20BarsCache.get(sym) || [];
+  }
+
   async function applyM15Ema20Overlay(symbol, viewBars, loadSeq, forceRefresh) {
     if (!chartApi || !symbol) return;
-    const bars15 = await fetchCandles(symbol, "15", !!forceRefresh);
+    const bars15 = await fetchM15BarsForEma20(symbol, !!forceRefresh);
     if (loadSeq !== chartLoadSeq) return;
     const full = engineEmaLineData(bars15, "15", 20);
     let line = trimSeriesToBars(full, viewBars);
@@ -3756,7 +3780,7 @@
       m15Ema20Series = chartApi.addLineSeries({
         color: M15_EMA20_LINE_COLOR,
         lineWidth: NW_LINE_WIDTH,
-        title: "EMA20 M15",
+        title: "EMA20 M15 (200)",
         priceLineVisible: false,
         lastValueVisible: true,
       });
@@ -4210,34 +4234,6 @@
     }
   }
 
-  function paintH4ExtremeLevelLines(extremes) {
-    if (!extremes?.length) return;
-    for (const ex of extremes) {
-      const title = ex.kind === "high" ? "4h H" : "4h L";
-      addPriceLine(ex.price, H4_EXTREME_LINE_COLOR, title, {
-        lineWidth: 1,
-        axisLabelVisible: true,
-      });
-    }
-  }
-
-  async function resolveH4ExtremeLevels(symbol, forceRefresh) {
-    const BC = window.boardChart;
-    if (!BC?.swingExtremesFromBars || !symbol) return [];
-    const now = Date.now();
-    const cached = h4ExtremeCache.get(symbol);
-    if (!forceRefresh && cached && now - cached.at < H4_EXTREME_CACHE_MS) {
-      return cached.levels;
-    }
-    const bars4h = await fetchCandles(symbol, "240", forceRefresh);
-    const levels = BC.swingExtremesFromBars(bars4h, "240", {
-      pivot: H4_EXTREME_PIVOT,
-      maxExtremes: H4_EXTREME_MAX,
-    });
-    h4ExtremeCache.set(symbol, { at: now, levels });
-    return levels;
-  }
-
   function paintTradePriceLines(base, mark) {
     const entry = Number(base.entry_price || 0);
     const showEntryMarks = canShowChartEntry(base);
@@ -4387,8 +4383,6 @@
     ]);
     clearPriceLinesOnly();
     paintTradePriceLines(base, mark);
-    const cachedH4 = h4ExtremeCache.get(selectedChartSymbol);
-    paintH4ExtremeLevelLines(cachedH4?.levels || []);
     refreshEntryNwArrowMarker(base, chartInterval);
     updateChartTradeHud(
       base,
@@ -5036,7 +5030,7 @@
       base.kind === "open" && base.unrealised_pnl != null
         ? ` · uPnL $${num(base.unrealised_pnl)} (${pct(base.roe_pct)})`
         : "";
-    const emaHint = " · EMA50/100/200 · EMA20 M15 · 4h lvl";
+    const emaHint = " · EMA50/100/200 · EMA20 M15×200";
     title.textContent = `${base.symbol} · ${base.side} · ${kind} · ${tfLabel}${
       showNwLine ? " · NW" : " · сетка"
     }${emaHint}${upnlHint}`;
@@ -5096,12 +5090,6 @@
       ...candlePriceSamples(plotBars),
     ]);
     paintTradePriceLines(base, mark);
-    const h4Levels = await resolveH4ExtremeLevels(base.symbol, refresh);
-    if (loadSeq !== chartLoadSeq) {
-      finishChartFullPaint(loadSeq);
-      return;
-    }
-    paintH4ExtremeLevelLines(h4Levels);
     refreshEntryNwArrowMarker(base, chartInterval);
     const hudEl = document.getElementById("em6b-chart-hud");
     updateChartTradeHud(
