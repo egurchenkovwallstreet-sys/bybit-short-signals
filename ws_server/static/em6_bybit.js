@@ -2114,6 +2114,19 @@
       nwc != null && nwc !== "" ? ` · NW×${Number(nwc)}` : "";
     const openPos = ej.open_position_side;
     if (openPos) st += ` · поз. ${openPos}`;
+    if (
+      ej.m30_ema20 != null ||
+      ej.m30_ema20_veto_pass === false ||
+      ej.m30_ema20_veto_blocked
+    ) {
+      const vetoOk =
+        ej.m30_ema20_veto_pass !== false && !ej.m30_ema20_veto_blocked;
+      const dist =
+        ej.m30_dist_ema20_pct != null && ej.m30_dist_ema20_pct !== ""
+          ? ` ${Number(ej.m30_dist_ema20_pct).toFixed(2)}%`
+          : "";
+      st += ` · M30 EMA20 ${vetoOk ? "OK" : "VETO"}${dist}`;
+    }
     if (move != null && move !== "") {
       const h = ej.price_move_lookback_hours ?? 6;
       st = ` · цена ${h}h Δ ${Number(move).toFixed(2)}%${nwChop}${st}`;

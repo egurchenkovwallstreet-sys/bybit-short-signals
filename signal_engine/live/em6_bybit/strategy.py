@@ -4136,6 +4136,26 @@ class Em6BybitStrategy:
                     chosen,
                 )
                 return
+        if trade_line == "nb1" and config.em6_bybit_use_nw_smoother():
+            from signal_engine.live.em6_bybit.m30_ema20_entry_veto import (
+                verify_m30_ema20_veto_http,
+            )
+
+            veto_ok, veto_meta = verify_m30_ema20_veto_http(
+                self._em6_async_http(),
+                symbol,
+                side,  # type: ignore[arg-type]
+                now_ms,
+            )
+            entry_json.update(veto_meta)
+            if not veto_ok:
+                log.warning(
+                    "em6 bybit skip open %s %s: m30_ema20_veto dist=%s",
+                    side,
+                    symbol,
+                    veto_meta.get("m30_dist_ema20_pct"),
+                )
+                return
         try:
             resp, qty, margin, notional = self.broker.open_market_fixed_notional(
                 symbol, side, price, link

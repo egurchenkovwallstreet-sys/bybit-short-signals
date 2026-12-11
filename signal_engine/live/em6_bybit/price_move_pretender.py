@@ -149,6 +149,14 @@ def verify_nb1_price_move_pretender_http(
     if chop_block:
         meta["nb1_reason"] = "nw_chop"
         return False, meta
+    from signal_engine.live.em6_bybit.m30_ema20_entry_veto import (
+        ema20_veto_from_m30_pack,
+    )
+
+    veto_block, veto_meta = ema20_veto_from_m30_pack(side, pack30, now_ms)
+    meta.update(veto_meta)
+    if veto_block:
+        return False, meta
     meta["nb1_ok"] = True
     meta["nb1_reason"] = "ok"
     meta["expected_side"] = side

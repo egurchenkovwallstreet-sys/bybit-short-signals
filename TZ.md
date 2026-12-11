@@ -58,9 +58,10 @@
 | O3 | **Движение цены:** за **`EM6_BYBIT_NB1_PRICE_MOVE_LOOKBACK_HOURS`** (6) на **M15** — \|Δclose\| **≥ `EM6_BYBIT_NB1_PRICE_MOVE_MIN_PCT`** (2%) vs close 6h назад. Иначе не претендент. |
 | O3a | **Сторона претендента / сортировка:** последняя закрытая **M30** — **short**, если **close > NW smoother**; **long**, если **close < NW**; на линии — не в списке. В UI: выше в колонке — дальше от NW в сторону стороны (`m30_nw_stretch_pct`). |
 | O4 | **Не «пила» NW:** за **`EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS`** (6h) на **M15** — **до последнего сигнального** пересечения (в сторону бокса: short выше NW / long ниже) не больше **`EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT`** (2); **само сигнальное не считается**. Иначе не претендент. |
+| O4a | **M30 EMA20 (строго):** последняя закрытая **M30** — **short** только если **close &lt; EMA20**; **long** только если **close &gt; EMA20** (`EM6_BYBIT_NB1_M30_EMA20_VETO_ENABLED`, дефолт **1**). Проверка: watch, повтор претендента на entry-scan, сигнал пробоя M30, **финальный gate** перед market open. В UI у претендента: `M30 EMA20 OK/VETO`, отклонение `m30_dist_ema20_pct`. |
 | O5 | График M30/1h: NW-стрелки по режиму close vs EMA200 1h **по истории** (`h1_ema200_arrow_gate`); M15/M5 — все стрелки. |
 
-**Код:** `price_move_pretender.py`, `unified_watch.py`.
+**Код:** `price_move_pretender.py`, `unified_watch.py`, `m30_ema20_entry_veto.py`.
 
 **UI «Претенденты · объём M15»** (только наблюдение, не вход): top-N turnover; на закрытых **M15** цепочка **≥ `EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS`** (4) свечей одного направления (close vs open), объём каждой **≥ +`EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT`**% (10) к предыдущей. Код: `m15_volume_stair_watch.py`; `EM6_BYBIT_M15_VOLUME_STAIR_ENABLED`.
 
@@ -69,7 +70,7 @@
 ## 3. Вход NB1 (лёгкий скан)
 
 - **M30:** после закрытия M30, **≥ 10 с** settle (`EM6_BYBIT_ENTRY_M5_SETTLE_MS`), entry-scan: **пробой NW smoother** вниз/вверх и **close** ниже/выше линии на последней закрытой **M30** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=30`).
-- Символы из watch; **на входе повтор** претендента O2–O4 (флэт, Δ6h, анти-пила; **без** требования совпадения бокса и пробоя). **Сторона входа = сторона пробоя M30**, не бокса watch. После открытия — символ **снимается** с watch. **`entry_arrow_bars_ago = 0`**.
+- Символы из watch; **на входе повтор** претендента O2–O4a (флэт, Δ6h, анти-пила, M30 EMA20; **без** требования совпадения бокса и пробоя). **Сторона входа = сторона пробоя M30**, не бокса watch. Перед market open — ещё раз **O4a**. После открытия — символ **снимается** с watch. **`entry_arrow_bars_ago = 0`**.
 - **Обратный претендент:** при открытой NB1-позиции, если монета проходит O2–O4 на **противоположную** сторону (бокс NW M30 как у обычного претендента) — отдельные колонки UI, не в основных боксах.
 - **Выход по M30 NW (без flip):** `EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED=1` — после **settle** с закрытия M30: **long** и close **ниже** NW → закрытие; **short** и close **выше** NW → закрытие (без нового входа). Причина `nw_m30_close_against`. **Дефолт: 0 (выкл).** Код: `nb1_m30_nw_line_exit.py`.
 - Сигнал действителен **5 мин** после close M15 (`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`).

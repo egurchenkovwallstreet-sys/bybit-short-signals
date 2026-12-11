@@ -195,6 +195,18 @@ def scan_unified_watch_universe(
                 chop_meta.get("nw_cross_max_allowed"),
             )
             continue
+        from signal_engine.live.em6_bybit.m30_ema20_entry_veto import (
+            ema20_veto_from_m30_pack,
+        )
+
+        veto_block, veto_meta = ema20_veto_from_m30_pack(expected, pack30, now_ms)
+        if veto_block:
+            log.debug(
+                "em6 nb1 skip %s: m30_ema20_veto dist=%s",
+                sym,
+                veto_meta.get("m30_dist_ema20_pct"),
+            )
+            continue
         pret_meta = {
             "nb1_ok": True,
             "watch_mode": "nb1_price_move_6h",
@@ -202,6 +214,7 @@ def scan_unified_watch_universe(
             **move_meta,
             **nw_meta,
             **chop_meta,
+            **veto_meta,
         }
         filt = _watch_filt(
             sym,

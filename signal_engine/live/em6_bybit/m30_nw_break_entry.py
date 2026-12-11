@@ -141,10 +141,18 @@ def nw_m30_break_entry_signal(
         return None
     if required_side is not None and side != required_side:
         return None
+    from signal_engine.live.em6_bybit.m30_ema20_entry_veto import (
+        ema20_veto_from_m30_pack,
+    )
+
+    veto_block, veto_meta = ema20_veto_from_m30_pack(side, pack30, now_ms)
+    if veto_block:
+        return None
     cur_nw = float(out[i_last])
     arrow = "down" if side == "short" else "up"
     ef = {
         **prefill,
+        **veto_meta,
         "stoch_kd_entry_required": False,
         "stoch_ok": True,
         "signal_tf": M30_INTERVAL,
