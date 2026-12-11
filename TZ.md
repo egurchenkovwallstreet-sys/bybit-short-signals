@@ -63,7 +63,7 @@
 
 **Код:** `price_move_pretender.py`, `unified_watch.py`, `m30_ema20_entry_veto.py`.
 
-**UI «Претенденты · объём M15»** (только наблюдение, не вход): top-N turnover; на закрытых **M15** цепочка **≥ `EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS`** (4) свечей одного направления (close vs open), объём каждой **≥ +`EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT`**% (10) к предыдущей. Код: `m15_volume_stair_watch.py`; `EM6_BYBIT_M15_VOLUME_STAIR_ENABLED`.
+**UI претендентов:** только список **§2.1** (short/long). Доп. мониторинги (объём M15, амплитуда, H1 EMA200 reclaim, обратный претендент) **сняты с дашборда**; сканы выкл. дефолтом (`EM6_BYBIT_M15_VOLUME_STAIR_ENABLED`, `EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED`, `EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED`, `EM6_BYBIT_NB1_OPPOSITE_PRETENDER_MONITOR_ENABLED` = **0**).
 
 **Вход NB1:** `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=1` (нужен ещё `EM6_BYBIT_TRADING=1`).
 
@@ -71,7 +71,7 @@
 
 - **M30:** после закрытия M30, **≥ 10 с** settle (`EM6_BYBIT_ENTRY_M5_SETTLE_MS`), entry-scan: **пробой NW smoother** вниз/вверх и **close** ниже/выше линии на последней закрытой **M30** (`EM6_BYBIT_ENTRY_ARROW_INTERVAL=30`).
 - Символы из watch; **на входе повтор** претендента O2–O4 (флэт, Δ6h, анти-пила; **без** требования совпадения бокса и пробоя). **Сторона входа = сторона пробоя M30**, не бокса watch. После открытия — символ **снимается** с watch. **`entry_arrow_bars_ago = 0`**.
-- **Обратный претендент:** при открытой NB1-позиции, если монета проходит O2–O4 на **противоположную** сторону (бокс NW M30 как у обычного претендента) — отдельные колонки UI, не в основных боксах.
+- **Flip по обратному пробою M30** (закрытие + вход): entry-scan `scan_nb1_flip_break_arrows` — без отдельного списка в UI (`EM6_BYBIT_NB1_OPPOSITE_PRETENDER_MONITOR_ENABLED=0`).
 - **Выход по M30 NW (без flip):** `EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED=1` — после **settle** с закрытия M30: **long** и close **ниже** NW → закрытие; **short** и close **выше** NW → закрытие (без нового входа). Причина `nw_m30_close_against`. **Дефолт: 0 (выкл).** Код: `nb1_m30_nw_line_exit.py`.
 - Сигнал действителен **5 мин** после close M15 (`EM6_BYBIT_SMOOTHER_SIGNAL_MAX_AGE_MS`).
 - Рыночный вход → audit в SQLite → **трейл на бирже** (§4).

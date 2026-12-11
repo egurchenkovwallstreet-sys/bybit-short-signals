@@ -3690,7 +3690,10 @@ class Em6BybitStrategy:
             log.exception("em6 bybit watch scan (async)")
         finally:
             try:
-                if config.em6_bybit_use_nw_smoother():
+                if (
+                    config.em6_bybit_use_nw_smoother()
+                    and config.em6_bybit_nb1_opposite_pretender_monitor_enabled()
+                ):
                     from signal_engine.live.em6_bybit.nb1_opposite_pretender import (
                         refresh_nb1_opposite_watch,
                     )
@@ -3705,6 +3708,10 @@ class Em6BybitStrategy:
                     with self._universe_lock:
                         self._watch_opposite_nb1 = refreshed
                         self._last_opposite_watch_nb1 = dict(refreshed)
+                elif config.em6_bybit_use_nw_smoother():
+                    with self._universe_lock:
+                        self._watch_opposite_nb1.clear()
+                        self._last_opposite_watch_nb1.clear()
             except Exception:
                 log.exception("em6 nb1 opposite watch refresh")
             with self._universe_lock:
@@ -3811,7 +3818,10 @@ class Em6BybitStrategy:
         scanned: list[str] = []
         try:
             http = self._em6_async_http()
-            if config.em6_bybit_use_nw_smoother():
+            if (
+                config.em6_bybit_use_nw_smoother()
+                and config.em6_bybit_nb1_opposite_pretender_monitor_enabled()
+            ):
                 from signal_engine.live.em6_bybit.nb1_opposite_pretender import (
                     refresh_nb1_opposite_watch,
                 )
@@ -4867,7 +4877,10 @@ class Em6BybitStrategy:
         amplitude_expand_columns: list[dict[str, Any]] = []
         amplitude_contract_rows: list[dict[str, Any]] = []
         amplitude_contract_columns: list[dict[str, Any]] = []
-        if config.em6_bybit_use_nw_smoother():
+        if (
+            config.em6_bybit_use_nw_smoother()
+            and config.em6_bybit_nb1_opposite_pretender_monitor_enabled()
+        ):
             from signal_engine.live.em6_bybit.nw_entry_filters import (
                 sort_candidates_by_stoch,
             )

@@ -10,6 +10,11 @@
 
 - Bybit для Sell не принимает profit-lock как `stopLoss` ниже mark (CASHCAT −101% ROE). Short BE+: `takeProfit` + `stopLoss` hard cap одним запросом; stop_guard проверяет TP; после ошибки BE+ — принудительный rearm hard SL.
 
+### 2026-12-11 — UI/скан: только претенденты NB1 (§2.1)
+
+- С дашборда убраны H1 reclaim, объём M15, амплитуда, обратный претендент; дефолты мониторингов **0**, refresh opposite не крутится на watch/entry.
+- Flip по M30 без UI-списка.
+
 ### 2026-12-11 — NB1: M30 EMA20 veto отключён (watch пустой)
 
 - После включения veto список претендентов обнулился → **дефолт `EM6_BYBIT_NB1_M30_EMA20_VETO_ENABLED=0`**; код остаётся, включается только env=1.

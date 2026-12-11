@@ -3270,12 +3270,6 @@
       if (renderKey !== lastCandidatesRenderKey) {
         lastCandidatesRenderKey = renderKey;
         renderCandidates(data);
-        renderH1Ema200ReclaimLong(data);
-        renderH1Ema200ReclaimShort(data);
-        renderVolumeStairCandidates(data);
-        renderAmplitudeExpandCandidates(data);
-        renderAmplitudeContractCandidates(data);
-        renderOppositeCandidates(data);
         scheduleEm6CandlePrefetch(data, { refreshStale: false });
       }
       refreshTradeTablesIncremental(data);
@@ -5597,12 +5591,6 @@
       if (renderKey !== lastCandidatesRenderKey) {
         lastCandidatesRenderKey = renderKey;
         renderCandidates(lastData);
-        renderH1Ema200ReclaimLong(lastData);
-        renderH1Ema200ReclaimShort(lastData);
-        renderVolumeStairCandidates(lastData);
-        renderAmplitudeExpandCandidates(lastData);
-        renderAmplitudeContractCandidates(lastData);
-        renderOppositeCandidates(lastData);
       }
     });
   }

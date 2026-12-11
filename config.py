@@ -106,14 +106,14 @@ EM6_BYBIT_NB1_NW_CROSS_LOOKBACK_HOURS = _env_float(
 )
 EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT = _env_int("EM6_BYBIT_NB1_NW_CROSS_MAX_COUNT", 2)
 # Отдельный бокс UI: M15 объём +10% каждая свеча, ≥4 подряд, одно направление.
-EM6_BYBIT_M15_VOLUME_STAIR_ENABLED = _env_int("EM6_BYBIT_M15_VOLUME_STAIR_ENABLED", 1)
+EM6_BYBIT_M15_VOLUME_STAIR_ENABLED = _env_int("EM6_BYBIT_M15_VOLUME_STAIR_ENABLED", 0)
 EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS = _env_int("EM6_BYBIT_M15_VOLUME_STAIR_MIN_BARS", 4)
 EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT = _env_float(
     "EM6_BYBIT_M15_VOLUME_STAIR_STEP_PCT", 10.0
 )
 # UI: M15 среднее тело свечи + сумма объёма внутри окна vs предыдущее окно (flat lookback).
 EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED = _env_int(
-    "EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED", 1
+    "EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED", 0
 )
 EM6_BYBIT_M15_AMPLITUDE_EXPAND_RATIO = _env_float(
     "EM6_BYBIT_M15_AMPLITUDE_EXPAND_RATIO", 1.25
@@ -130,7 +130,11 @@ EM6_BYBIT_M15_AMPLITUDE_MOVE_MIN_PCT = _env_float(
 )
 # UI: 14d под/над EMA200 H1 → пробой за 24h → 3× close закрепление.
 EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED = _env_int(
-    "EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED", 1
+    "EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED", 0
+)
+# UI/скан «обратного претендента» (flip по-прежнему в entry-scan без этого списка).
+EM6_BYBIT_NB1_OPPOSITE_PRETENDER_MONITOR_ENABLED = _env_int(
+    "EM6_BYBIT_NB1_OPPOSITE_PRETENDER_MONITOR_ENABLED", 0
 )
 EM6_BYBIT_H1_EMA200_RECLAIM_DAYS = _env_float(
     "EM6_BYBIT_H1_EMA200_RECLAIM_DAYS", 14.0
@@ -634,6 +638,10 @@ def em6_bybit_m15_amplitude_move_min_pct() -> float:
 
 def em6_bybit_h1_ema200_reclaim_monitor_enabled() -> bool:
     return int(EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED) != 0
+
+
+def em6_bybit_nb1_opposite_pretender_monitor_enabled() -> bool:
+    return int(EM6_BYBIT_NB1_OPPOSITE_PRETENDER_MONITOR_ENABLED) != 0
 
 
 def em6_bybit_h1_ema200_reclaim_days() -> float:
