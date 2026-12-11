@@ -559,6 +559,22 @@ class Em6BybitBroker:
             if "110043" not in str(exc):
                 log.warning("set_leverage %s: %s", symbol, exc)
 
+    def clamp_take_profit_for_exchange(
+        self,
+        symbol: str,
+        side: str,
+        take_profit: float,
+        ref_price: float,
+    ) -> float:
+        """Bybit: TP для long выше mark, для short ниже."""
+        if ref_price <= 0 or take_profit <= 0:
+            return take_profit
+        _, tick = self._instrument(symbol)
+        buffer = tick * 2
+        if side == "long":
+            return max(take_profit, ref_price + buffer)
+        return min(take_profit, ref_price - buffer)
+
     def clamp_stop_for_exchange(
         self,
         symbol: str,
@@ -985,6 +1001,62 @@ class Em6BybitBroker:
 
         return self._stop_set_until_confirmed(
             symbol, "stop_loss", _sl_ok, send, max_rounds=rounds
+        )
+
+    def set_stop_loss_with_take_profit(
+        self,
+        symbol: str,
+        *,
+        stop_loss: float,
+        take_profit: float,
+        side: str,
+        ref_price: float,
+        entry_price: float = 0.0,
+        max_rounds: int | None = None,
+    ) -> dict[str, Any]:
+        """Short BE+: loss SL (выше mark) + take profit (ниже mark) одним запросом."""
+        sl_px = self.clamp_stop_for_exchange(
+            symbol, side, stop_loss, ref_price, entry_price=entry_price
+        )
+        tp_px = self.clamp_take_profit_for_exchange(
+            symbol, side, take_profit, ref_price
+        )
+        sl_s = self.format_price(symbol, sl_px)
+        tp_s = self.format_price(symbol, tp_px)
+        expected_sl = float(sl_s)
+        expected_tp = float(tp_s)
+        _, tick = self._instrument(symbol)
+        rounds = (
+            max_rounds
+            if max_rounds is not None
+            else config.em6_bybit_stop_set_max_rounds()
+        )
+
+        def _ok(p: dict[str, Any]) -> bool:
+            ex_sl = float(p.get("stop_loss") or 0)
+            ex_tp = float(p.get("take_profit") or 0)
+            if ex_sl <= 0 or ex_tp <= 0:
+                return False
+            if float(p.get("trailing_stop") or 0) > 0:
+                return False
+            return self._price_on_tick(ex_sl, expected_sl, tick) and self._price_on_tick(
+                ex_tp, expected_tp, tick
+            )
+
+        def send() -> dict[str, Any]:
+            return self._client().set_trading_stop(
+                category="linear",
+                symbol=symbol,
+                stopLoss=sl_s,
+                takeProfit=tp_s,
+                trailingStop="0",
+                slTriggerBy="LastPrice",
+                tpTriggerBy="LastPrice",
+                positionIdx=0,
+            )
+
+        return self._stop_set_until_confirmed(
+            symbol, "stop_loss_tp", _ok, send, max_rounds=rounds
         )
 
     def fetch_closed_pnl(self, symbol: str, start_ms: int, *, limit: int = 100) -> list[dict[str, Any]]:

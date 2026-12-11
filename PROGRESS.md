@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-11 — BE+ short: TP на floor + loss SL −60%; rearm hard после сбоев trading-stop
+
+- Bybit для Sell не принимает profit-lock как `stopLoss` ниже mark (CASHCAT −101% ROE). Short BE+: `takeProfit` + `stopLoss` hard cap одним запросом; stop_guard проверяет TP; после ошибки BE+ — принудительный rearm hard SL.
+
 ### 2026-12-10 — H1 EMA200 reclaim: приоритетные блоки LONG/SHORT (14d → пробой 24h → 3×H1)
 
 - Скан top-universe; ключи `h1_ema200_reclaim_*` в snapshot; UI над основными претендентами.
