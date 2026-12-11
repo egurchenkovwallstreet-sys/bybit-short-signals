@@ -207,7 +207,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_EXIT_RULES_VERSION = _env(
     "EM6_BYBIT_EXIT_RULES_VERSION",
-    "nw_sl60_arm30_be10_trail50_20",
+    "nw_sl60_arm25_be10_trail50_20",
 )
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
@@ -240,7 +240,7 @@ EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 10_000)
 EM6_BYBIT_FLIP_ACTION_DEADLINE_MS = _env_int(
     "EM6_BYBIT_FLIP_ACTION_DEADLINE_MS", 10_000
 )
-# NW smoother exit: −60% hard SL; +30% → SL +NET; +50% → trail PEAK_GAP% from peak (§ TZ 4).
+# NW smoother exit: −60% hard SL; +25% → SL +NET; +50% → trail PEAK_GAP% from peak (§ TZ 4).
 EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE", 50.0)
 EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE = _env_float(
     "EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE", 20.0
@@ -791,7 +791,7 @@ EM6_BYBIT_WATCH_RANK_REFRESH_MS = _env_int("EM6_BYBIT_WATCH_RANK_REFRESH_MS", 3_
 # Претенденты и FSM: отдельный цикл signal_engine ~1 Гц (не ждать MARKET_SCAN 3 с).
 EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
 # Кэш closed PnL с Demo API для вкладки (не дёргать get_closed_pnl каждый тик).
-EM6_BYBIT_CLOSED_CACHE_SEC = _env_int("EM6_BYBIT_CLOSED_CACHE_SEC", 30)
+EM6_BYBIT_CLOSED_CACHE_SEC = _env_int("EM6_BYBIT_CLOSED_CACHE_SEC", 60)
 # Сверка закрытых сделок с биржей (не открытые): реже = меньше нагрузка на UI/API.
 EM6_BYBIT_JOURNAL_SYNC_MS = _env_int("EM6_BYBIT_JOURNAL_SYNC_MS", 120_000)
 EM6_BYBIT_JOURNAL_SYNC_MS_PENDING = _env_int(
@@ -807,7 +807,7 @@ EM6_BYBIT_PEAK_TICK_MS = _env_int("EM6_BYBIT_PEAK_TICK_MS", 1_000)
 EM6_BYBIT_TOP_CANDIDATES = _env_int("EM6_BYBIT_TOP_CANDIDATES", 7)
 # NW smoother: hard −50%; +12% → SL +2% net; +25% → trail 20% from peak (non-NW paths use TRAIL_* below).
 EM6_BYBIT_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_TRAIL_INITIAL_ROE", 15.0)
-EM6_BYBIT_BE_PLUS_ARM_ROE = _env_float("EM6_BYBIT_BE_PLUS_ARM_ROE", 30.0)
+EM6_BYBIT_BE_PLUS_ARM_ROE = _env_float("EM6_BYBIT_BE_PLUS_ARM_ROE", 25.0)
 EM6_BYBIT_BE_PLUS_NET_ROE = _env_float("EM6_BYBIT_BE_PLUS_NET_ROE", 10.0)
 EM6_BYBIT_TRAIL_BE_ARM_ROE = _env_float("EM6_BYBIT_TRAIL_BE_ARM_ROE", 25.0)
 EM6_BYBIT_TRAIL_BE_DIST_ROE = _env_float("EM6_BYBIT_TRAIL_BE_DIST_ROE", 15.0)

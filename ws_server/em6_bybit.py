@@ -14,6 +14,7 @@ from signal_engine.live.em6_bybit.board import (
     refresh_dashboard_tick_snapshot,
     refresh_open_financials_snapshot,
     snapshot_from_db_fallback,
+    snapshot_shell_from_engine_cache,
 )
 
 _UI_SNAPSHOT_TTL_SEC = 0.75
@@ -254,11 +255,12 @@ def snapshot_for_ui(
             _ui_merging = True
     try:
         if dashboard_tick and not force_refresh:
-            base = (
-                overlay_engine_lists(_ui_payload, src)
-                if _ui_payload is not None
-                else merge_public_snapshot(src)
-            )
+            if _ui_payload is not None:
+                base = overlay_engine_lists(_ui_payload, src)
+            elif src:
+                base = snapshot_shell_from_engine_cache(src)
+            else:
+                base = merge_public_snapshot(src)
             payload = refresh_dashboard_tick_snapshot(base)
             _last_open_refresh_at = time.monotonic()
         elif refresh_open and not force_refresh and _ui_payload is not None:

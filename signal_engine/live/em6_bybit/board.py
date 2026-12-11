@@ -1101,7 +1101,7 @@ def refresh_dashboard_tick_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
         try:
             hints = [str(r["symbol"]) for r in out.get("open_trades") or []]
             closed = load_closed_for_dashboard(
-                broker, symbol_hints=hints, limit=500, sync_journal=False
+                broker, symbol_hints=hints, limit=200, sync_journal=False
             )
             out["closed_trades"] = closed
             out["nb2_closed_trades"] = []
@@ -1120,72 +1120,73 @@ def refresh_dashboard_tick_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]:
-    """Снимок движка + кошелёк/позиции. Без REST EMA60."""
-    if not engine_cache:
-        return snapshot_from_exchange()
+def snapshot_shell_from_engine_cache(
+    engine_cache: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Списки претендентов/сделок из Redis без REST Bybit (быстрый кадр UI)."""
+    eng = engine_cache or {}
     out: dict[str, Any] = {
-        "summary": dict(engine_cache.get("summary") or {}),
-        "candidates": list(engine_cache.get("candidates") or []),
-        "candidate_columns": list(engine_cache.get("candidate_columns") or []),
-        "opposite_candidates": list(engine_cache.get("opposite_candidates") or []),
+        "summary": dict(eng.get("summary") or {}),
+        "candidates": list(eng.get("candidates") or []),
+        "candidate_columns": list(eng.get("candidate_columns") or []),
+        "opposite_candidates": list(eng.get("opposite_candidates") or []),
         "opposite_candidate_columns": list(
-            engine_cache.get("opposite_candidate_columns") or []
+            eng.get("opposite_candidate_columns") or []
         ),
         "h1_ema200_reclaim_long_candidates": list(
-            engine_cache.get("h1_ema200_reclaim_long_candidates") or []
+            eng.get("h1_ema200_reclaim_long_candidates") or []
         ),
         "h1_ema200_reclaim_long_candidate_columns": list(
-            engine_cache.get("h1_ema200_reclaim_long_candidate_columns") or []
+            eng.get("h1_ema200_reclaim_long_candidate_columns") or []
         ),
         "h1_ema200_reclaim_short_candidates": list(
-            engine_cache.get("h1_ema200_reclaim_short_candidates") or []
+            eng.get("h1_ema200_reclaim_short_candidates") or []
         ),
         "h1_ema200_reclaim_short_candidate_columns": list(
-            engine_cache.get("h1_ema200_reclaim_short_candidate_columns") or []
+            eng.get("h1_ema200_reclaim_short_candidate_columns") or []
         ),
-        "volume_stair_candidates": list(
-            engine_cache.get("volume_stair_candidates") or []
-        ),
+        "volume_stair_candidates": list(eng.get("volume_stair_candidates") or []),
         "volume_stair_candidate_columns": list(
-            engine_cache.get("volume_stair_candidate_columns") or []
+            eng.get("volume_stair_candidate_columns") or []
         ),
         "amplitude_expand_candidates": list(
-            engine_cache.get("amplitude_expand_candidates") or []
+            eng.get("amplitude_expand_candidates") or []
         ),
         "amplitude_expand_candidate_columns": list(
-            engine_cache.get("amplitude_expand_candidate_columns") or []
+            eng.get("amplitude_expand_candidate_columns") or []
         ),
         "amplitude_contract_candidates": list(
-            engine_cache.get("amplitude_contract_candidates") or []
+            eng.get("amplitude_contract_candidates") or []
         ),
         "amplitude_contract_candidate_columns": list(
-            engine_cache.get("amplitude_contract_candidate_columns") or []
+            eng.get("amplitude_contract_candidate_columns") or []
         ),
-        "triple_stoch_candidates": list(
-            engine_cache.get("triple_stoch_candidates") or []
-        ),
-        "triple_stoch_columns": list(engine_cache.get("triple_stoch_columns") or []),
-        "quad_stoch_candidates": list(
-            engine_cache.get("quad_stoch_candidates") or []
-        ),
-        "quad_stoch_columns": list(engine_cache.get("quad_stoch_columns") or []),
-        "open_trades": list(engine_cache.get("open_trades") or []),
-        "closed_trades": list(engine_cache.get("closed_trades") or []),
-        "nb2_open_trades": list(engine_cache.get("nb2_open_trades") or []),
-        "nb2_closed_trades": list(engine_cache.get("nb2_closed_trades") or []),
-        "nb2_candidates": list(engine_cache.get("nb2_candidates") or []),
-        "nb2_columns": list(engine_cache.get("nb2_columns") or []),
-        "nb3_candidates": list(engine_cache.get("nb3_candidates") or []),
-        "nb3_candidate_columns": list(
-            engine_cache.get("nb3_candidate_columns") or []
-        ),
-        "nb3_open_trades": list(engine_cache.get("nb3_open_trades") or []),
-        "nb3_closed_trades": list(engine_cache.get("nb3_closed_trades") or []),
+        "triple_stoch_candidates": list(eng.get("triple_stoch_candidates") or []),
+        "triple_stoch_columns": list(eng.get("triple_stoch_columns") or []),
+        "quad_stoch_candidates": list(eng.get("quad_stoch_candidates") or []),
+        "quad_stoch_columns": list(eng.get("quad_stoch_columns") or []),
+        "open_trades": list(eng.get("open_trades") or []),
+        "closed_trades": list(eng.get("closed_trades") or []),
+        "nb2_open_trades": list(eng.get("nb2_open_trades") or []),
+        "nb2_closed_trades": list(eng.get("nb2_closed_trades") or []),
+        "nb2_candidates": list(eng.get("nb2_candidates") or []),
+        "nb2_columns": list(eng.get("nb2_columns") or []),
+        "nb3_candidates": list(eng.get("nb3_candidates") or []),
+        "nb3_candidate_columns": list(eng.get("nb3_candidate_columns") or []),
+        "nb3_open_trades": list(eng.get("nb3_open_trades") or []),
+        "nb3_closed_trades": list(eng.get("nb3_closed_trades") or []),
     }
     if config.em6_bybit_use_nw_entry():
         out["summary"]["entry_mode"] = config.EM6_BYBIT_ENTRY_MODE
         out["summary"].setdefault("label", _summary_label())
+    return out
+
+
+def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]:
+    """Снимок движка + кошелёк/позиции. Без REST EMA60."""
+    if not engine_cache:
+        return snapshot_from_exchange()
+    out = snapshot_shell_from_engine_cache(engine_cache)
     broker, wallet, wallet_bal = _apply_live_wallet_and_positions(out)
     if not broker.api_available():
         _split_snapshot_trades(out)
@@ -1193,7 +1194,7 @@ def merge_public_snapshot(engine_cache: dict[str, Any] | None) -> dict[str, Any]
     try:
         hints = [str(r["symbol"]) for r in out["open_trades"]]
         closed = load_closed_for_dashboard(
-            broker, symbol_hints=hints, limit=500, sync_journal=False
+            broker, symbol_hints=hints, limit=200, sync_journal=False
         )
         out["closed_trades"] = closed
         out["nb2_closed_trades"] = []

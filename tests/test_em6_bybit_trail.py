@@ -96,8 +96,8 @@ class TestEm6NwSmootherTrail(unittest.TestCase):
         self.assertAlmostEqual(back, 15.0, places=1)
 
     def test_thresholds(self) -> None:
-        self.assertAlmostEqual(config.em6_bybit_hard_stop_roe(), 80.0)
-        self.assertAlmostEqual(config.em6_bybit_be_plus_arm_roe(), 30.0)
+        self.assertAlmostEqual(config.em6_bybit_hard_stop_roe(), 60.0)
+        self.assertAlmostEqual(config.em6_bybit_be_plus_arm_roe(), 25.0)
         self.assertAlmostEqual(config.em6_bybit_smoother_trail_arm_roe(), 50.0)
         self.assertAlmostEqual(config.em6_bybit_trail_profit_arm_roe(), 20.0)
         self.assertAlmostEqual(config.em6_bybit_trail_tight_arm_roe(), 50.0)

@@ -3263,19 +3263,12 @@
         renderAmplitudeExpandCandidates(data);
         renderAmplitudeContractCandidates(data);
         renderOppositeCandidates(data);
-      } else {
-        renderH1Ema200ReclaimLong(data);
-        renderH1Ema200ReclaimShort(data);
-        renderVolumeStairCandidates(data);
-        renderAmplitudeExpandCandidates(data);
-        renderAmplitudeContractCandidates(data);
-        renderOppositeCandidates(data);
+        scheduleEm6CandlePrefetch(data, { refreshStale: false });
       }
       refreshTradeTablesIncremental(data);
       patchLiveFinancialsDom(data);
       lastOpenStructureSig = openTradesStructureSig(data.open_trades);
       lastClosedStructureSig = closedTradesStructureSig(data.closed_trades);
-      scheduleEm6CandlePrefetch(data, { refreshStale: false });
       const now = Date.now();
       if (now - lastChartCandleRefresh >= CHART_CANDLE_POLL_MS) {
         lastChartCandleRefresh = now;
@@ -5591,13 +5584,6 @@
       if (renderKey !== lastCandidatesRenderKey) {
         lastCandidatesRenderKey = renderKey;
         renderCandidates(lastData);
-        renderH1Ema200ReclaimLong(lastData);
-        renderH1Ema200ReclaimShort(lastData);
-        renderVolumeStairCandidates(lastData);
-        renderAmplitudeExpandCandidates(lastData);
-        renderAmplitudeContractCandidates(lastData);
-        renderOppositeCandidates(lastData);
-      } else {
         renderH1Ema200ReclaimLong(lastData);
         renderH1Ema200ReclaimShort(lastData);
         renderVolumeStairCandidates(lastData);
