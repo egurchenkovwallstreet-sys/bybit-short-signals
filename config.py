@@ -147,7 +147,7 @@ EM6_BYBIT_NB1_M30_NW_LINE_EXIT_ENABLED = _env_int(
 )
 # NB1: short только если M30 close < EMA20; long только если close > EMA20 (строго).
 EM6_BYBIT_NB1_M30_EMA20_VETO_ENABLED = _env_int(
-    "EM6_BYBIT_NB1_M30_EMA20_VETO_ENABLED", 1
+    "EM6_BYBIT_NB1_M30_EMA20_VETO_ENABLED", 0
 )
 # Legacy EMA200 M30 slope (не watch).
 EM6_BYBIT_M30_EMA200_SLOPE_LOOKBACK_BARS = _env_int(
@@ -219,7 +219,7 @@ EM6_BYBIT_EXIT_RULES_VERSION = _env(
 )
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
-    "nb1-20261211-m30-ema20-veto",
+    "nb1-20261211-m30-ema20-veto-off",
 )
 # Legacy env (не используется: вход только на primary TF, без fallback-скана M3).
 EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(

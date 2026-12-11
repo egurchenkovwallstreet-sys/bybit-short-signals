@@ -10,11 +10,14 @@
 
 - Bybit для Sell не принимает profit-lock как `stopLoss` ниже mark (CASHCAT −101% ROE). Short BE+: `takeProfit` + `stopLoss` hard cap одним запросом; stop_guard проверяет TP; после ошибки BE+ — принудительный rearm hard SL.
 
-### 2026-12-11 — NB1: жёсткий veto M30 close vs EMA20 (short &lt; / long &gt;)
+### 2026-12-11 — NB1: M30 EMA20 veto отключён (watch пустой)
 
-- `m30_ema20_entry_veto.py`: watch (`unified_watch`, `verify_nb1_price_move_pretender_http`), пробой M30 (`nw_m30_break_entry_signal`), финал в `strategy._execute_open`.
-- UI претендентов: подпись M30 EMA20 OK/VETO и `%` от линии.
-- `EM6_BYBIT_NB1_M30_EMA20_VETO_ENABLED=1`; `ENTRY_RULES_VERSION` → `nb1-20261211-m30-ema20-veto`.
+- После включения veto список претендентов обнулился → **дефолт `EM6_BYBIT_NB1_M30_EMA20_VETO_ENABLED=0`**; код остаётся, включается только env=1.
+- `ENTRY_RULES_VERSION` → `nb1-20261211-m30-ema20-veto-off`.
+
+### 2026-12-11 — NB1: жёсткий veto M30 close vs EMA20 (short &lt; / long &gt;) — откат дефолта
+
+- `m30_ema20_entry_veto.py`: watch, entry-scan, pre-open; UI OK/VETO (видно только при enabled=1).
 
 ### 2026-12-10 — H1 EMA200 reclaim: приоритетные блоки LONG/SHORT (14d → пробой 24h → 3×H1)
 
