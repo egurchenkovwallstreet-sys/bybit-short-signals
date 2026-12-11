@@ -184,7 +184,7 @@ def em6_bybit_nb1_entry_allowed() -> bool:
 # EMA6 Bybit Live: вход NW Smoothers (стрелки) или legacy Envelope на 1h.
 EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_smoother")
 EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 50)
-EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 80.0)
+EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 60.0)
 EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
 # 0 = не подхватывать чужие позиции с Demo при рестарте (только журнал e6b-).
 EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 0)
@@ -207,7 +207,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_EXIT_RULES_VERSION = _env(
     "EM6_BYBIT_EXIT_RULES_VERSION",
-    "nw_sl80_arm30_be10_trail50_20",
+    "nw_sl60_arm30_be10_trail50_20",
 )
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
@@ -240,7 +240,7 @@ EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 10_000)
 EM6_BYBIT_FLIP_ACTION_DEADLINE_MS = _env_int(
     "EM6_BYBIT_FLIP_ACTION_DEADLINE_MS", 10_000
 )
-# NW smoother exit: −80% hard SL; +30% → SL +NET; +50% → trail PEAK_GAP% from peak (§ TZ 4).
+# NW smoother exit: −60% hard SL; +30% → SL +NET; +50% → trail PEAK_GAP% from peak (§ TZ 4).
 EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE", 50.0)
 EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE = _env_float(
     "EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE", 20.0

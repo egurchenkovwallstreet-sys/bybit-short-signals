@@ -21,7 +21,7 @@ class TestEm6BybitStopRule(unittest.TestCase):
         t = em6_bybit_stop_rule_text(
             gap_roe=0.0, max_roe=5.0, trailing_active=False
         )
-        self.assertEqual(t, "Hard SL −80%")
+        self.assertEqual(t, f"Hard SL −{config.em6_bybit_hard_stop_roe():.0f}%")
 
     def test_be_plus_stage(self) -> None:
         t = em6_bybit_stop_rule_text(
@@ -39,7 +39,7 @@ class TestEm6BybitStopRule(unittest.TestCase):
             trailing_active=False,
             be_armed=False,
         )
-        self.assertEqual(t, "Hard SL −80%")
+        self.assertEqual(t, f"Hard SL −{config.em6_bybit_hard_stop_roe():.0f}%")
 
     def test_trail_active(self) -> None:
         t = em6_bybit_stop_rule_text(

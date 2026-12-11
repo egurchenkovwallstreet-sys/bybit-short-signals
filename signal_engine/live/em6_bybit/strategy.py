@@ -1903,44 +1903,125 @@ class Em6BybitStrategy:
             leverage=live.leverage,
         )
 
-    def _ensure_nw_hard_stop(
-        self, live: LiveOpen, exchange_pos: dict[str, Any] | None
+    def _enforce_nw_exchange_stop_guard(
+        self,
+        live: LiveOpen,
+        exchange_pos: dict[str, Any] | None,
+        *,
+        ref_price: float,
+        max_roe: float,
     ) -> None:
+        """Обязательная проверка: на бирже есть SL/трейл по фазе правил; иначе выставить."""
         if not config.em6_bybit_use_nw_smoother():
             return
-        if float((exchange_pos or {}).get("trailing_stop") or 0) > 0:
+        from signal_engine.live.em6_bybit.stop_guard import (
+            exchange_stop_guard_violation,
+            nw_stop_guard_expectation,
+            repair_target_stop_price,
+        )
+
+        fee = self._entry_fee(live.entry_price, live.qty)
+        ok, reason = exchange_stop_guard_violation(
+            side=live.side,
+            entry=live.entry_price,
+            margin=live.margin,
+            qty=live.qty,
+            leverage=live.leverage,
+            max_roe=max_roe,
+            be_plus_armed=live.be_plus_armed,
+            be_plus_stop_price=live.be_plus_stop_price,
+            exchange_pos=exchange_pos,
+            entry_fee=fee,
+        )
+        if ok:
             return
-        if self._max_roe(live) + 1e-6 >= config.em6_bybit_smoother_trail_arm_roe():
+        exp = nw_stop_guard_expectation(
+            side=live.side,
+            entry=live.entry_price,
+            margin=live.margin,
+            qty=live.qty,
+            leverage=live.leverage,
+            max_roe=max_roe,
+            be_plus_armed=live.be_plus_armed,
+            be_plus_stop_price=live.be_plus_stop_price,
+            entry_fee=fee,
+        )
+        if (
+            exp.allow_trailing
+            and reason == "no_exchange_stop"
+            and max_roe + 1e-6 >= config.em6_bybit_smoother_trail_arm_roe()
+        ):
             return
-        price = self._nw_hard_stop_price(live)
-        ref = float((exchange_pos or {}).get("mark_price") or live.entry_price)
-        if not self._stop_changed(live, price):
-            return
+        target = repair_target_stop_price(exp, live.side)
+        ref = ref_price
+        if ref <= 0:
+            ref = float((exchange_pos or {}).get("mark_price") or live.entry_price)
         try:
             from signal_engine.live.em6_bybit.broker import stop_command_ok
 
             resp = self._stop_until_exchange_confirmed(
                 live.symbol,
-                "hard SL",
+                f"stop guard {reason}",
                 lambda: self.broker.set_stop_loss(
                     live.symbol,
-                    price,
+                    target,
                     side=live.side,
                     ref_price=ref,
                     entry_price=live.entry_price,
                 ),
             )
             if not stop_command_ok(resp):
+                log.error(
+                    "em6 bybit %s: stop guard %s NOT confirmed on exchange (target %g)",
+                    live.symbol,
+                    reason,
+                    target,
+                )
+                self._patch_entry_json(
+                    live,
+                    {
+                        "stop_guard_last_fail": reason,
+                        "stop_guard_target": target,
+                    },
+                )
                 return
-            live.stop_price = price
-            live.last_exchange_stop = price
+            live.stop_price = target
+            live.last_exchange_stop = target
+            if reason == "trail_forbidden_in_phase":
+                self._clear_local_trail_state_for_be_plus_hold(live)
             self.store.update_open(
                 self._conn,
                 live.id,
-                {"stop_price": price, "last_exchange_stop": price},
+                {
+                    "stop_price": target,
+                    "last_exchange_stop": target,
+                    "entry_json": live.entry_json,
+                },
+            )
+            self._patch_entry_json(
+                live,
+                {
+                    "stop_guard_last_ok_ms": int(time.time() * 1000),
+                    "stop_guard_reason": reason,
+                },
+            )
+            log.warning(
+                "em6 bybit %s: stop guard repaired (%s) → SL %g",
+                live.symbol,
+                reason,
+                target,
             )
         except Exception:
-            log.exception("em6 bybit hard SL %s", live.symbol)
+            log.exception("em6 bybit stop guard %s", live.symbol)
+
+    def _ensure_nw_hard_stop(
+        self, live: LiveOpen, exchange_pos: dict[str, Any] | None
+    ) -> None:
+        mark = float((exchange_pos or {}).get("mark_price") or live.entry_price)
+        max_roe = self._max_roe(live)
+        self._enforce_nw_exchange_stop_guard(
+            live, exchange_pos, ref_price=mark, max_roe=max_roe
+        )
 
     def _stop_changed(self, live: LiveOpen, new_stop: float) -> bool:
         if live.last_exchange_stop <= 0:
@@ -2067,6 +2148,13 @@ class Em6BybitStrategy:
                 ref_price=mark if mark > 0 else None,
                 cur_roe=ex_roe,
                 exchange_pos=exchange_pos,
+            )
+        if config.em6_bybit_use_nw_smoother():
+            self._enforce_nw_exchange_stop_guard(
+                live,
+                exchange_pos,
+                ref_price=ref_tick,
+                max_roe=max_roe,
             )
 
     def _is_initial_stop_close(self, live: LiveOpen | None, row: dict[str, Any]) -> bool:
