@@ -1134,6 +1134,8 @@
       wm === "nb1_h1_ema200_slope" ||
       wm === "nb1_m30_ema200_slope" ||
       wm === "nb1_price_move_6h" ||
+      wm === "h1_ema200_slope5" ||
+      ph === "h1_ema200_slope5" ||
       wm === "m30_ema200_priority" ||
       ph === "m30_ema200_priority" ||
       wm === "m15_volume_stair" ||
@@ -2139,16 +2141,20 @@
     } else if (slope != null && slope !== "") {
       const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
       st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;
-    } else if (ej.watch_mode === "m30_ema200_priority") {
-      const sl = ej.m30_ema200_slope_3b_pct;
-      const crossH = ej.m30_ema200_price_cross_hours_ago;
-      const dist = ej.m30_dist_ema200_pct;
-      const sls = sl != null && sl !== "" ? ` наклон ${Number(sl).toFixed(2)}%` : "";
-      const ch =
-        crossH != null && crossH !== "" ? ` · кросс ${Number(crossH).toFixed(1)}h` : "";
+    } else if (
+      ej.watch_mode === "h1_ema200_slope5" ||
+      ej.watch_mode === "m30_ema200_priority"
+    ) {
+      const sl = ej.h1_ema200_slope5_pct ?? ej.m30_ema200_slope_3b_pct;
+      const dist = ej.h1_dist_ema200_pct ?? ej.m30_dist_ema200_pct;
+      const bars = ej.h1_ema200_slope_bars ?? 5;
+      const sls =
+        sl != null && sl !== "" ? ` Δ${Number(sl).toFixed(2)}%/${bars}h` : "";
       const ds =
-        dist != null && dist !== "" ? ` · ${Number(dist).toFixed(2)}% от EMA200` : "";
-      st += ` · EMA200${sls}${ch}${ds}`;
+        dist != null && dist !== ""
+          ? ` · цена ${Number(dist).toFixed(2)}% vs EMA200`
+          : "";
+      st += ` · EMA200 1h${sls}${ds}`;
     } else if (ej.watch_mode === "m15_volume_stair" && ej.vol_stair_bars) {
       const step = ej.vol_stair_step_pct != null ? ej.vol_stair_step_pct : 10;
       const ratio = ej.vol_stair_vol_ratio != null ? ` ×${Number(ej.vol_stair_vol_ratio).toFixed(2)}` : "";
@@ -2531,9 +2537,9 @@
       statusId: "em6b-m30-ema200-priority-short-status",
       colsKey: "m30_ema200_priority_short_candidate_columns",
       listKey: "m30_ema200_priority_short_candidates",
-      fallbackLabel: "Приоритет ▼ short",
-      foundLabel: (n) => `Приоритет SHORT: ${n} символов`,
-      emptyLabel: "Нет монет с 1× кроссом вниз за 12ч в short-режиме",
+      fallbackLabel: "EMA200 H1 ↓",
+      foundLabel: (n) => `EMA200 H1 падает: ${n} символов`,
+      emptyLabel: "Нет монет с падением EMA200 ≥1% за 5×1h",
     });
   }
 
@@ -2543,9 +2549,9 @@
       statusId: "em6b-m30-ema200-priority-long-status",
       colsKey: "m30_ema200_priority_long_candidate_columns",
       listKey: "m30_ema200_priority_long_candidates",
-      fallbackLabel: "Приоритет ▲ long",
-      foundLabel: (n) => `Приоритет LONG: ${n} символов`,
-      emptyLabel: "Нет монет с 1× кроссом вверх за 12ч в long-режиме",
+      fallbackLabel: "EMA200 H1 ↑",
+      foundLabel: (n) => `EMA200 H1 растёт: ${n} символов`,
+      emptyLabel: "Нет монет с ростом EMA200 ≥1% за 5×1h",
     });
   }
 

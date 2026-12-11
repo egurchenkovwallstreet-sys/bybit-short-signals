@@ -4961,13 +4961,13 @@ class Em6BybitStrategy:
                 m30_pri_long_rows.append(v)
             m30_pri_short_columns = [
                 {
-                    "label": "M30 EMA200 · приоритет SHORT",
+                    "label": "EMA200 H1 ↓ ≥1% за 5h",
                     "candidates": m30_pri_short_rows,
                 }
             ]
             m30_pri_long_columns = [
                 {
-                    "label": "M30 EMA200 · приоритет LONG",
+                    "label": "EMA200 H1 ↑ ≥1% за 5h",
                     "candidates": m30_pri_long_rows,
                 }
             ]

@@ -1,10 +1,10 @@
-"""M30 EMA200: режим (slope 3b + стек 50/100/200) и приоритет (1 кросс close за 12h)."""
+"""Панели приоритета: наклон EMA200 на H1 за N закрытых баров (±min %)."""
 
 from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Literal
+from typing import Any
 
 import config
 from signal_engine.indicators import ema
@@ -15,207 +15,73 @@ from signal_engine.swing_highs import closed_bars
 
 log = logging.getLogger(__name__)
 
-M30 = "30"
+H1_INTERVAL = "60"
 EMA_LEN = 200
-SLOPE_BARS = 3
-_CROSS_EPS = 1e-10
 
 
-def _lookback_bars() -> int:
-    hours = config.em6_bybit_m30_ema200_priority_lookback_hours()
-    return max(4, int(hours * 2))
-
-
-def _cross_down(prev_diff: float, cur_diff: float) -> bool:
-    return prev_diff >= -_CROSS_EPS and cur_diff < -_CROSS_EPS
-
-
-def _cross_up(prev_diff: float, cur_diff: float) -> bool:
-    return prev_diff <= _CROSS_EPS and cur_diff > _CROSS_EPS
-
-
-def count_crosses(
-    a: list[float],
-    b: list[float | None],
-    i0: int,
-    i1: int,
-) -> tuple[int, int, int | None, int | None]:
-    """down, up, last_down_idx, last_up_idx in [i0..i1]."""
-    down = up = 0
-    last_down: int | None = None
-    last_up: int | None = None
-    for t in range(max(i0 + 1, 1), i1 + 1):
-        bv0 = b[t - 1]
-        bv1 = b[t]
-        if bv0 is None or bv1 is None:
-            continue
-        d0 = float(a[t - 1]) - float(bv0)
-        d1 = float(a[t]) - float(bv1)
-        if _cross_down(d0, d1):
-            down += 1
-            last_down = t
-        elif _cross_up(d0, d1):
-            up += 1
-            last_up = t
-    return down, up, last_down, last_up
-
-
-def ema200_slope_3b_pct(
-    ema200: list[float | None], i: int
+def ema200_slope_over_bars_pct(
+    ema200: list[float | None],
+    i: int,
+    *,
+    bars: int,
 ) -> float | None:
-    j = i - SLOPE_BARS
+    j = i - int(bars)
     if j < 0 or i >= len(ema200):
         return None
     e0 = ema200[j]
     e1 = ema200[i]
-    if e0 is None or e1 is None or abs(float(e0)) < _CROSS_EPS:
+    if e0 is None or e1 is None or abs(float(e0)) < 1e-12:
         return None
     return (float(e1) - float(e0)) / abs(float(e0)) * 100.0
 
 
-def evaluate_m30_ema200_priority(
+def evaluate_h1_ema200_slope5(
     closes: list[float],
     *,
     bar_index: int,
-    lookback_bars: int | None = None,
 ) -> dict[str, Any]:
-    """meta: regime, priority, side hints."""
-    lb = lookback_bars if lookback_bars is not None else _lookback_bars()
+    bars = config.em6_bybit_h1_ema200_slope5_bars()
+    min_pct = config.em6_bybit_h1_ema200_slope5_min_pct()
     meta: dict[str, Any] = {
-        "watch_mode": "m30_ema200_priority",
-        "m30_ema200_priority_interval": M30,
-        "m30_ema200_priority_lookback_hours": config.em6_bybit_m30_ema200_priority_lookback_hours(),
-        "m30_ema200_slope_3b_bars": SLOPE_BARS,
+        "watch_mode": "h1_ema200_slope5",
+        "h1_ema200_slope_interval": H1_INTERVAL,
+        "h1_ema200_slope_bars": bars,
+        "h1_ema200_slope_min_pct": min_pct,
     }
     i = bar_index
-    need = EMA_LEN + lb + SLOPE_BARS + 2
-    if i < need - 1 or len(closes) < need:
-        meta["m30_ema200_priority_reason"] = "warmup"
-        meta["m30_ema200_regime"] = "none"
-        meta["m30_ema200_priority"] = False
+    if i < EMA_LEN + bars:
+        meta["h1_ema200_slope_reason"] = "warmup"
         return meta
-
-    e50 = ema(closes, 50)
-    e100 = ema(closes, 100)
     e200 = ema(closes, EMA_LEN)
-    c = float(closes[i])
-    s3 = ema200_slope_3b_pct(e200, i)
-    min_slope = config.em6_bybit_m30_ema200_regime_slope_3b_min_pct()
-    meta["m30_ema200_slope_3b_pct"] = round(s3, 4) if s3 is not None else None
-
-    e50v = e50[i]
-    e100v = e100[i]
-    e200v = e200[i]
-    if e50v is None or e100v is None or e200v is None or s3 is None:
-        meta["m30_ema200_priority_reason"] = "ema_warmup"
-        meta["m30_ema200_regime"] = "none"
-        meta["m30_ema200_priority"] = False
+    slope = ema200_slope_over_bars_pct(e200, i, bars=bars)
+    if slope is None:
+        meta["h1_ema200_slope_reason"] = "ema_warmup"
         return meta
-
-    f50, f100, f200 = float(e50v), float(e100v), float(e200v)
-    meta.update(
-        {
-            "m30_close": round(c, 8),
-            "m30_ema50": round(f50, 8),
-            "m30_ema100": round(f100, 8),
-            "m30_ema200": round(f200, 8),
-            "m30_dist_ema200_pct": round((c - f200) / abs(f200) * 100.0, 4),
-        }
-    )
-
-    regime: Literal["short", "long", "none"] = "none"
-    if (
-        s3 <= -min_slope
-        and f50 < f200
-        and f100 < f200
-        and c < f200
-    ):
-        regime = "short"
-    elif (
-        s3 >= min_slope
-        and f50 > f200
-        and f100 > f200
-        and c > f200
-    ):
-        regime = "long"
-    meta["m30_ema200_regime"] = regime
-
-    i0 = i - lb + 1
-    p_dn, p_up, p_last_dn, p_last_up = count_crosses(closes, e200, i0, i)
-    s50_dn, s50_up, _, _ = count_crosses(e50, e200, i0, i)
-    s100_dn, s100_up, _, _ = count_crosses(e100, e200, i0, i)
-
-    meta["m30_ema200_price_cross_down"] = p_dn
-    meta["m30_ema200_price_cross_up"] = p_up
-    meta["m30_ema200_ema50_cross_down"] = s50_dn
-    meta["m30_ema200_ema50_cross_up"] = s50_up
-    meta["m30_ema200_ema100_cross_down"] = s100_dn
-    meta["m30_ema200_ema100_cross_up"] = s100_up
-
-    priority = False
-    reason = "regime_mismatch"
-    bars_ago: int | None = None
-
-    if regime == "short":
-        ok = (
-            p_dn == 1
-            and p_up == 0
-            and s50_dn == 1
-            and s50_up == 0
-            and s100_dn == 1
-            and s100_up == 0
-            and p_last_dn is not None
+    c = float(closes[i])
+    e200v = e200[i]
+    meta["h1_ema200_slope5_pct"] = round(slope, 4)
+    if e200v is not None:
+        e = float(e200v)
+        meta.update(
+            {
+                "h1_close": round(c, 8),
+                "h1_ema200": round(e, 8),
+                "h1_dist_ema200_pct": round((c - e) / abs(e) * 100.0, 4),
+            }
         )
-        if ok:
-            priority = True
-            reason = "ok"
-            bars_ago = i - p_last_dn
-        elif p_dn + p_up > 1:
-            reason = "price_multi_cross"
-        elif p_dn == 0:
-            reason = "no_price_cross"
-        elif s50_dn != 1 or s50_up != 0:
-            reason = "ema50_cross"
-        elif s100_dn != 1 or s100_up != 0:
-            reason = "ema100_cross"
-        else:
-            reason = "price_cross_direction"
-    elif regime == "long":
-        ok = (
-            p_up == 1
-            and p_dn == 0
-            and s50_up == 1
-            and s50_dn == 0
-            and s100_up == 1
-            and s100_dn == 0
-            and p_last_up is not None
-        )
-        if ok:
-            priority = True
-            reason = "ok"
-            bars_ago = i - p_last_up
-        elif p_dn + p_up > 1:
-            reason = "price_multi_cross"
-        elif p_up == 0:
-            reason = "no_price_cross"
-        elif s50_up != 1 or s50_dn != 0:
-            reason = "ema50_cross"
-        elif s100_up != 1 or s100_dn != 0:
-            reason = "ema100_cross"
-        else:
-            reason = "price_cross_direction"
+    side: Side | None = None
+    if slope <= -min_pct + 1e-12:
+        side = "short"
+        meta["h1_ema200_slope_trend"] = "down"
+        meta["h1_ema200_slope_hit"] = True
+    elif slope >= min_pct - 1e-12:
+        side = "long"
+        meta["h1_ema200_slope_trend"] = "up"
+        meta["h1_ema200_slope_hit"] = True
     else:
-        if s3 is not None and abs(s3) < min_slope:
-            reason = "slope_flat"
-        elif c >= f200:
-            reason = "stack_or_price"
-
-    meta["m30_ema200_priority"] = priority
-    meta["m30_ema200_priority_reason"] = reason if not priority else "ok"
-    if bars_ago is not None:
-        meta["m30_ema200_price_cross_bars_ago"] = int(bars_ago)
-        meta["m30_ema200_price_cross_hours_ago"] = round(bars_ago * 0.5, 2)
-
+        meta["h1_ema200_slope_hit"] = False
+        meta["h1_ema200_slope_reason"] = "below_threshold"
+    meta["expected_side"] = side
     return meta
 
 
@@ -229,17 +95,16 @@ def priority_candidate_view(
 ) -> dict[str, Any]:
     ej = dict(meta)
     ej["strategy_line"] = "nb1"
-    ej["expected_side"] = side
-    stretch = "PRI" if ej.get("m30_ema200_priority") else "EMA"
+    ej.setdefault("expected_side", side)
     return {
         "symbol": symbol,
         "side": side,
-        "phase": "m30_ema200_priority",
+        "phase": "h1_ema200_slope5",
         "signal_bar_ts": 0,
         "cross": "lower" if side == "long" else "upper",
         "close": close,
         "nw_out": 0.0,
-        "stretch_column": stretch,
+        "stretch_column": "H1E200",
         "since_ms": now_ms,
         "pending": False,
         "entry_json": ej,
@@ -254,8 +119,8 @@ def scan_m30_ema200_priority_symbol(
 ) -> dict[str, Any] | None:
     if not config.em6_bybit_m30_ema200_priority_enabled():
         return None
-    need = config.em6_bybit_nw_kline_limit()
-    pack = fetch_klines_ohlc(http, symbol, interval=M30, limit=need)
+    need = max(config.em6_bybit_nw_kline_limit(), EMA_LEN + config.em6_bybit_h1_ema200_slope5_bars() + 10)
+    pack = fetch_klines_ohlc(http, symbol, interval=H1_INTERVAL, limit=need)
     if pack is None:
         return None
     closes, stamps, highs, lows = pack
@@ -263,21 +128,21 @@ def scan_m30_ema200_priority_symbol(
         Bar(stamps[j], closes[j], highs[j], lows[j], closes[j], 0.0)
         for j in range(len(closes))
     ]
-    closed = closed_bars(bars, M30, now_ms)
-    if len(closed) < EMA_LEN + _lookback_bars() + 4:
+    closed = closed_bars(bars, H1_INTERVAL, now_ms)
+    bars_need = EMA_LEN + config.em6_bybit_h1_ema200_slope5_bars() + 2
+    if len(closed) < bars_need:
         return None
     c_list = [b.close for b in closed]
     i_last = len(c_list) - 1
-    meta = evaluate_m30_ema200_priority(c_list, bar_index=i_last)
-    if not meta.get("m30_ema200_priority"):
+    meta = evaluate_h1_ema200_slope5(c_list, bar_index=i_last)
+    if not meta.get("h1_ema200_slope_hit"):
         return None
-    regime = str(meta.get("m30_ema200_regime") or "")
-    if regime not in ("long", "short"):
+    side = meta.get("expected_side")
+    if side not in ("long", "short"):
         return None
-    side: Side = "long" if regime == "long" else "short"
     return priority_candidate_view(
         symbol,
-        side=side,
+        side=side,  # type: ignore[arg-type]
         close=float(c_list[i_last]),
         meta=meta,
         now_ms=now_ms,
@@ -290,7 +155,7 @@ def scan_m30_ema200_priority_universe(
     now_ms: int | None = None,
     symbols: list[str],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """(short_priority_rows, long_priority_rows)."""
+    """(short_panel_rows, long_panel_rows) — наклон EMA200 H1 вниз / вверх."""
     if not config.em6_bybit_m30_ema200_priority_enabled():
         return [], []
     ts = int(now_ms if now_ms is not None else time.time() * 1000)
@@ -307,18 +172,16 @@ def scan_m30_ema200_priority_universe(
             else:
                 long_hits.append(row)
         except Exception:
-            log.debug("m30 ema200 priority skip %s", sym, exc_info=True)
+            log.debug("h1 ema200 slope5 skip %s", sym, exc_info=True)
 
-    def _sort_key(r: dict[str, Any]) -> tuple[int, float]:
+    def _sort_key(r: dict[str, Any]) -> float:
         ej = r.get("entry_json") or {}
-        ago = int(ej.get("m30_ema200_price_cross_bars_ago") or 999)
-        dist = abs(float(ej.get("m30_dist_ema200_pct") or 0))
-        return (ago, -dist)
+        return abs(float(ej.get("h1_ema200_slope5_pct") or 0))
 
-    short_hits.sort(key=_sort_key)
-    long_hits.sort(key=_sort_key)
+    short_hits.sort(key=_sort_key, reverse=True)
+    long_hits.sort(key=_sort_key, reverse=True)
     log.info(
-        "em6 m30 ema200 priority: short=%s long=%s / %s symbols in %.1fs",
+        "em6 h1 ema200 slope5: short=%s long=%s / %s symbols in %.1fs",
         len(short_hits),
         len(long_hits),
         len(symbols),

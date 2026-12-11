@@ -140,11 +140,10 @@ EM6_BYBIT_NB1_OPPOSITE_PRETENDER_MONITOR_ENABLED = _env_int(
 EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED = _env_int(
     "EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED", 1
 )
-EM6_BYBIT_M30_EMA200_PRIORITY_LOOKBACK_HOURS = _env_float(
-    "EM6_BYBIT_M30_EMA200_PRIORITY_LOOKBACK_HOURS", 12.0
-)
-EM6_BYBIT_M30_EMA200_REGIME_SLOPE_3B_MIN_PCT = _env_float(
-    "EM6_BYBIT_M30_EMA200_REGIME_SLOPE_3B_MIN_PCT", 0.02
+# Панели «приоритет»: EMA200 на 1h, наклон за 5 закрытых баров ≥ 1%.
+EM6_BYBIT_H1_EMA200_SLOPE5_BARS = _env_int("EM6_BYBIT_H1_EMA200_SLOPE5_BARS", 5)
+EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT = _env_float(
+    "EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT", 1.0
 )
 EM6_BYBIT_H1_EMA200_RECLAIM_DAYS = _env_float(
     "EM6_BYBIT_H1_EMA200_RECLAIM_DAYS", 14.0
@@ -658,12 +657,12 @@ def em6_bybit_m30_ema200_priority_enabled() -> bool:
     return int(EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED) != 0
 
 
-def em6_bybit_m30_ema200_priority_lookback_hours() -> float:
-    return max(4.0, float(EM6_BYBIT_M30_EMA200_PRIORITY_LOOKBACK_HOURS))
+def em6_bybit_h1_ema200_slope5_bars() -> int:
+    return max(2, int(EM6_BYBIT_H1_EMA200_SLOPE5_BARS))
 
 
-def em6_bybit_m30_ema200_regime_slope_3b_min_pct() -> float:
-    return max(0.0, float(EM6_BYBIT_M30_EMA200_REGIME_SLOPE_3B_MIN_PCT))
+def em6_bybit_h1_ema200_slope5_min_pct() -> float:
+    return max(0.01, float(EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT))
 
 
 def em6_bybit_h1_ema200_reclaim_days() -> float:
