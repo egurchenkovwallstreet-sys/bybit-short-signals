@@ -85,6 +85,22 @@ def evaluate_h1_ema200_slope5(
     return meta
 
 
+def is_h1_ema200_slope5_panel_row(row: dict[str, Any]) -> bool:
+    """Только актуальный формат панели (не legacy M30 cross)."""
+    if not row:
+        return False
+    ej = row.get("entry_json") if isinstance(row.get("entry_json"), dict) else {}
+    if str(row.get("phase") or "") == "h1_ema200_slope5":
+        return ej.get("watch_mode") == "h1_ema200_slope5" and bool(
+            ej.get("h1_ema200_slope_hit")
+        )
+    return False
+
+
+def filter_h1_ema200_panel_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [r for r in rows if is_h1_ema200_slope5_panel_row(r)]
+
+
 def priority_candidate_view(
     symbol: str,
     *,

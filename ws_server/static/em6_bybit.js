@@ -110,6 +110,58 @@
     "nb3_closed_trades",
   ];
 
+  const H1_EMA200_PANEL_ROW_KEYS = new Set([
+    "m30_ema200_priority_short_candidates",
+    "m30_ema200_priority_long_candidates",
+  ]);
+  const H1_EMA200_PANEL_COL_KEYS = new Set([
+    "m30_ema200_priority_short_candidate_columns",
+    "m30_ema200_priority_long_candidate_columns",
+  ]);
+  const H1_EMA200_PANEL_KEYS = new Set([
+    ...H1_EMA200_PANEL_ROW_KEYS,
+    ...H1_EMA200_PANEL_COL_KEYS,
+  ]);
+
+  function isH1Ema200Slope5Candidate(c) {
+    if (!c || typeof c !== "object") return false;
+    const ej =
+      c.entry_json && typeof c.entry_json === "object" ? c.entry_json : {};
+    return (
+      String(c.phase || "") === "h1_ema200_slope5" &&
+      ej.watch_mode === "h1_ema200_slope5" &&
+      ej.h1_ema200_slope_hit === true
+    );
+  }
+
+  function filterH1Ema200PanelRows(rows) {
+    return (rows || []).filter(isH1Ema200Slope5Candidate);
+  }
+
+  function filterH1Ema200PanelColumns(cols) {
+    return (cols || []).map((col) => ({
+      ...col,
+      candidates: filterH1Ema200PanelRows(col.candidates),
+    }));
+  }
+
+  function filterH1Ema200PanelPayload(key, value) {
+    if (H1_EMA200_PANEL_ROW_KEYS.has(key)) {
+      return filterH1Ema200PanelRows(value);
+    }
+    if (H1_EMA200_PANEL_COL_KEYS.has(key)) {
+      return filterH1Ema200PanelColumns(value);
+    }
+    return value;
+  }
+
+  function sanitizeH1Ema200PanelFields(obj) {
+    if (!obj || typeof obj !== "object") return;
+    for (const k of H1_EMA200_PANEL_KEYS) {
+      if (Array.isArray(obj[k])) obj[k] = filterH1Ema200PanelPayload(k, obj[k]);
+    }
+  }
+
   function boardListsScanBusy(summary) {
     const s = summary || {};
     return !!(
@@ -194,6 +246,7 @@
       ...(out.nb2_closed_trades || []),
       ...(out.nb3_closed_trades || []),
     ];
+    sanitizeH1Ema200PanelFields(out);
     const exN = expectedOpenCount(out.summary);
     for (const key of ["open_trades", "nb2_open_trades", "nb3_open_trades"]) {
       if (!Array.isArray(out[key])) continue;
@@ -297,6 +350,16 @@
       (boardListsScanBusy(s) || s.nb3_watch_scan_in_progress)
     ) {
       return true;
+    }
+    if (H1_EMA200_PANEL_KEYS.has(key) && boardListsScanBusy(s)) {
+      const prevF = filterH1Ema200PanelPayload(key, prev);
+      if (H1_EMA200_PANEL_ROW_KEYS.has(key)) {
+        return Array.isArray(prevF) && prevF.length > 0;
+      }
+      return (
+        Array.isArray(prevF) &&
+        prevF.some((col) => (col.candidates || []).length > 0)
+      );
     }
     return false;
   }
@@ -1054,14 +1117,17 @@
     const out = { ...incoming, summary: { ...(incoming.summary || {}) } };
     const summary = incoming.summary || {};
     for (const key of BOARD_STABLE_LIST_KEYS) {
-      const next = Array.isArray(incoming[key]) ? incoming[key] : null;
-      if (!next) continue;
+      const nextRaw = Array.isArray(incoming[key]) ? incoming[key] : null;
+      if (!nextRaw) continue;
+      const next = filterH1Ema200PanelPayload(key, nextRaw);
       const prev = boardListsStable[key];
       if (next.length > 0) {
         boardListsStable[key] = next;
         out[key] = next;
       } else if (shouldHoldStableList(key, next, prev, summary)) {
-        if (Array.isArray(prev) && prev.length > 0) out[key] = prev;
+        if (Array.isArray(prev) && prev.length > 0) {
+          out[key] = filterH1Ema200PanelPayload(key, prev);
+        }
       } else if (
         (key === "closed_trades" || key.endsWith("_closed_trades")) &&
         closedTradesServerCount(summary) > 0
@@ -2516,11 +2582,13 @@
     const grid = document.getElementById(opts.gridId);
     const status = document.getElementById(opts.statusId);
     if (!grid) return;
-    const cols = (data[opts.colsKey] || []).map((col) => ({
-      ...col,
-      candidates: col.candidates || [],
-    }));
-    const n = (data[opts.listKey] || []).length;
+    const cols = filterH1Ema200PanelColumns(
+      (data[opts.colsKey] || []).map((col) => ({
+        ...col,
+        candidates: col.candidates || [],
+      })),
+    );
+    const n = filterH1Ema200PanelRows(data[opts.listKey] || []).length;
     const txt = n > 0 ? opts.foundLabel(n) : opts.emptyLabel;
     if (status && status.textContent !== txt) status.textContent = txt;
     const panels =
@@ -3287,18 +3355,21 @@
     ];
     for (const key of engineLists) {
       if (!Array.isArray(raw[key])) continue;
-      const next = raw[key];
+      const next = filterH1Ema200PanelPayload(key, raw[key]);
       const prev = boardListsStable[key];
       if (next.length > 0) {
         data[key] = next;
         boardListsStable[key] = next;
       } else if (shouldHoldStableList(key, next, prev, rs)) {
-        if (Array.isArray(prev)) data[key] = prev;
+        if (Array.isArray(prev)) {
+          data[key] = filterH1Ema200PanelPayload(key, prev);
+        }
       } else {
         data[key] = next;
         boardListsStable[key] = next;
       }
     }
+    sanitizeH1Ema200PanelFields(data);
     for (const key of Object.keys(rs)) {
       if (isEngineSummaryKey(key) && rs[key] !== undefined) {
         data.summary[key] = rs[key];

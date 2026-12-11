@@ -3511,6 +3511,10 @@ class Em6BybitStrategy:
                         n_sym,
                         batch_sz,
                     )
+                    if config.em6_bybit_m30_ema200_priority_enabled():
+                        with self._universe_lock:
+                            self._m30_ema200_priority_short = []
+                            self._m30_ema200_priority_long = []
                     for i in range(0, n_sym, batch_sz):
                         chunk = sym_list[i : i + batch_sz]
                         with self._universe_lock:
@@ -4944,9 +4948,17 @@ class Em6BybitStrategy:
                 },
             ]
         if config.em6_bybit_m30_ema200_priority_enabled():
+            from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
+                filter_h1_ema200_panel_rows,
+            )
+
             with self._universe_lock:
-                ps = list(self._m30_ema200_priority_short)
-                pl = list(self._m30_ema200_priority_long)
+                ps = filter_h1_ema200_panel_rows(
+                    list(self._m30_ema200_priority_short)
+                )
+                pl = filter_h1_ema200_panel_rows(
+                    list(self._m30_ema200_priority_long)
+                )
             for v in ps:
                 if self._skip_stale_candidate_view(v):
                     continue

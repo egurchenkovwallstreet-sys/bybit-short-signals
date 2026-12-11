@@ -5,10 +5,21 @@ from signal_engine.indicators import ema
 from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
     ema200_slope_over_bars_pct,
     evaluate_h1_ema200_slope5,
+    is_h1_ema200_slope5_panel_row,
 )
 
 
 class H1Ema200Slope5Tests(unittest.TestCase):
+    def test_rejects_legacy_m30_row(self) -> None:
+        legacy = {
+            "phase": "m30_ema200_priority",
+            "entry_json": {
+                "watch_mode": "m30_ema200_priority",
+                "m30_ema200_priority": True,
+            },
+        }
+        self.assertFalse(is_h1_ema200_slope5_panel_row(legacy))
+
     def test_slope_pct(self) -> None:
         closes = [100.0] * 210
         closes[-1] = 102.0
