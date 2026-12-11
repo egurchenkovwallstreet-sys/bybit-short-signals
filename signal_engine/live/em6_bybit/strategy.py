@@ -4983,6 +4983,40 @@ class Em6BybitStrategy:
                     "candidates": m30_pri_long_rows,
                 }
             ]
+            ema_panel_symbols = {
+                str(r.get("symbol") or "")
+                for r in m30_pri_short_rows + m30_pri_long_rows
+                if r.get("symbol")
+            }
+            if ema_panel_symbols:
+                from signal_engine.live.em6_bybit.nw_entry_filters import (
+                    sort_candidates_by_stoch,
+                )
+
+                cand_rows = [
+                    r
+                    for r in cand_rows
+                    if str(r.get("symbol") or "") not in ema_panel_symbols
+                ]
+                for col_label in list(by_column.keys()):
+                    by_column[col_label] = [
+                        r
+                        for r in by_column[col_label]
+                        if str(r.get("symbol") or "") not in ema_panel_symbols
+                    ]
+                cand_rows = sort_candidates_by_stoch(cand_rows)
+                for col_label in list(by_column.keys()):
+                    by_column[col_label] = sort_candidates_by_stoch(
+                        by_column[col_label]
+                    )
+                columns = [
+                    {"label": label, "candidates": by_column[label]}
+                    for label in sorted(
+                        by_column.keys(),
+                        key=_stretch_col_sort_key,
+                        reverse=True,
+                    )
+                ]
         if config.em6_bybit_m15_volume_stair_enabled():
             with self._universe_lock:
                 vol_snap = list(self._volume_stair_candidates)

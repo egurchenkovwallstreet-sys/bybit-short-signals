@@ -10,6 +10,10 @@
 
 - Bybit для Sell не принимает profit-lock как `stopLoss` ниже mark (CASHCAT −101% ROE). Short BE+: `takeProfit` + `stopLoss` hard cap одним запросом; stop_guard проверяет TP; после ошибки BE+ — принудительный rearm hard SL.
 
+### 2026-12-11 — NB1 претенденты: без дублей с панелями EMA200 H1
+
+- Символ из панелей H1 slope не показывается в основном списке §2.1 (snapshot + UI).
+
 ### 2026-12-11 — EMA200 1h панели: без legacy M30 и мерцания
 
 - Фильтр `h1_ema200_slope5` на сервере и в UI; hold кэша только валидных строк на watch-scan; сброс списков в начале watch.

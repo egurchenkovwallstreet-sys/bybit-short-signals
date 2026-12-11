@@ -2726,14 +2726,42 @@
     bindChartClicks();
   }
 
+  function emaH1PanelSymbolSet(data) {
+    const syms = new Set();
+    for (const key of [
+      "m30_ema200_priority_short_candidates",
+      "m30_ema200_priority_long_candidates",
+    ]) {
+      for (const c of filterH1Ema200PanelRows(data[key] || [])) {
+        if (c?.symbol) syms.add(String(c.symbol));
+      }
+    }
+    return syms;
+  }
+
+  function excludeEmaPanelSymbolsFromNb1(cands, cols, emaSyms) {
+    if (!emaSyms || emaSyms.size === 0) {
+      return { cands, cols };
+    }
+    const drop = (c) => !emaSyms.has(String(c?.symbol || ""));
+    return {
+      cands: (cands || []).filter(drop),
+      cols: (cols || []).map((col) => ({
+        ...col,
+        candidates: (col.candidates || []).filter(drop),
+      })),
+    };
+  }
+
   function renderCandidates(data) {
     const grid = document.getElementById("em6b-candidates-grid");
     const table = document.getElementById("em6b-candidates");
     const candStatus = document.getElementById("em6b-cand-status");
     const s = data.summary || {};
     const watchScan = !!s.watch_scan_in_progress;
-    const cands = sortCandidatesByStoch(nwCandidates(data.candidates));
-    const cols = (data.candidate_columns || [])
+    const emaSyms = emaH1PanelSymbolSet(data);
+    let cands = sortCandidatesByStoch(nwCandidates(data.candidates));
+    let cols = (data.candidate_columns || [])
       .filter((col) => {
         const l = String(col.label || "");
         return /NW|STOCH|H1·|M15·|M30·/.test(l);
@@ -2742,6 +2770,7 @@
         ...col,
         candidates: sortCandidatesByStoch(col.candidates || []),
       }));
+    ({ cands, cols } = excludeEmaPanelSymbolsFromNb1(cands, cols, emaSyms));
     const statusText = candidateStatusText(s, cands, cols, watchScan);
     if (candStatus && candStatus.textContent !== statusText) {
       candStatus.textContent = statusText;
