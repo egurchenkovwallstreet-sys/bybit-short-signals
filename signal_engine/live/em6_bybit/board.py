@@ -1133,6 +1133,18 @@ def snapshot_shell_from_engine_cache(
         "opposite_candidate_columns": list(
             eng.get("opposite_candidate_columns") or []
         ),
+        "m30_ema200_priority_short_candidates": list(
+            eng.get("m30_ema200_priority_short_candidates") or []
+        ),
+        "m30_ema200_priority_short_candidate_columns": list(
+            eng.get("m30_ema200_priority_short_candidate_columns") or []
+        ),
+        "m30_ema200_priority_long_candidates": list(
+            eng.get("m30_ema200_priority_long_candidates") or []
+        ),
+        "m30_ema200_priority_long_candidate_columns": list(
+            eng.get("m30_ema200_priority_long_candidate_columns") or []
+        ),
         "h1_ema200_reclaim_long_candidates": list(
             eng.get("h1_ema200_reclaim_long_candidates") or []
         ),

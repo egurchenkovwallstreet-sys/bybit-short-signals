@@ -80,6 +80,10 @@
     "candidate_columns",
     "opposite_candidates",
     "opposite_candidate_columns",
+    "m30_ema200_priority_short_candidates",
+    "m30_ema200_priority_short_candidate_columns",
+    "m30_ema200_priority_long_candidates",
+    "m30_ema200_priority_long_candidate_columns",
     "h1_ema200_reclaim_long_candidates",
     "h1_ema200_reclaim_long_candidate_columns",
     "h1_ema200_reclaim_short_candidates",
@@ -1130,6 +1134,8 @@
       wm === "nb1_h1_ema200_slope" ||
       wm === "nb1_m30_ema200_slope" ||
       wm === "nb1_price_move_6h" ||
+      wm === "m30_ema200_priority" ||
+      ph === "m30_ema200_priority" ||
       wm === "m15_volume_stair" ||
       wm === "m15_amplitude" ||
       wm === "h1_ema200_reclaim" ||
@@ -2133,6 +2139,16 @@
     } else if (slope != null && slope !== "") {
       const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
       st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;
+    } else if (ej.watch_mode === "m30_ema200_priority") {
+      const sl = ej.m30_ema200_slope_3b_pct;
+      const crossH = ej.m30_ema200_price_cross_hours_ago;
+      const dist = ej.m30_dist_ema200_pct;
+      const sls = sl != null && sl !== "" ? ` наклон ${Number(sl).toFixed(2)}%` : "";
+      const ch =
+        crossH != null && crossH !== "" ? ` · кросс ${Number(crossH).toFixed(1)}h` : "";
+      const ds =
+        dist != null && dist !== "" ? ` · ${Number(dist).toFixed(2)}% от EMA200` : "";
+      st += ` · EMA200${sls}${ch}${ds}`;
     } else if (ej.watch_mode === "m15_volume_stair" && ej.vol_stair_bars) {
       const step = ej.vol_stair_step_pct != null ? ej.vol_stair_step_pct : 10;
       const ratio = ej.vol_stair_vol_ratio != null ? ` ×${Number(ej.vol_stair_vol_ratio).toFixed(2)}` : "";
@@ -2488,6 +2504,49 @@
         : [{ label: "EMA200 H1 ↓ · только SHORT", candidates: [] }];
     patchCandGridPanels(panels, grid);
     bindChartClicks();
+  }
+
+  function renderM30Ema200PriorityGrid(data, opts) {
+    const grid = document.getElementById(opts.gridId);
+    const status = document.getElementById(opts.statusId);
+    if (!grid) return;
+    const cols = (data[opts.colsKey] || []).map((col) => ({
+      ...col,
+      candidates: col.candidates || [],
+    }));
+    const n = (data[opts.listKey] || []).length;
+    const txt = n > 0 ? opts.foundLabel(n) : opts.emptyLabel;
+    if (status && status.textContent !== txt) status.textContent = txt;
+    const panels =
+      cols.length >= 1
+        ? cols
+        : [{ label: opts.fallbackLabel, candidates: [] }];
+    patchCandGridPanels(panels, grid);
+    bindChartClicks();
+  }
+
+  function renderM30Ema200PriorityShort(data) {
+    renderM30Ema200PriorityGrid(data, {
+      gridId: "em6b-m30-ema200-priority-short-grid",
+      statusId: "em6b-m30-ema200-priority-short-status",
+      colsKey: "m30_ema200_priority_short_candidate_columns",
+      listKey: "m30_ema200_priority_short_candidates",
+      fallbackLabel: "Приоритет ▼ short",
+      foundLabel: (n) => `Приоритет SHORT: ${n} символов`,
+      emptyLabel: "Нет монет с 1× кроссом вниз за 12ч в short-режиме",
+    });
+  }
+
+  function renderM30Ema200PriorityLong(data) {
+    renderM30Ema200PriorityGrid(data, {
+      gridId: "em6b-m30-ema200-priority-long-grid",
+      statusId: "em6b-m30-ema200-priority-long-status",
+      colsKey: "m30_ema200_priority_long_candidate_columns",
+      listKey: "m30_ema200_priority_long_candidates",
+      fallbackLabel: "Приоритет ▲ long",
+      foundLabel: (n) => `Приоритет LONG: ${n} символов`,
+      emptyLabel: "Нет монет с 1× кроссом вверх за 12ч в long-режиме",
+    });
   }
 
   function renderVolumeStairCandidates(data) {
@@ -3159,6 +3218,10 @@
   const TRADING_LIST_KEY_SET = new Set(TRADING_LIST_KEYS);
 
   const ENGINE_EXTRA_LIST_KEYS = [
+    "m30_ema200_priority_short_candidates",
+    "m30_ema200_priority_short_candidate_columns",
+    "m30_ema200_priority_long_candidates",
+    "m30_ema200_priority_long_candidate_columns",
     "h1_ema200_reclaim_long_candidates",
     "h1_ema200_reclaim_long_candidate_columns",
     "h1_ema200_reclaim_short_candidates",
@@ -3269,6 +3332,8 @@
       const renderKey = boardRenderKey(data);
       if (renderKey !== lastCandidatesRenderKey) {
         lastCandidatesRenderKey = renderKey;
+        renderM30Ema200PriorityShort(data);
+        renderM30Ema200PriorityLong(data);
         renderCandidates(data);
         scheduleEm6CandlePrefetch(data, { refreshStale: false });
       }
@@ -5548,6 +5613,8 @@
       s.watch_list_stale,
       (data?.candidate_columns || []).length,
       cand.length,
+      (data?.m30_ema200_priority_short_candidates || []).length,
+      (data?.m30_ema200_priority_long_candidates || []).length,
       (data?.volume_stair_candidates || []).length,
       (data?.h1_ema200_reclaim_long_candidates || []).length,
       (data?.h1_ema200_reclaim_short_candidates || []).length,
@@ -5590,6 +5657,8 @@
       const renderKey = boardRenderKey(lastData);
       if (renderKey !== lastCandidatesRenderKey) {
         lastCandidatesRenderKey = renderKey;
+        renderM30Ema200PriorityShort(lastData);
+        renderM30Ema200PriorityLong(lastData);
         renderCandidates(lastData);
       }
     });

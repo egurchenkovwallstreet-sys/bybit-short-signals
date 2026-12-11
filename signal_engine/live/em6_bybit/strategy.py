@@ -213,6 +213,8 @@ class Em6BybitStrategy:
     )
     _h1_ema200_reclaim_long: list[dict[str, Any]] = field(default_factory=list)
     _h1_ema200_reclaim_short: list[dict[str, Any]] = field(default_factory=list)
+    _m30_ema200_priority_short: list[dict[str, Any]] = field(default_factory=list)
+    _m30_ema200_priority_long: list[dict[str, Any]] = field(default_factory=list)
     _watch_scan_found: int = 0
     _watch_scan_universe: int = 0
     _watch_ranked: list[str] = field(default_factory=list)
@@ -3557,6 +3559,20 @@ class Em6BybitStrategy:
                                 self._amplitude_contract_candidates = amp_con
                         except Exception:
                             log.exception("em6 m15 amplitude scan")
+                    if config.em6_bybit_m30_ema200_priority_enabled():
+                        try:
+                            from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
+                                scan_m30_ema200_priority_universe,
+                            )
+
+                            pr_short, pr_long = scan_m30_ema200_priority_universe(
+                                client, now_ms=now_ms, symbols=sym_list
+                            )
+                            with self._universe_lock:
+                                self._m30_ema200_priority_short = pr_short
+                                self._m30_ema200_priority_long = pr_long
+                        except Exception:
+                            log.exception("em6 m30 ema200 priority scan")
                     if self._conn is not None:
                         self._persist_watch_snapshot(now_ms)
                     return
@@ -4877,6 +4893,10 @@ class Em6BybitStrategy:
         amplitude_expand_columns: list[dict[str, Any]] = []
         amplitude_contract_rows: list[dict[str, Any]] = []
         amplitude_contract_columns: list[dict[str, Any]] = []
+        m30_pri_short_rows: list[dict[str, Any]] = []
+        m30_pri_short_columns: list[dict[str, Any]] = []
+        m30_pri_long_rows: list[dict[str, Any]] = []
+        m30_pri_long_columns: list[dict[str, Any]] = []
         if (
             config.em6_bybit_use_nw_smoother()
             and config.em6_bybit_nb1_opposite_pretender_monitor_enabled()
@@ -4922,6 +4942,34 @@ class Em6BybitStrategy:
                     "label": "поз. SHORT · претенд. LONG",
                     "candidates": sort_candidates_by_stoch(short_pos),
                 },
+            ]
+        if config.em6_bybit_m30_ema200_priority_enabled():
+            with self._universe_lock:
+                ps = list(self._m30_ema200_priority_short)
+                pl = list(self._m30_ema200_priority_long)
+            for v in ps:
+                if self._skip_stale_candidate_view(v):
+                    continue
+                if v.get("symbol") in self.open_trades:
+                    continue
+                m30_pri_short_rows.append(v)
+            for v in pl:
+                if self._skip_stale_candidate_view(v):
+                    continue
+                if v.get("symbol") in self.open_trades:
+                    continue
+                m30_pri_long_rows.append(v)
+            m30_pri_short_columns = [
+                {
+                    "label": "M30 EMA200 · приоритет SHORT",
+                    "candidates": m30_pri_short_rows,
+                }
+            ]
+            m30_pri_long_columns = [
+                {
+                    "label": "M30 EMA200 · приоритет LONG",
+                    "candidates": m30_pri_long_rows,
+                }
             ]
         if config.em6_bybit_m15_volume_stair_enabled():
             with self._universe_lock:
@@ -5211,6 +5259,8 @@ class Em6BybitStrategy:
                     {r.get("symbol") for r in nb2_cand_rows if r.get("symbol")}
                 ),
                 "watch_count": len(cand_rows),
+                "m30_ema200_priority_short_count": len(m30_pri_short_rows),
+                "m30_ema200_priority_long_count": len(m30_pri_long_rows),
                 "volume_stair_count": len(volume_stair_rows),
                 "h1_ema200_reclaim_long_count": len(h1_reclaim_long_rows),
                 "h1_ema200_reclaim_short_count": len(h1_reclaim_short_rows),
@@ -5290,6 +5340,10 @@ class Em6BybitStrategy:
             "candidate_columns": columns,
             "opposite_candidates": opposite_rows,
             "opposite_candidate_columns": opposite_columns,
+            "m30_ema200_priority_short_candidates": m30_pri_short_rows,
+            "m30_ema200_priority_short_candidate_columns": m30_pri_short_columns,
+            "m30_ema200_priority_long_candidates": m30_pri_long_rows,
+            "m30_ema200_priority_long_candidate_columns": m30_pri_long_columns,
             "h1_ema200_reclaim_long_candidates": h1_reclaim_long_rows,
             "h1_ema200_reclaim_long_candidate_columns": h1_reclaim_long_columns,
             "h1_ema200_reclaim_short_candidates": h1_reclaim_short_rows,

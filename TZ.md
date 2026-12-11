@@ -63,7 +63,7 @@
 
 **Код:** `price_move_pretender.py`, `unified_watch.py`, `m30_ema20_entry_veto.py`.
 
-**UI претендентов:** только список **§2.1** (short/long). Доп. мониторинги (объём M15, амплитуда, H1 EMA200 reclaim, обратный претендент) **сняты с дашборда**; сканы выкл. дефолтом (`EM6_BYBIT_M15_VOLUME_STAIR_ENABLED`, `EM6_BYBIT_M15_AMPLITUDE_MONITOR_ENABLED`, `EM6_BYBIT_H1_EMA200_RECLAIM_MONITOR_ENABLED`, `EM6_BYBIT_NB1_OPPOSITE_PRETENDER_MONITOR_ENABLED` = **0**).
+**UI претендентов:** блоки **§2.1** (short/long NW) + **приоритет M30 EMA200** (отдельно SHORT и LONG, скролл): наклон EMA200 за **3** бара M30; стек EMA50/100/200 + цена; за **12ч** ровно **1** пересечение close и EMA50/EMA100 с EMA200 в сторону режима. Код: `m30_ema200_priority_watch.py`, `EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED` (дефолт **1**). Прочие мониторинги сняты с UI (дефолт **0**).
 
 **Вход NB1:** `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=1` (нужен ещё `EM6_BYBIT_TRADING=1`).
 

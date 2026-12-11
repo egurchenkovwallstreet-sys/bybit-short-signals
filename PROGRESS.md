@@ -10,6 +10,11 @@
 
 - Bybit для Sell не принимает profit-lock как `stopLoss` ниже mark (CASHCAT −101% ROE). Short BE+: `takeProfit` + `stopLoss` hard cap одним запросом; stop_guard проверяет TP; после ошибки BE+ — принудительный rearm hard SL.
 
+### 2026-12-11 — M30 EMA200: блоки приоритета SHORT/LONG на дашборде
+
+- `m30_ema200_priority_watch.py`: режим (slope 3b + стек 50/100/200) и приоритет (1 кросс close/50/100 vs 200 за 12h).
+- Скан на полном watch top-N; UI: два скролл-блока; `EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED=1`.
+
 ### 2026-12-11 — UI/скан: только претенденты NB1 (§2.1)
 
 - С дашборда убраны H1 reclaim, объём M15, амплитуда, обратный претендент; дефолты мониторингов **0**, refresh opposite не крутится на watch/entry.
