@@ -131,6 +131,22 @@ def _confirm_panel(
     return True
 
 
+def _close_regime_ok(
+    closes: list[float],
+    e200: list[float | None],
+    k: int,
+    *,
+    side: PanelSide,
+) -> bool:
+    if e200[k] is None:
+        return False
+    c = float(closes[k])
+    f200 = float(e200[k])
+    if side == "long":
+        return c < f200
+    return c > f200
+
+
 def _regime_days_ok(
     closes: list[float],
     e50: list[float | None],
@@ -142,19 +158,20 @@ def _regime_days_ok(
     side: PanelSide,
     regime_days: float,
 ) -> tuple[bool, int]:
+    """5d режим: только close относительно EMA200 (EMA50/100 не проверяем)."""
+    del e50, e100
     span_ms = int(max(1.0, regime_days) * _MS_DAY)
     period_end_idx = confirm_start_idx - 1
     if period_end_idx < 0:
         return False, 0
     period_end_ts = int(stamps[period_end_idx])
     period_start_ts = int(stamps[confirm_start_idx]) - span_ms
-    under = _strict_long_below if side == "long" else _strict_short_above
     n = 0
     for k in range(len(closes)):
         ts = int(stamps[k])
         if ts < period_start_ts or ts > period_end_ts:
             continue
-        if not under(closes, e50, e100, e200, k):
+        if not _close_regime_ok(closes, e200, k, side=side):
             return False, n
         n += 1
     min_bars = max(8, int(regime_days * 24 * 0.85))

@@ -37,12 +37,12 @@ class TestH1Ema200Panel(unittest.TestCase):
             _confirm_panel(closes, e50, e100, e200, n + 2, confirm_bars=3, side="long")
         )
 
-    def test_regime_all_below(self) -> None:
+    def test_regime_close_only_below(self) -> None:
         n = 20
         closes = [99.0] * n + [101.0, 101.0, 101.0]
         e200 = [100.0] * (n + 3)
-        e50 = [99.0] * (n + 3)
-        e100 = [99.0] * (n + 3)
+        e50 = [101.5] * (n + 3)
+        e100 = [101.5] * (n + 3)
         stamps = [i * 3_600_000 for i in range(n + 3)]
         ok, cnt = _regime_days_ok(
             closes,
