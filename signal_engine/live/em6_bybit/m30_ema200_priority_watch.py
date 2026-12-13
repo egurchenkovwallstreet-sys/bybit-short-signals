@@ -1,4 +1,4 @@
-"""Панели EMA200 H1: 5d режим → пробой за 3d → 3×1h (close+EMA50+EMA100) + наклон EMA200."""
+"""Панели EMA200 H1: 1d режим (close) → пробой за 3d → 3×1h close + наклон EMA200."""
 
 from __future__ import annotations
 

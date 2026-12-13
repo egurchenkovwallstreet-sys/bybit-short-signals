@@ -2237,7 +2237,7 @@
           : "";
       const rs =
         rg != null && hx != null
-          ? ` · 5d×${rg} · пробой ${hx}h`
+          ? ` · 1d×${rg} · пробой ${hx}h`
           : "";
       st += ` · EMA200 1h${sls}${ds}${rs}`;
     } else if (ej.watch_mode === "m15_volume_stair" && ej.vol_stair_bars) {
@@ -2626,7 +2626,7 @@
       listKey: "m30_ema200_priority_short_candidates",
       fallbackLabel: "EMA200 H1 ↓",
       foundLabel: (n) => `EMA200 H1 short-панель: ${n} символов`,
-      emptyLabel: "Нет short: 5d над EMA200 → пробой↓ за 3d, 3×1h, EMA200↓",
+      emptyLabel: "Нет short: 1d над EMA200 → пробой↓ за 3d, 3×1h, EMA200↓",
     });
   }
 
@@ -2638,7 +2638,7 @@
       listKey: "m30_ema200_priority_long_candidates",
       fallbackLabel: "EMA200 H1 ↑",
       foundLabel: (n) => `EMA200 H1 long-панель: ${n} символов`,
-      emptyLabel: "Нет long: 5d под EMA200 → пробой↑ за 3d, 3×1h, EMA200↑",
+      emptyLabel: "Нет long: 1d под EMA200 → пробой↑ за 3d, 3×1h, EMA200↑",
     });
   }
 
