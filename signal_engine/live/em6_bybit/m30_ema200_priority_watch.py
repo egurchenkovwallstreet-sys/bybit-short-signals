@@ -373,7 +373,7 @@ def _closed_h1_closes(
     closed = closed_bars(bars, H1_INTERVAL, now_ms)
     if len(closed) < EMA_LEN + 10:
         return None
-    return [b.close for b in closed], [b.ts for b in closed]
+    return [b.close for b in closed], [b.timestamp for b in closed]
 
 
 def scan_m30_ema200_priority_symbol_sides(
