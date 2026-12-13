@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-13 — UI: EMA200 H1 панели не затирались пустой колонкой при watch-scan
+
+- `boardListIsEmpty` для column keys; hold прежнего списка при `watch_scan_in_progress`.
+
 ### 2026-12-13 — Панели EMA200 H1: пробой+3×1h закреп в одном окне 3d
 
 - Не отдельный `confirm_fail` на последнем баре: ищем пару пробой → 3×close в `EM6_BYBIT_H1_EMA200_PANEL_BREAKOUT_DAYS`.

@@ -123,10 +123,25 @@
     ...H1_EMA200_PANEL_COL_KEYS,
   ]);
 
+  function boardListIsEmpty(key, arr) {
+    if (!Array.isArray(arr)) return true;
+    if (H1_EMA200_PANEL_COL_KEYS.has(key)) {
+      return !arr.some((col) => (col.candidates || []).length > 0);
+    }
+    return arr.length === 0;
+  }
+
   function isH1Ema200Slope5Candidate(c) {
     if (!c || typeof c !== "object") return false;
-    const ej =
-      c.entry_json && typeof c.entry_json === "object" ? c.entry_json : {};
+    let ej = c.entry_json;
+    if (typeof ej === "string") {
+      try {
+        ej = ej.trim() ? JSON.parse(ej) : {};
+      } catch {
+        ej = {};
+      }
+    }
+    if (!ej || typeof ej !== "object") ej = {};
     const phase = String(c.phase || "");
     const wm = ej.watch_mode;
     const hit =
@@ -323,8 +338,8 @@
   }
 
   function shouldHoldStableList(key, next, prev, summary) {
-    if (!Array.isArray(next) || next.length > 0) return false;
-    if (!Array.isArray(prev) || prev.length === 0) return false;
+    if (!boardListIsEmpty(key, next)) return false;
+    if (boardListIsEmpty(key, prev)) return false;
     if (key === "closed_trades" || key.endsWith("_closed_trades")) {
       return shouldHoldClosedTradesList(next, prev, summary);
     }
@@ -1128,11 +1143,11 @@
       if (!nextRaw) continue;
       const next = filterH1Ema200PanelPayload(key, nextRaw);
       const prev = boardListsStable[key];
-      if (next.length > 0) {
+      if (!boardListIsEmpty(key, next)) {
         boardListsStable[key] = next;
         out[key] = next;
       } else if (shouldHoldStableList(key, next, prev, summary)) {
-        if (Array.isArray(prev) && prev.length > 0) {
+        if (!boardListIsEmpty(key, prev)) {
           out[key] = filterH1Ema200PanelPayload(key, prev);
         }
       } else if (
@@ -3405,11 +3420,11 @@
       if (!Array.isArray(raw[key])) continue;
       const next = filterH1Ema200PanelPayload(key, raw[key]);
       const prev = boardListsStable[key];
-      if (next.length > 0) {
+      if (!boardListIsEmpty(key, next)) {
         data[key] = next;
         boardListsStable[key] = next;
       } else if (shouldHoldStableList(key, next, prev, rs)) {
-        if (Array.isArray(prev)) {
+        if (!boardListIsEmpty(key, prev)) {
           data[key] = filterH1Ema200PanelPayload(key, prev);
         }
       } else {
@@ -5738,8 +5753,10 @@
       s.watch_list_stale,
       (data?.candidate_columns || []).length,
       cand.length,
-      (data?.m30_ema200_priority_short_candidates || []).length,
-      (data?.m30_ema200_priority_long_candidates || []).length,
+      filterH1Ema200PanelRows(data?.m30_ema200_priority_short_candidates || [])
+        .length,
+      filterH1Ema200PanelRows(data?.m30_ema200_priority_long_candidates || [])
+        .length,
       (data?.volume_stair_candidates || []).length,
       (data?.h1_ema200_reclaim_long_candidates || []).length,
       (data?.h1_ema200_reclaim_short_candidates || []).length,
