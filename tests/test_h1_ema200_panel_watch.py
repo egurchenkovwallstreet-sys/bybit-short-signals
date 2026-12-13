@@ -6,7 +6,7 @@ from unittest import mock
 import config
 from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
     _confirm_panel,
-    _regime_days_ok,
+    _regime_before_cross,
 )
 
 
@@ -44,13 +44,11 @@ class TestH1Ema200Panel(unittest.TestCase):
         e50 = [101.5] * (n + 3)
         e100 = [101.5] * (n + 3)
         stamps = [i * 3_600_000 for i in range(n + 3)]
-        ok, cnt = _regime_days_ok(
+        cross_idx = n
+        ok, cnt = _regime_before_cross(
             closes,
-            e50,
-            e100,
             e200,
-            stamps,
-            confirm_start_idx=n,
+            cross_idx,
             side="long",
             regime_days=0.5,
         )

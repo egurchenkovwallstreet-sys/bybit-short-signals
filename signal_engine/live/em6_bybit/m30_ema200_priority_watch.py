@@ -147,35 +147,23 @@ def _close_regime_ok(
     return c > f200
 
 
-def _regime_days_ok(
+def _regime_before_cross(
     closes: list[float],
-    e50: list[float | None],
-    e100: list[float | None],
     e200: list[float | None],
-    stamps: list[int],
+    cross_idx: int,
     *,
-    confirm_start_idx: int,
     side: PanelSide,
     regime_days: float,
 ) -> tuple[bool, int]:
-    """5d режим: только close относительно EMA200 (EMA50/100 не проверяем)."""
-    del e50, e100
-    span_ms = int(max(1.0, regime_days) * _MS_DAY)
-    period_end_idx = confirm_start_idx - 1
-    if period_end_idx < 0:
+    """До пробоя: подряд regime_days только close по нужную сторону EMA200."""
+    need = max(8, int(regime_days * 24 * 0.85))
+    start = int(cross_idx) - need
+    if cross_idx < need or start < 0:
         return False, 0
-    period_end_ts = int(stamps[period_end_idx])
-    period_start_ts = int(stamps[confirm_start_idx]) - span_ms
-    n = 0
-    for k in range(len(closes)):
-        ts = int(stamps[k])
-        if ts < period_start_ts or ts > period_end_ts:
-            continue
+    for k in range(start, int(cross_idx)):
         if not _close_regime_ok(closes, e200, k, side=side):
-            return False, n
-        n += 1
-    min_bars = max(8, int(regime_days * 24 * 0.85))
-    return n >= min_bars, n
+            return False, k
+    return True, need
 
 
 def _cross_in_window(
@@ -187,9 +175,10 @@ def _cross_in_window(
     now_ms: int,
     breakout_ms: int,
     side: PanelSide,
-) -> tuple[bool, dict[str, Any]]:
+) -> tuple[bool, int, dict[str, Any]]:
     cutoff = int(now_ms) - int(breakout_ms)
     meta: dict[str, Any] = {"h1_panel_breakout_cutoff_ms": cutoff}
+    cross_idx = -1
     cross_ts = 0
     for k in range(1, i + 1):
         if int(stamps[k]) < cutoff:
@@ -204,19 +193,22 @@ def _cross_in_window(
         f1 = float(e1)
         if side == "long":
             if c0 <= f0 + 1e-12 and c1 > f1 + 1e-12:
+                cross_idx = k
                 cross_ts = int(stamps[k])
         elif c0 >= f0 - 1e-12 and c1 < f1 - 1e-12:
+            cross_idx = k
             cross_ts = int(stamps[k])
-    if cross_ts <= 0:
+    if cross_idx < 0:
         meta["h1_panel_reason"] = "no_cross_in_breakout_window"
-        return False, meta
+        return False, -1, meta
     meta.update(
         {
+            "h1_panel_cross_bar_index": cross_idx,
             "h1_panel_cross_bar_ts": cross_ts,
             "h1_panel_ms_since_cross": int(now_ms) - cross_ts,
         }
     )
-    return True, meta
+    return True, cross_idx, meta
 
 
 def evaluate_h1_ema200_panel(
@@ -273,6 +265,35 @@ def evaluate_h1_ema200_panel(
         }
     )
 
+    if not _confirm_panel(closes, e50, e100, e200, i, confirm_bars=confirm, side=side):
+        meta["h1_panel_reason"] = "confirm_fail"
+        return meta
+
+    ok_x, cross_idx, x_meta = _cross_in_window(
+        closes,
+        e200,
+        stamps,
+        i,
+        now_ms=now_ms,
+        breakout_ms=breakout_ms,
+        side=side,
+    )
+    meta.update(x_meta)
+    if not ok_x or cross_idx < 0:
+        return meta
+
+    ok_days, n_regime = _regime_before_cross(
+        closes,
+        e200,
+        cross_idx,
+        side=side,
+        regime_days=regime_days,
+    )
+    meta["h1_panel_regime_bars"] = n_regime
+    if not ok_days:
+        meta["h1_panel_reason"] = "regime_days_fail"
+        return meta
+
     if side == "long":
         if slope < min_slope - 1e-12:
             meta["h1_panel_reason"] = "ema200_slope_not_up"
@@ -283,39 +304,6 @@ def evaluate_h1_ema200_panel(
             meta["h1_panel_reason"] = "ema200_slope_not_down"
             return meta
         meta["h1_ema200_slope_trend"] = "down"
-
-    if not _confirm_panel(closes, e50, e100, e200, i, confirm_bars=confirm, side=side):
-        meta["h1_panel_reason"] = "confirm_fail"
-        return meta
-
-    confirm_start = i - confirm + 1
-    ok_days, n_regime = _regime_days_ok(
-        closes,
-        e50,
-        e100,
-        e200,
-        stamps,
-        confirm_start_idx=confirm_start,
-        side=side,
-        regime_days=regime_days,
-    )
-    meta["h1_panel_regime_bars"] = n_regime
-    if not ok_days:
-        meta["h1_panel_reason"] = "regime_days_fail"
-        return meta
-
-    ok_x, x_meta = _cross_in_window(
-        closes,
-        e200,
-        stamps,
-        i,
-        now_ms=now_ms,
-        breakout_ms=breakout_ms,
-        side=side,
-    )
-    meta.update(x_meta)
-    if not ok_x:
-        return meta
 
     meta["h1_panel_reason"] = "ok"
     meta["h1_ema200_panel_hit"] = True
