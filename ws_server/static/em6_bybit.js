@@ -1207,6 +1207,8 @@
       wm === "nb1_h1_ema200_slope" ||
       wm === "nb1_m30_ema200_slope" ||
       wm === "nb1_price_move_6h" ||
+      wm === "h1_ema200_panel" ||
+      ph === "h1_ema200_panel" ||
       wm === "h1_ema200_slope5" ||
       ph === "h1_ema200_slope5" ||
       wm === "m30_ema200_priority" ||
