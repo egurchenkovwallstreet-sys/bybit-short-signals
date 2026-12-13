@@ -3470,7 +3470,12 @@
       }
       renderSummary(data);
       const renderKey = boardRenderKey(data);
-      if (renderKey !== lastCandidatesRenderKey) {
+      const emaPanelsDirty =
+        Array.isArray(raw.m30_ema200_priority_long_candidates) ||
+        Array.isArray(raw.m30_ema200_priority_short_candidates) ||
+        Array.isArray(raw.m30_ema200_priority_long_candidate_columns) ||
+        Array.isArray(raw.m30_ema200_priority_short_candidate_columns);
+      if (renderKey !== lastCandidatesRenderKey || emaPanelsDirty) {
         lastCandidatesRenderKey = renderKey;
         renderM30Ema200PriorityShort(data);
         renderM30Ema200PriorityLong(data);

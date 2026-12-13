@@ -31,6 +31,12 @@ _last_open_refresh_at: float = 0.0
 _ENGINE_LIST_KEYS = (
     "candidates",
     "candidate_columns",
+    "opposite_candidates",
+    "opposite_candidate_columns",
+    "m30_ema200_priority_short_candidates",
+    "m30_ema200_priority_short_candidate_columns",
+    "m30_ema200_priority_long_candidates",
+    "m30_ema200_priority_long_candidate_columns",
     "volume_stair_candidates",
     "volume_stair_candidate_columns",
     "h1_ema200_reclaim_long_candidates",
