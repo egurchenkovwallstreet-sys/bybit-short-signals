@@ -112,21 +112,22 @@ def _strict_short_above(
     return c > f200 and f50 > f200 and f100 > f200
 
 
-def _confirm_panel(
+def _confirm_close_panel(
     closes: list[float],
-    e50: list[float | None],
-    e100: list[float | None],
     e200: list[float | None],
     i: int,
     *,
     confirm_bars: int,
     side: PanelSide,
 ) -> bool:
+    """3×1h закрепление: только close относительно EMA200."""
     if i < confirm_bars - 1:
         return False
-    chk = _strict_long_above if side == "long" else _strict_short_below
     for k in range(i - confirm_bars + 1, i + 1):
-        if not chk(closes, e50, e100, e200, k):
+        if side == "long":
+            if e200[k] is None or float(closes[k]) <= float(e200[k]) + 1e-12:
+                return False
+        elif e200[k] is None or float(closes[k]) >= float(e200[k]) - 1e-12:
             return False
     return True
 
@@ -265,7 +266,9 @@ def evaluate_h1_ema200_panel(
         }
     )
 
-    if not _confirm_panel(closes, e50, e100, e200, i, confirm_bars=confirm, side=side):
+    if not _confirm_close_panel(
+        closes, e200, i, confirm_bars=confirm, side=side
+    ):
         meta["h1_panel_reason"] = "confirm_fail"
         return meta
 

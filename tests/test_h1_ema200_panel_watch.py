@@ -5,7 +5,7 @@ from unittest import mock
 
 import config
 from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
-    _confirm_panel,
+    _confirm_close_panel,
     _regime_before_cross,
 )
 
@@ -27,14 +27,12 @@ class TestH1Ema200Panel(unittest.TestCase):
         for p in (self._ms, self._m, self._s, self._c, self._b, self._p):
             p.stop()
 
-    def test_confirm_three_all_above(self) -> None:
+    def test_confirm_three_close_above(self) -> None:
         n = 30
         closes = [98.0] * n + [101.0, 101.5, 102.0]
         e200 = [100.0] * (n + 3)
-        e50 = [99.0] * n + [101.0, 101.2, 101.5]
-        e100 = [99.5] * n + [101.1, 101.3, 101.6]
         self.assertTrue(
-            _confirm_panel(closes, e50, e100, e200, n + 2, confirm_bars=3, side="long")
+            _confirm_close_panel(closes, e200, n + 2, confirm_bars=3, side="long")
         )
 
     def test_regime_close_only_below(self) -> None:
