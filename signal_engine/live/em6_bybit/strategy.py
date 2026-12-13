@@ -1375,6 +1375,34 @@ class Em6BybitStrategy:
             return False
         return max_roe + 1e-6 < config.em6_bybit_smoother_trail_arm_roe()
 
+    def _infer_journal_exit_reason(self, live: LiveOpen | None, row: dict[str, Any]) -> str:
+        """Причина закрытия для журнала (NW smoother), без дефолтного trailing_stop."""
+        if not config.em6_bybit_use_nw_smoother():
+            return "trailing_stop"
+        side = str(live.side if live else row.get("side") or "")
+        max_roe = float(
+            self._max_roe(live) if live else row.get("max_roe") or 0.0
+        )
+        trail_arm = config.em6_bybit_smoother_trail_arm_roe()
+        be_arm = config.em6_bybit_be_plus_arm_roe()
+        be_plus = bool(live.be_plus_armed) if live else False
+        if not be_plus:
+            ej_raw = (live.entry_json if live else None) or row.get("entry_json")
+            if isinstance(ej_raw, dict):
+                be_plus = bool(ej_raw.get("be_plus_armed"))
+            elif isinstance(ej_raw, str) and ej_raw:
+                try:
+                    import json
+
+                    be_plus = bool(json.loads(ej_raw).get("be_plus_armed"))
+                except json.JSONDecodeError:
+                    pass
+        if max_roe + 1e-6 >= trail_arm:
+            return "trailing_stop"
+        if be_plus and max_roe + 1e-6 >= be_arm:
+            return "be_plus_tp" if side == "short" else "be_plus_sl"
+        return "initial_stop"
+
     def _exchange_sl_weaker_than_be_plus_floor(
         self,
         live: LiveOpen,
@@ -2502,7 +2530,8 @@ class Em6BybitStrategy:
                     "symbol": sym,
                     "entry_order_id": live.entry_order_id,
                 }
-                self._finalize_closed(sym, row, reason="trailing_stop")
+                reason = self._infer_journal_exit_reason(live, row)
+                self._finalize_closed(sym, row, reason=reason)
 
     def _sync_closed_journal_from_exchange(self) -> None:
         from signal_engine.live.em6_bybit.closed_sync import (

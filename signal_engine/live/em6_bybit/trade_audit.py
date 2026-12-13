@@ -100,6 +100,8 @@ def format_exit_reason(code: str | None) -> str:
         return "—"
     labels = {
         "trailing_stop": "трейл ROE",
+        "be_plus_sl": "BE+ SL",
+        "be_plus_tp": "BE+ TP (шорт)",
         "initial_stop": "начальный стоп",
         "stoch_trail": "стох-трейл M15",
         "nw_flip": "разворот NW",

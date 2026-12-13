@@ -566,13 +566,15 @@ class Em6BybitBroker:
         take_profit: float,
         ref_price: float,
     ) -> float:
-        """Bybit: TP для long выше mark, для short ниже."""
+        """Bybit: long TP выше mark; short — ниже mark, кроме BE+ (пол выше mark → выход на откате)."""
         if ref_price <= 0 or take_profit <= 0:
             return take_profit
         _, tick = self._instrument(symbol)
         buffer = tick * 2
         if side == "long":
             return max(take_profit, ref_price + buffer)
+        if take_profit > ref_price + buffer:
+            return take_profit
         return min(take_profit, ref_price - buffer)
 
     def clamp_stop_for_exchange(
