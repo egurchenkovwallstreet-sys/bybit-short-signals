@@ -3540,10 +3540,6 @@ class Em6BybitStrategy:
                         n_sym,
                         batch_sz,
                     )
-                    if config.em6_bybit_m30_ema200_priority_enabled():
-                        with self._universe_lock:
-                            self._m30_ema200_priority_short = []
-                            self._m30_ema200_priority_long = []
                     for i in range(0, n_sym, batch_sz):
                         chunk = sym_list[i : i + batch_sz]
                         with self._universe_lock:
@@ -5002,13 +4998,13 @@ class Em6BybitStrategy:
                 m30_pri_long_rows.append(v)
             m30_pri_short_columns = [
                 {
-                    "label": "EMA200 H1 ↓ ≥1% за 5h",
+                    "label": "EMA200 H1 ↓ · 5d сверху → пробой 3d · 3×1h",
                     "candidates": m30_pri_short_rows,
                 }
             ]
             m30_pri_long_columns = [
                 {
-                    "label": "EMA200 H1 ↑ ≥1% за 5h",
+                    "label": "EMA200 H1 ↑ · 5d снизу → пробой 3d · 3×1h",
                     "candidates": m30_pri_long_rows,
                 }
             ]

@@ -127,11 +127,18 @@
     if (!c || typeof c !== "object") return false;
     const ej =
       c.entry_json && typeof c.entry_json === "object" ? c.entry_json : {};
-    return (
-      String(c.phase || "") === "h1_ema200_slope5" &&
-      ej.watch_mode === "h1_ema200_slope5" &&
-      ej.h1_ema200_slope_hit === true
-    );
+    const phase = String(c.phase || "");
+    const wm = ej.watch_mode;
+    const hit =
+      ej.h1_ema200_panel_hit === true || ej.h1_ema200_slope_hit === true;
+    if (
+      (phase === "h1_ema200_panel" || phase === "h1_ema200_slope5") &&
+      (wm === "h1_ema200_panel" || wm === "h1_ema200_slope5") &&
+      hit
+    ) {
+      return true;
+    }
+    return false;
   }
 
   function filterH1Ema200PanelRows(rows) {
@@ -2208,19 +2215,29 @@
       const tf = ej.m30_ema200_slope_pct != null ? "M30" : "H1";
       st = ` · ${tf} EMA200 Δ ${Number(slope).toFixed(2)}%`;
     } else if (
+      ej.watch_mode === "h1_ema200_panel" ||
       ej.watch_mode === "h1_ema200_slope5" ||
       ej.watch_mode === "m30_ema200_priority"
     ) {
       const sl = ej.h1_ema200_slope5_pct ?? ej.m30_ema200_slope_3b_pct;
       const dist = ej.h1_dist_ema200_pct ?? ej.m30_dist_ema200_pct;
       const bars = ej.h1_ema200_slope_bars ?? 5;
+      const rg = ej.h1_panel_regime_bars ?? ej.h1_reclaim_regime_bars;
+      const hx =
+        ej.h1_panel_ms_since_cross != null
+          ? Math.round(Number(ej.h1_panel_ms_since_cross) / 3600000)
+          : null;
       const sls =
         sl != null && sl !== "" ? ` Δ${Number(sl).toFixed(2)}%/${bars}h` : "";
       const ds =
         dist != null && dist !== ""
           ? ` · цена ${Number(dist).toFixed(2)}% vs EMA200`
           : "";
-      st += ` · EMA200 1h${sls}${ds}`;
+      const rs =
+        rg != null && hx != null
+          ? ` · 5d×${rg} · пробой ${hx}h`
+          : "";
+      st += ` · EMA200 1h${sls}${ds}${rs}`;
     } else if (ej.watch_mode === "m15_volume_stair" && ej.vol_stair_bars) {
       const step = ej.vol_stair_step_pct != null ? ej.vol_stair_step_pct : 10;
       const ratio = ej.vol_stair_vol_ratio != null ? ` ×${Number(ej.vol_stair_vol_ratio).toFixed(2)}` : "";
@@ -2606,8 +2623,8 @@
       colsKey: "m30_ema200_priority_short_candidate_columns",
       listKey: "m30_ema200_priority_short_candidates",
       fallbackLabel: "EMA200 H1 ↓",
-      foundLabel: (n) => `EMA200 H1 падает: ${n} символов`,
-      emptyLabel: "Нет монет с падением EMA200 ≥1% за 5×1h",
+      foundLabel: (n) => `EMA200 H1 short-панель: ${n} символов`,
+      emptyLabel: "Нет short: 5d над EMA200 → пробой↓ за 3d, 3×1h, EMA200↓",
     });
   }
 
@@ -2618,8 +2635,8 @@
       colsKey: "m30_ema200_priority_long_candidate_columns",
       listKey: "m30_ema200_priority_long_candidates",
       fallbackLabel: "EMA200 H1 ↑",
-      foundLabel: (n) => `EMA200 H1 растёт: ${n} символов`,
-      emptyLabel: "Нет монет с ростом EMA200 ≥1% за 5×1h",
+      foundLabel: (n) => `EMA200 H1 long-панель: ${n} символов`,
+      emptyLabel: "Нет long: 5d под EMA200 → пробой↑ за 3d, 3×1h, EMA200↑",
     });
   }
 
