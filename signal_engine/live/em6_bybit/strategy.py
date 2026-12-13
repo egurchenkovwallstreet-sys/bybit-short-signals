@@ -4998,13 +4998,13 @@ class Em6BybitStrategy:
                 m30_pri_long_rows.append(v)
             m30_pri_short_columns = [
                 {
-                    "label": "EMA200 H1 ↓ · 3d close сверху → пробой 3d · 3×1h",
+                    "label": "EMA200 4h ↓ · 2d зона 50/100 над 200 → вход за 2d",
                     "candidates": m30_pri_short_rows,
                 }
             ]
             m30_pri_long_columns = [
                 {
-                    "label": "EMA200 H1 ↑ · 3d close снизу → пробой 3d · 3×1h",
+                    "label": "EMA200 4h ↑ · 2d зона 50/100 под 200 → вход за 2d",
                     "candidates": m30_pri_long_rows,
                 }
             ]

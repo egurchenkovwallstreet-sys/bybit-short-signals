@@ -6,6 +6,8 @@
 
 ---
 
+### 2026-12-13 — Панели EMA200: 4h зоны EMA50/100 vs 200, окна 2d
+
 ### 2026-12-13 — UI: EMA200 панели в REST overlay из Redis
 
 - `ws_server/em6_bybit.py`: `m30_ema200_priority_*` в `_ENGINE_LIST_KEYS` (раньше не попадали в dashboard tick / WS overlay).

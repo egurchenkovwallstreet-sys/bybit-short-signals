@@ -1,4 +1,4 @@
-"""Панели EMA200 H1: 3d режим (close) → пробой за 3d → 3×1h close + наклон EMA200."""
+"""Панели EMA200: 4h EMA50/100 vs EMA200, переход в зону за 2d, до этого 2d в противоположной."""
 
 from __future__ import annotations
 
@@ -15,279 +15,90 @@ from signal_engine.swing_highs import closed_bars
 
 log = logging.getLogger(__name__)
 
-H1_INTERVAL = "60"
+H4_INTERVAL = "240"
+_BARS_PER_DAY_4H = 6
 EMA_LEN = 200
 EMA_MID = 50
 EMA_FAST = 100
-_MS_DAY = 86_400_000
 
 PanelSide = Literal["long", "short"]
 
 
-def ema200_slope_over_bars_pct(
-    ema200: list[float | None],
-    i: int,
-    *,
-    bars: int,
-) -> float | None:
-    j = i - int(bars)
-    if j < 0 or i >= len(ema200):
-        return None
-    e0 = ema200[j]
-    e1 = ema200[i]
-    if e0 is None or e1 is None or abs(float(e0)) < 1e-12:
-        return None
-    return (float(e1) - float(e0)) / abs(float(e0)) * 100.0
-
-
-def _strict_long_above(
-    closes: list[float],
+def _side_zone(
     e50: list[float | None],
     e100: list[float | None],
-    e200: list[float | None],
-    k: int,
-) -> bool:
-    if e50[k] is None or e100[k] is None or e200[k] is None:
-        return False
-    c, f50, f100, f200 = (
-        float(closes[k]),
-        float(e50[k]),
-        float(e100[k]),
-        float(e200[k]),
-    )
-    return c > f200 and f50 > f200 and f100 > f200
-
-
-def _strict_short_below(
-    closes: list[float],
-    e50: list[float | None],
-    e100: list[float | None],
-    e200: list[float | None],
-    k: int,
-) -> bool:
-    if e50[k] is None or e100[k] is None or e200[k] is None:
-        return False
-    c, f50, f100, f200 = (
-        float(closes[k]),
-        float(e50[k]),
-        float(e100[k]),
-        float(e200[k]),
-    )
-    return c < f200 and f50 < f200 and f100 < f200
-
-
-def _strict_long_below(
-    closes: list[float],
-    e50: list[float | None],
-    e100: list[float | None],
-    e200: list[float | None],
-    k: int,
-) -> bool:
-    if e50[k] is None or e100[k] is None or e200[k] is None:
-        return False
-    c, f50, f100, f200 = (
-        float(closes[k]),
-        float(e50[k]),
-        float(e100[k]),
-        float(e200[k]),
-    )
-    return c < f200 and f50 < f200 and f100 < f200
-
-
-def _strict_short_above(
-    closes: list[float],
-    e50: list[float | None],
-    e100: list[float | None],
-    e200: list[float | None],
-    k: int,
-) -> bool:
-    if e50[k] is None or e100[k] is None or e200[k] is None:
-        return False
-    c, f50, f100, f200 = (
-        float(closes[k]),
-        float(e50[k]),
-        float(e100[k]),
-        float(e200[k]),
-    )
-    return c > f200 and f50 > f200 and f100 > f200
-
-
-def _confirm_close_panel(
-    closes: list[float],
-    e200: list[float | None],
-    i: int,
-    *,
-    confirm_bars: int,
-    side: PanelSide,
-) -> bool:
-    """3×1h закрепление: только close относительно EMA200."""
-    if i < confirm_bars - 1:
-        return False
-    for k in range(i - confirm_bars + 1, i + 1):
-        if side == "long":
-            if e200[k] is None or float(closes[k]) <= float(e200[k]) + 1e-12:
-                return False
-        elif e200[k] is None or float(closes[k]) >= float(e200[k]) - 1e-12:
-            return False
-    return True
-
-
-def _close_regime_ok(
-    closes: list[float],
     e200: list[float | None],
     k: int,
     *,
     side: PanelSide,
 ) -> bool:
-    if e200[k] is None:
+    if e50[k] is None or e100[k] is None or e200[k] is None:
         return False
-    c = float(closes[k])
-    f200 = float(e200[k])
+    f50, f100, f200 = float(e50[k]), float(e100[k]), float(e200[k])
     if side == "long":
-        return c < f200
-    return c > f200
+        return f50 > f200 + 1e-12 and f100 > f200 + 1e-12
+    return f50 < f200 - 1e-12 and f100 < f200 - 1e-12
 
 
-def _regime_before_cross(
-    closes: list[float],
+def _opposite_side(side: PanelSide) -> PanelSide:
+    return "short" if side == "long" else "long"
+
+
+def _regime_bars_before_transition(
+    e50: list[float | None],
+    e100: list[float | None],
     e200: list[float | None],
-    cross_idx: int,
+    trans_idx: int,
     *,
     side: PanelSide,
     regime_days: float,
 ) -> tuple[bool, int]:
-    """До пробоя: подряд regime_days только close по нужную сторону EMA200."""
-    need = max(8, int(regime_days * 24 * 0.85))
-    start = int(cross_idx) - need
-    if cross_idx < need or start < 0:
+    """До перехода: подряд regime_days в противоположной зоне (EMA50/100 vs EMA200)."""
+    need = max(4, int(regime_days * _BARS_PER_DAY_4H * 0.85))
+    start = int(trans_idx) - need
+    if trans_idx < need or start < 0:
         return False, 0
-    for k in range(start, int(cross_idx)):
-        if not _close_regime_ok(closes, e200, k, side=side):
+    opp = _opposite_side(side)
+    for k in range(start, int(trans_idx)):
+        if not _side_zone(e50, e100, e200, k, side=opp):
             return False, k
     return True, need
 
 
-def _is_ema200_cross_bar(
-    closes: list[float],
-    e200: list[float | None],
-    k: int,
-    *,
-    side: PanelSide,
-) -> bool:
-    if k < 1:
-        return False
-    e0 = e200[k - 1]
-    e1 = e200[k]
-    if e0 is None or e1 is None:
-        return False
-    c0 = float(closes[k - 1])
-    c1 = float(closes[k])
-    f0 = float(e0)
-    f1 = float(e1)
-    if side == "long":
-        return c0 <= f0 + 1e-12 and c1 > f1 + 1e-12
-    return c0 >= f0 - 1e-12 and c1 < f1 - 1e-12
-
-
-def _last_cross_index(
-    closes: list[float],
-    e200: list[float | None],
-    stamps: list[int],
-    *,
-    upto_index: int,
-    cutoff_ms: int,
-    side: PanelSide,
-) -> int:
-    cross_idx = -1
-    for k in range(1, int(upto_index) + 1):
-        if int(stamps[k]) < int(cutoff_ms):
-            continue
-        if _is_ema200_cross_bar(closes, e200, k, side=side):
-            cross_idx = k
-    return cross_idx
-
-
-def _cross_and_confirm_in_window(
-    closes: list[float],
+def _last_zone_entry_in_window(
+    e50: list[float | None],
+    e100: list[float | None],
     e200: list[float | None],
     stamps: list[int],
     i: int,
     *,
     now_ms: int,
-    breakout_ms: int,
-    confirm_bars: int,
-    side: PanelSide,
-) -> tuple[bool, int, int, dict[str, Any]]:
-    """Пробой и 3×1h закреп — одно событие внутри окна breakout (не «сейчас» отдельно)."""
-    cutoff = int(now_ms) - int(breakout_ms)
-    meta: dict[str, Any] = {"h1_panel_breakout_cutoff_ms": cutoff}
-    confirm = max(1, int(confirm_bars))
-
-    for end_idx in range(int(i), confirm - 2, -1):
-        if int(stamps[end_idx]) < cutoff:
-            break
-        if not _confirm_close_panel(
-            closes, e200, end_idx, confirm_bars=confirm, side=side
-        ):
-            continue
-        start_confirm = end_idx - confirm + 1
-        if start_confirm < 1 or int(stamps[start_confirm]) < cutoff:
-            continue
-        cross_idx = _last_cross_index(
-            closes,
-            e200,
-            stamps,
-            upto_index=start_confirm,
-            cutoff_ms=cutoff,
-            side=side,
-        )
-        if cross_idx < 0:
-            continue
-        cross_ts = int(stamps[cross_idx])
-        meta.update(
-            {
-                "h1_panel_cross_bar_index": cross_idx,
-                "h1_panel_cross_bar_ts": cross_ts,
-                "h1_panel_ms_since_cross": int(now_ms) - cross_ts,
-                "h1_panel_confirm_end_index": end_idx,
-                "h1_panel_confirm_end_ts": int(stamps[end_idx]),
-                "h1_panel_confirm_start_ts": int(stamps[start_confirm]),
-            }
-        )
-        return True, cross_idx, end_idx, meta
-
-    meta["h1_panel_reason"] = "no_cross_confirm_in_breakout_window"
-    return False, -1, -1, meta
-
-
-def _cross_in_window(
-    closes: list[float],
-    e200: list[float | None],
-    stamps: list[int],
-    i: int,
-    *,
-    now_ms: int,
-    breakout_ms: int,
+    window_ms: int,
     side: PanelSide,
 ) -> tuple[bool, int, dict[str, Any]]:
-    """Legacy helper: только пробой в окне (диагностика)."""
-    cutoff = int(now_ms) - int(breakout_ms)
-    cross_idx = _last_cross_index(
-        closes, e200, stamps, upto_index=i, cutoff_ms=cutoff, side=side
-    )
+    cutoff = int(now_ms) - int(window_ms)
     meta: dict[str, Any] = {"h1_panel_breakout_cutoff_ms": cutoff}
-    if cross_idx < 0:
-        meta["h1_panel_reason"] = "no_cross_in_breakout_window"
+    trans_idx = -1
+    for k in range(1, int(i) + 1):
+        if int(stamps[k]) < cutoff:
+            continue
+        if _side_zone(e50, e100, e200, k, side=side) and not _side_zone(
+            e50, e100, e200, k - 1, side=side
+        ):
+            trans_idx = k
+    if trans_idx < 0:
+        meta["h1_panel_reason"] = "no_zone_entry_in_window"
         return False, -1, meta
-    cross_ts = int(stamps[cross_idx])
+    trans_ts = int(stamps[trans_idx])
     meta.update(
         {
-            "h1_panel_cross_bar_index": cross_idx,
-            "h1_panel_cross_bar_ts": cross_ts,
-            "h1_panel_ms_since_cross": int(now_ms) - cross_ts,
+            "h1_panel_cross_bar_index": trans_idx,
+            "h1_panel_cross_bar_ts": trans_ts,
+            "h1_panel_ms_since_cross": int(now_ms) - trans_ts,
+            "h4_ema_zone_entry_ts": trans_ts,
         }
     )
-    return True, cross_idx, meta
+    return True, trans_idx, meta
 
 
 def evaluate_h1_ema200_panel(
@@ -299,26 +110,21 @@ def evaluate_h1_ema200_panel(
     side: PanelSide,
 ) -> dict[str, Any]:
     regime_days = config.em6_bybit_h1_ema200_panel_regime_days()
-    confirm = config.em6_bybit_h1_ema200_panel_confirm_bars()
     breakout_ms = config.em6_bybit_h1_ema200_panel_breakout_ms()
-    slope_bars = config.em6_bybit_h1_ema200_slope5_bars()
-    min_slope = config.em6_bybit_h1_ema200_slope5_min_pct()
-    max_slope = config.em6_bybit_h1_ema200_slope5_max_pct()
     i = bar_index
     meta: dict[str, Any] = {
         "watch_mode": "h1_ema200_panel",
         "h1_panel_side": side,
         "h1_panel_regime_days": regime_days,
         "h1_panel_breakout_days": config.em6_bybit_h1_ema200_panel_breakout_days(),
-        "h1_panel_confirm_bars": confirm,
-        "h1_ema200_slope_interval": H1_INTERVAL,
-        "h1_ema200_slope_bars": slope_bars,
-        "h1_ema200_slope_min_pct": min_slope,
-        "h1_ema200_slope_max_pct": max_slope,
+        "h4_ema_panel_interval": H4_INTERVAL,
         "h1_ema200_panel_hit": False,
     }
-    need = EMA_LEN + int((regime_days + config.em6_bybit_h1_ema200_panel_breakout_days()) * 24) + confirm + 8
-    if len(closes) < need or i < EMA_LEN + confirm:
+    need = EMA_LEN + int(
+        (regime_days + config.em6_bybit_h1_ema200_panel_breakout_days())
+        * _BARS_PER_DAY_4H
+    ) + 8
+    if len(closes) < need or i < EMA_LEN + 2:
         meta["h1_panel_reason"] = "warmup"
         return meta
 
@@ -329,15 +135,14 @@ def evaluate_h1_ema200_panel(
         meta["h1_panel_reason"] = "ema_warmup"
         return meta
 
-    slope = ema200_slope_over_bars_pct(e200, i, bars=slope_bars)
-    if slope is None:
-        meta["h1_panel_reason"] = "slope_warmup"
-        return meta
-    meta["h1_ema200_slope5_pct"] = round(slope, 4)
     c = float(closes[i])
     e200v = float(e200[i])
     meta.update(
         {
+            "h4_close": round(c, 8),
+            "h4_ema200": round(e200v, 8),
+            "h4_ema50": round(float(e50[i]), 8),
+            "h4_ema100": round(float(e100[i]), 8),
             "h1_close": round(c, 8),
             "h1_ema200": round(e200v, 8),
             "h1_ema50": round(float(e50[i]), 8),
@@ -346,48 +151,24 @@ def evaluate_h1_ema200_panel(
         }
     )
 
-    ok_x, cross_idx, _confirm_end, x_meta = _cross_and_confirm_in_window(
-        closes,
-        e200,
-        stamps,
-        i,
-        now_ms=now_ms,
-        breakout_ms=breakout_ms,
-        confirm_bars=confirm,
-        side=side,
-    )
-    meta.update(x_meta)
-    if not ok_x or cross_idx < 0:
+    if not _side_zone(e50, e100, e200, i, side=side):
+        meta["h1_panel_reason"] = "not_in_side_zone_now"
         return meta
 
-    ok_days, n_regime = _regime_before_cross(
-        closes,
-        e200,
-        cross_idx,
-        side=side,
-        regime_days=regime_days,
+    ok_t, trans_idx, t_meta = _last_zone_entry_in_window(
+        e50, e100, e200, stamps, i, now_ms=now_ms, window_ms=breakout_ms, side=side
+    )
+    meta.update(t_meta)
+    if not ok_t or trans_idx < 0:
+        return meta
+
+    ok_days, n_regime = _regime_bars_before_transition(
+        e50, e100, e200, trans_idx, side=side, regime_days=regime_days
     )
     meta["h1_panel_regime_bars"] = n_regime
     if not ok_days:
         meta["h1_panel_reason"] = "regime_days_fail"
         return meta
-
-    if side == "long":
-        if slope < min_slope - 1e-12:
-            meta["h1_panel_reason"] = "ema200_slope_not_up"
-            return meta
-        if slope > max_slope + 1e-12:
-            meta["h1_panel_reason"] = "ema200_slope_too_steep"
-            return meta
-        meta["h1_ema200_slope_trend"] = "up"
-    else:
-        if slope > -min_slope + 1e-12:
-            meta["h1_panel_reason"] = "ema200_slope_not_down"
-            return meta
-        if slope < -max_slope - 1e-12:
-            meta["h1_panel_reason"] = "ema200_slope_too_steep"
-            return meta
-        meta["h1_ema200_slope_trend"] = "down"
 
     meta["h1_panel_reason"] = "ok"
     meta["h1_ema200_panel_hit"] = True
@@ -397,7 +178,7 @@ def evaluate_h1_ema200_panel(
 
 
 def is_h1_ema200_slope5_panel_row(row: dict[str, Any]) -> bool:
-    """Актуальный формат панели EMA200 H1 (не legacy M30 cross)."""
+    """Формат панели EMA200 (4h зона, legacy ключи entry_json)."""
     if not row:
         return False
     ej = row.get("entry_json") if isinstance(row.get("entry_json"), dict) else {}
@@ -432,7 +213,7 @@ def priority_candidate_view(
         "cross": "lower" if side == "long" else "upper",
         "close": close,
         "nw_out": 0.0,
-        "stretch_column": "H1E200",
+        "stretch_column": "H4E200",
         "since_ms": now_ms,
         "pending": False,
         "entry_json": ej,
@@ -440,7 +221,7 @@ def priority_candidate_view(
     }
 
 
-def _closed_h1_closes(
+def _closed_h4_closes(
     http: Any,
     symbol: str,
     now_ms: int,
@@ -449,9 +230,9 @@ def _closed_h1_closes(
     breakout = config.em6_bybit_h1_ema200_panel_breakout_days()
     need = max(
         config.em6_bybit_nw_kline_limit(),
-        EMA_LEN + int((regime + breakout) * 24) + 20,
+        EMA_LEN + int((regime + breakout) * _BARS_PER_DAY_4H) + 24,
     )
-    pack = fetch_klines_ohlc(http, symbol, interval=H1_INTERVAL, limit=need)
+    pack = fetch_klines_ohlc(http, symbol, interval=H4_INTERVAL, limit=need)
     if pack is None:
         return None
     closes, stamps, highs, lows = pack
@@ -459,8 +240,8 @@ def _closed_h1_closes(
         Bar(stamps[j], closes[j], highs[j], lows[j], closes[j], 0.0)
         for j in range(len(closes))
     ]
-    closed = closed_bars(bars, H1_INTERVAL, now_ms)
-    if len(closed) < EMA_LEN + 10:
+    closed = closed_bars(bars, H4_INTERVAL, now_ms)
+    if len(closed) < EMA_LEN + 8:
         return None
     return [b.close for b in closed], [b.timestamp for b in closed]
 
@@ -474,7 +255,7 @@ def scan_m30_ema200_priority_symbol_sides(
 ) -> list[dict[str, Any]]:
     if not config.em6_bybit_m30_ema200_priority_enabled():
         return []
-    pack = c_list_ts if c_list_ts is not None else _closed_h1_closes(http, symbol, now_ms)
+    pack = c_list_ts if c_list_ts is not None else _closed_h4_closes(http, symbol, now_ms)
     if pack is None:
         return []
     c_list, ts_list = pack
@@ -513,7 +294,7 @@ def scan_m30_ema200_priority_universe(
     long_hits: list[dict[str, Any]] = []
     for sym in symbols:
         try:
-            pack = _closed_h1_closes(http, sym, ts)
+            pack = _closed_h4_closes(http, sym, ts)
             if pack is None:
                 continue
             for row in scan_m30_ema200_priority_symbol_sides(
@@ -524,16 +305,19 @@ def scan_m30_ema200_priority_universe(
                 else:
                     long_hits.append(row)
         except Exception:
-            log.debug("h1 ema200 panel skip %s", sym, exc_info=True)
+            log.debug("h4 ema200 panel skip %s", sym, exc_info=True)
 
     def _sort_key(r: dict[str, Any]) -> float:
         ej = r.get("entry_json") or {}
-        return abs(float(ej.get("h1_ema200_slope5_pct") or 0))
+        ms = ej.get("h1_panel_ms_since_cross")
+        if ms is not None:
+            return -float(ms)
+        return 0.0
 
-    short_hits.sort(key=_sort_key, reverse=True)
-    long_hits.sort(key=_sort_key, reverse=True)
+    short_hits.sort(key=_sort_key)
+    long_hits.sort(key=_sort_key)
     log.info(
-        "em6 h1 ema200 panel: short=%s long=%s / %s symbols in %.1fs",
+        "em6 h4 ema200 panel: short=%s long=%s / %s symbols in %.1fs",
         len(short_hits),
         len(long_hits),
         len(symbols),
