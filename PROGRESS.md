@@ -6,6 +6,8 @@
 
 ---
 
+### 2026-12-13 — Панели EMA200 H1: наклон в коридоре 0…0.5% / 5×1h
+
 ### 2026-12-13 — UI: EMA200 H1 панели не затирались пустой колонкой при watch-scan
 
 - `boardListIsEmpty` для column keys; hold прежнего списка при `watch_scan_in_progress`.

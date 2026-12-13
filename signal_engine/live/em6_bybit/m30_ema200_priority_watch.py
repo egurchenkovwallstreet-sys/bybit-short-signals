@@ -303,6 +303,7 @@ def evaluate_h1_ema200_panel(
     breakout_ms = config.em6_bybit_h1_ema200_panel_breakout_ms()
     slope_bars = config.em6_bybit_h1_ema200_slope5_bars()
     min_slope = config.em6_bybit_h1_ema200_slope5_min_pct()
+    max_slope = config.em6_bybit_h1_ema200_slope5_max_pct()
     i = bar_index
     meta: dict[str, Any] = {
         "watch_mode": "h1_ema200_panel",
@@ -313,6 +314,7 @@ def evaluate_h1_ema200_panel(
         "h1_ema200_slope_interval": H1_INTERVAL,
         "h1_ema200_slope_bars": slope_bars,
         "h1_ema200_slope_min_pct": min_slope,
+        "h1_ema200_slope_max_pct": max_slope,
         "h1_ema200_panel_hit": False,
     }
     need = EMA_LEN + int((regime_days + config.em6_bybit_h1_ema200_panel_breakout_days()) * 24) + confirm + 8
@@ -374,10 +376,16 @@ def evaluate_h1_ema200_panel(
         if slope < min_slope - 1e-12:
             meta["h1_panel_reason"] = "ema200_slope_not_up"
             return meta
+        if slope > max_slope + 1e-12:
+            meta["h1_panel_reason"] = "ema200_slope_too_steep"
+            return meta
         meta["h1_ema200_slope_trend"] = "up"
     else:
         if slope > -min_slope + 1e-12:
             meta["h1_panel_reason"] = "ema200_slope_not_down"
+            return meta
+        if slope < -max_slope - 1e-12:
+            meta["h1_panel_reason"] = "ema200_slope_too_steep"
             return meta
         meta["h1_ema200_slope_trend"] = "down"
 

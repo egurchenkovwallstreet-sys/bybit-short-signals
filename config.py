@@ -143,7 +143,10 @@ EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED = _env_int(
 # Панели «приоритет» EMA200 H1: режим 3d → пробой 3d → 3×1h закреп (close) + наклон EMA200.
 EM6_BYBIT_H1_EMA200_SLOPE5_BARS = _env_int("EM6_BYBIT_H1_EMA200_SLOPE5_BARS", 5)
 EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT = _env_float(
-    "EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT", 0.3
+    "EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT", 0.0
+)
+EM6_BYBIT_H1_EMA200_SLOPE5_MAX_PCT = _env_float(
+    "EM6_BYBIT_H1_EMA200_SLOPE5_MAX_PCT", 0.5
 )
 EM6_BYBIT_H1_EMA200_PANEL_REGIME_DAYS = _env_float(
     "EM6_BYBIT_H1_EMA200_PANEL_REGIME_DAYS", 3.0
@@ -671,7 +674,13 @@ def em6_bybit_h1_ema200_slope5_bars() -> int:
 
 
 def em6_bybit_h1_ema200_slope5_min_pct() -> float:
-    return max(0.01, float(EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT))
+    return max(0.0, float(EM6_BYBIT_H1_EMA200_SLOPE5_MIN_PCT))
+
+
+def em6_bybit_h1_ema200_slope5_max_pct() -> float:
+    lo = em6_bybit_h1_ema200_slope5_min_pct()
+    hi = max(0.01, float(EM6_BYBIT_H1_EMA200_SLOPE5_MAX_PCT))
+    return max(lo + 1e-6, hi)
 
 
 def em6_bybit_h1_ema200_panel_regime_days() -> float:
