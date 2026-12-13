@@ -167,6 +167,99 @@ def _regime_before_cross(
     return True, need
 
 
+def _is_ema200_cross_bar(
+    closes: list[float],
+    e200: list[float | None],
+    k: int,
+    *,
+    side: PanelSide,
+) -> bool:
+    if k < 1:
+        return False
+    e0 = e200[k - 1]
+    e1 = e200[k]
+    if e0 is None or e1 is None:
+        return False
+    c0 = float(closes[k - 1])
+    c1 = float(closes[k])
+    f0 = float(e0)
+    f1 = float(e1)
+    if side == "long":
+        return c0 <= f0 + 1e-12 and c1 > f1 + 1e-12
+    return c0 >= f0 - 1e-12 and c1 < f1 - 1e-12
+
+
+def _last_cross_index(
+    closes: list[float],
+    e200: list[float | None],
+    stamps: list[int],
+    *,
+    upto_index: int,
+    cutoff_ms: int,
+    side: PanelSide,
+) -> int:
+    cross_idx = -1
+    for k in range(1, int(upto_index) + 1):
+        if int(stamps[k]) < int(cutoff_ms):
+            continue
+        if _is_ema200_cross_bar(closes, e200, k, side=side):
+            cross_idx = k
+    return cross_idx
+
+
+def _cross_and_confirm_in_window(
+    closes: list[float],
+    e200: list[float | None],
+    stamps: list[int],
+    i: int,
+    *,
+    now_ms: int,
+    breakout_ms: int,
+    confirm_bars: int,
+    side: PanelSide,
+) -> tuple[bool, int, int, dict[str, Any]]:
+    """Пробой и 3×1h закреп — одно событие внутри окна breakout (не «сейчас» отдельно)."""
+    cutoff = int(now_ms) - int(breakout_ms)
+    meta: dict[str, Any] = {"h1_panel_breakout_cutoff_ms": cutoff}
+    confirm = max(1, int(confirm_bars))
+
+    for end_idx in range(int(i), confirm - 2, -1):
+        if int(stamps[end_idx]) < cutoff:
+            break
+        if not _confirm_close_panel(
+            closes, e200, end_idx, confirm_bars=confirm, side=side
+        ):
+            continue
+        start_confirm = end_idx - confirm + 1
+        if start_confirm < 1 or int(stamps[start_confirm]) < cutoff:
+            continue
+        cross_idx = _last_cross_index(
+            closes,
+            e200,
+            stamps,
+            upto_index=start_confirm,
+            cutoff_ms=cutoff,
+            side=side,
+        )
+        if cross_idx < 0:
+            continue
+        cross_ts = int(stamps[cross_idx])
+        meta.update(
+            {
+                "h1_panel_cross_bar_index": cross_idx,
+                "h1_panel_cross_bar_ts": cross_ts,
+                "h1_panel_ms_since_cross": int(now_ms) - cross_ts,
+                "h1_panel_confirm_end_index": end_idx,
+                "h1_panel_confirm_end_ts": int(stamps[end_idx]),
+                "h1_panel_confirm_start_ts": int(stamps[start_confirm]),
+            }
+        )
+        return True, cross_idx, end_idx, meta
+
+    meta["h1_panel_reason"] = "no_cross_confirm_in_breakout_window"
+    return False, -1, -1, meta
+
+
 def _cross_in_window(
     closes: list[float],
     e200: list[float | None],
@@ -177,31 +270,16 @@ def _cross_in_window(
     breakout_ms: int,
     side: PanelSide,
 ) -> tuple[bool, int, dict[str, Any]]:
+    """Legacy helper: только пробой в окне (диагностика)."""
     cutoff = int(now_ms) - int(breakout_ms)
+    cross_idx = _last_cross_index(
+        closes, e200, stamps, upto_index=i, cutoff_ms=cutoff, side=side
+    )
     meta: dict[str, Any] = {"h1_panel_breakout_cutoff_ms": cutoff}
-    cross_idx = -1
-    cross_ts = 0
-    for k in range(1, i + 1):
-        if int(stamps[k]) < cutoff:
-            continue
-        e0 = e200[k - 1]
-        e1 = e200[k]
-        if e0 is None or e1 is None:
-            continue
-        c0 = float(closes[k - 1])
-        c1 = float(closes[k])
-        f0 = float(e0)
-        f1 = float(e1)
-        if side == "long":
-            if c0 <= f0 + 1e-12 and c1 > f1 + 1e-12:
-                cross_idx = k
-                cross_ts = int(stamps[k])
-        elif c0 >= f0 - 1e-12 and c1 < f1 - 1e-12:
-            cross_idx = k
-            cross_ts = int(stamps[k])
     if cross_idx < 0:
         meta["h1_panel_reason"] = "no_cross_in_breakout_window"
         return False, -1, meta
+    cross_ts = int(stamps[cross_idx])
     meta.update(
         {
             "h1_panel_cross_bar_index": cross_idx,
@@ -266,19 +344,14 @@ def evaluate_h1_ema200_panel(
         }
     )
 
-    if not _confirm_close_panel(
-        closes, e200, i, confirm_bars=confirm, side=side
-    ):
-        meta["h1_panel_reason"] = "confirm_fail"
-        return meta
-
-    ok_x, cross_idx, x_meta = _cross_in_window(
+    ok_x, cross_idx, _confirm_end, x_meta = _cross_and_confirm_in_window(
         closes,
         e200,
         stamps,
         i,
         now_ms=now_ms,
         breakout_ms=breakout_ms,
+        confirm_bars=confirm,
         side=side,
     )
     meta.update(x_meta)

@@ -6,6 +6,7 @@ from unittest import mock
 import config
 from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
     _confirm_close_panel,
+    _cross_and_confirm_in_window,
     _regime_before_cross,
 )
 
@@ -52,6 +53,30 @@ class TestH1Ema200Panel(unittest.TestCase):
         )
         self.assertTrue(ok)
         self.assertGreaterEqual(cnt, 8)
+
+    def test_cross_and_confirm_inside_window(self) -> None:
+        h = 3_600_000
+        now_ms = 300 * h
+        breakout_ms = int(0.25 * 86_400_000)
+        n = 280
+        closes = [98.0] * n + [99.0, 101.0, 101.5, 102.0]
+        e200 = [100.0] * (n + 4)
+        stamps = [now_ms - (len(closes) - j) * h for j in range(len(closes))]
+        i_last = len(closes) - 1
+        ok, cross_i, end_i, meta = _cross_and_confirm_in_window(
+            closes,
+            e200,
+            stamps,
+            i_last,
+            now_ms=now_ms,
+            breakout_ms=breakout_ms,
+            confirm_bars=3,
+            side="long",
+        )
+        self.assertTrue(ok, meta)
+        self.assertGreaterEqual(cross_i, n)
+        self.assertEqual(end_i, i_last)
+
 
 if __name__ == "__main__":
     unittest.main()
