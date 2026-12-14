@@ -465,12 +465,51 @@ class Em6BybitStrategy:
         _, margin, lev, _ = self._facts_from_exchange_pos(pos)
         stop = self._stop_for_exchange_pos(pos)
         fill_ms = self.broker.entry_fill_ms_for_link(sym, link) or ex_ms
-        ej = {
+        ej: dict[str, Any] = {
             "entry_fill_ms": fill_ms,
             "exchange_opened_ms": ex_ms,
             "strategy_line": trade_line,
             "healed_orphan": True,
+            "entry_order_id": link,
         }
+        if trade_line == "nb1":
+            prior = self.store.entry_json_by_order_link(self._conn, link)
+            if prior:
+                ej.update(prior)
+                ej["healed_orphan"] = True
+                ej["entry_order_id"] = link
+            elif config.em6_bybit_use_nw_smoother():
+                from signal_engine.live.em6_bybit.nb1_entry_audit import (
+                    ensure_nb1_entry_snapshot_for_journal,
+                )
+
+                try:
+                    ensure_nb1_entry_snapshot_for_journal(
+                        self._em6_async_http(),
+                        ej,
+                        symbol=sym,
+                        side=side,
+                        now_ms=fill_ms,
+                    )
+                except RuntimeError:
+                    log.error(
+                        "em6 bybit heal %s: mandatory entry snapshot failed (link=%s)",
+                        sym,
+                        link,
+                    )
+                    return False
+            from signal_engine.live.em6_bybit.entry_snapshot import (
+                journal_has_required_nb1_snapshot,
+            )
+
+            if config.em6_bybit_use_nw_smoother() and not journal_has_required_nb1_snapshot(
+                ej
+            ):
+                log.error(
+                    "em6 bybit heal %s: refuse journal row without nb1 snapshot",
+                    sym,
+                )
+                return False
         open_row = {
             "symbol": sym,
             "side": side,
@@ -4157,6 +4196,46 @@ class Em6BybitStrategy:
                     veto_meta.get("m30_dist_ema20_pct"),
                 )
                 return
+        watch_ef: dict[str, Any] | None = None
+        if isinstance(entry_json.get("watch_entry_filters"), dict):
+            watch_ef = dict(entry_json["watch_entry_filters"])
+        elif isinstance(entry_json.get("nw_entry_filters"), dict):
+            watch_ef = dict(entry_json["nw_entry_filters"])
+        if trade_line == "nb1" and config.em6_bybit_use_nw_smoother():
+            if int(entry_json.get("signal_bar_ts") or 0) <= 0:
+                log.error(
+                    "em6 bybit skip open %s: missing signal_bar_ts (no signal snapshot)",
+                    symbol,
+                )
+                return
+            from signal_engine.live.em6_bybit.entry_snapshot import (
+                journal_has_required_nb1_snapshot,
+            )
+            from signal_engine.live.em6_bybit.nb1_entry_audit import (
+                ensure_nb1_entry_snapshot_for_journal,
+            )
+
+            try:
+                ensure_nb1_entry_snapshot_for_journal(
+                    self._em6_async_http(),
+                    entry_json,
+                    symbol=symbol,
+                    side=side,
+                    now_ms=now_ms,
+                    watch_entry_filters=watch_ef,
+                )
+            except RuntimeError:
+                log.error(
+                    "em6 bybit skip open %s: mandatory nb1 entry snapshot failed",
+                    symbol,
+                )
+                return
+            if not journal_has_required_nb1_snapshot(entry_json):
+                log.error(
+                    "em6 bybit skip open %s: entry_json without nb1_entry_audit",
+                    symbol,
+                )
+                return
         try:
             resp, qty, margin, notional = self.broker.open_market_fixed_notional(
                 symbol, side, price, link
@@ -4185,28 +4264,6 @@ class Em6BybitStrategy:
         else:
             stop = self._compute_stop_for(side, price, price, margin, qty)
 
-        watch_ef: dict[str, Any] | None = None
-        if isinstance(w, NwCandidateWatch):
-            watch_ef = dict(w.entry_filters or {})
-        if trade_line == "nb1" and config.em6_bybit_use_nw_smoother():
-            try:
-                from signal_engine.live.em6_bybit.nb1_entry_audit import (
-                    attach_nb1_entry_audit_to_json,
-                )
-
-                attach_nb1_entry_audit_to_json(
-                    self._em6_async_http(),
-                    entry_json,
-                    symbol=symbol,
-                    side=side,
-                    now_ms=now_ms,
-                    watch_entry_filters=watch_ef,
-                )
-            except Exception:
-                log.exception(
-                    "em6 bybit nb1 entry audit %s (position open, journal anyway)",
-                    symbol,
-                )
         if trade_line == "nb1":
             entry_json["entry_rules_version"] = config.em6_bybit_entry_rules_version()
             entry_json["exit_rules_version"] = str(

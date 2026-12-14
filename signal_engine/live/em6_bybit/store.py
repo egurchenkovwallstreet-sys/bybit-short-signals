@@ -249,6 +249,42 @@ class Em6BybitStore:
         self._upsert_stats_open(conn, tid, row)
         return tid
 
+    def entry_json_by_order_link(
+        self, conn: sqlite3.Connection, entry_order_id: str
+    ) -> dict[str, Any] | None:
+        """Любой сохранённый entry_json по orderLinkId (журнал / research)."""
+        from signal_engine.live.em6_bybit.entry_snapshot import (
+            journal_has_required_nb1_snapshot,
+            parse_entry_json_field,
+        )
+
+        oid = str(entry_order_id or "").strip()
+        if not oid:
+            return None
+        row = conn.execute(
+            """
+            SELECT entry_json FROM em6_bybit_entry_research er
+            INNER JOIN em6_bybit_trades t ON t.id = er.trade_id
+            WHERE t.entry_order_id=? ORDER BY er.captured_at DESC LIMIT 1
+            """,
+            (oid,),
+        ).fetchone()
+        if row and row[0]:
+            ej = parse_entry_json_field(row[0])
+            if journal_has_required_nb1_snapshot(ej):
+                return ej
+        for row in conn.execute(
+            """
+            SELECT entry_json FROM em6_bybit_trades
+            WHERE entry_order_id=? ORDER BY id DESC LIMIT 5
+            """,
+            (oid,),
+        ).fetchall():
+            ej = parse_entry_json_field(row[0])
+            if journal_has_required_nb1_snapshot(ej):
+                return ej
+        return None
+
     def entry_json_for_orphan_recovery(
         self,
         conn: sqlite3.Connection,
@@ -260,11 +296,15 @@ class Em6BybitStore:
         """Восстановить снимок входа для orphan_recovered из журнала / stats / research."""
         from signal_engine.live.em6_bybit.entry_snapshot import (
             has_nb1_entry_snapshot,
+            journal_has_required_nb1_snapshot,
             parse_entry_json_field,
         )
 
         oid = str(entry_order_id or "").strip()
         if oid:
+            by_link = self.entry_json_by_order_link(conn, oid)
+            if by_link:
+                return by_link
             for row in conn.execute(
                 """
                 SELECT entry_json FROM em6_bybit_trades
@@ -273,7 +313,7 @@ class Em6BybitStore:
                 (oid,),
             ).fetchall():
                 ej = parse_entry_json_field(row[0])
-                if has_nb1_entry_snapshot(ej):
+                if journal_has_required_nb1_snapshot(ej) or has_nb1_entry_snapshot(ej):
                     return ej
             row = conn.execute(
                 """
@@ -285,7 +325,7 @@ class Em6BybitStore:
             ).fetchone()
             if row:
                 ej = parse_entry_json_field(row[0])
-                if has_nb1_entry_snapshot(ej):
+                if journal_has_required_nb1_snapshot(ej) or has_nb1_entry_snapshot(ej):
                     return ej
 
         sym = str(symbol or "").strip()

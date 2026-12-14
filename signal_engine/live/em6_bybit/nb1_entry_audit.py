@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
 import config
+
+log = logging.getLogger(__name__)
 from signal_engine.live.em6_bybit.history import resolve_stats_since_ms
 from signal_engine.live.em6_bybit.nb1_m15_pretender import verify_nb1_m15_pretender_http
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
@@ -108,3 +111,50 @@ def attach_nb1_entry_audit_to_json(
                 nw.setdefault(key, audit["pretender_rules_at_open"][key])
     if audit.get("watch_list_at_open"):
         entry_json["watch_entry_filters"] = audit["watch_list_at_open"]
+
+
+def ensure_nb1_entry_snapshot_for_journal(
+    http: Any,
+    entry_json: dict[str, Any],
+    *,
+    symbol: str,
+    side: str,
+    now_ms: int,
+    watch_entry_filters: dict[str, Any] | None = None,
+) -> None:
+    """Снимок входа NB1 в entry_json — обязателен перед записью журнала open."""
+    from signal_engine.live.em6_bybit.entry_snapshot import (
+        journal_has_required_nb1_snapshot,
+    )
+
+    if journal_has_required_nb1_snapshot(entry_json):
+        return
+    wf = dict(watch_entry_filters or {})
+    nw = entry_json.get("nw_entry_filters")
+    if isinstance(nw, dict) and nw:
+        for k, v in nw.items():
+            wf.setdefault(k, v)
+    for attempt in range(3):
+        try:
+            attach_nb1_entry_audit_to_json(
+                http,
+                entry_json,
+                symbol=symbol,
+                side=side,
+                now_ms=now_ms,
+                watch_entry_filters=wf or None,
+            )
+            if journal_has_required_nb1_snapshot(entry_json):
+                return
+        except Exception:
+            log.exception(
+                "nb1 entry snapshot attempt %s %s (side=%s)",
+                attempt + 1,
+                symbol,
+                side,
+            )
+        time.sleep(0.12 * (attempt + 1))
+    if not journal_has_required_nb1_snapshot(entry_json):
+        raise RuntimeError(
+            f"nb1 entry snapshot missing after retries (symbol={symbol})"
+        )

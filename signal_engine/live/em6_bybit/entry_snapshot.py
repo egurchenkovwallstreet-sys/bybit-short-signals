@@ -16,6 +16,14 @@ def flatten_entry_filters(entry_json: dict[str, Any] | None) -> dict[str, Any]:
     return ej
 
 
+def journal_has_required_nb1_snapshot(entry_json: dict[str, Any] | None) -> bool:
+    """Обязательный снимок в журнале: сигнальная свеча + nb1_entry_audit."""
+    ej = flatten_entry_filters(entry_json)
+    if int(ej.get("signal_bar_ts") or 0) <= 0:
+        return False
+    return isinstance(ej.get("nb1_entry_audit"), dict)
+
+
 def has_nb1_entry_snapshot(entry_json: dict[str, Any] | None) -> bool:
     """Снимок для аналитики: signal_bar_ts + stoch_d (M15) или nb1_entry_audit."""
     ej = flatten_entry_filters(entry_json)
