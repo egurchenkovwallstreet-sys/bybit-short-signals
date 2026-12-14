@@ -2444,12 +2444,21 @@ th { cursor: pointer; color: var(--muted); }
 #em6b-nv2-closed .col-c-src { width: 3.5rem; }
 #em6b-closed .col-c-time,
 #em6b-nv2-closed .col-c-time { width: 7.1rem; }
+#em6b-closed thead th,
+#em6b-nv2-closed thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #0d1117;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
+}
 #em6b-closed th,
 #em6b-closed td,
 #em6b-nv2-closed th,
 #em6b-nv2-closed td {
   padding: 5px 5px;
   font-size: 12px;
+  vertical-align: middle;
 }
 #em6b-closed th:nth-child(9),
 #em6b-closed th:nth-child(10),

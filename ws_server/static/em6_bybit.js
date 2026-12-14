@@ -1497,11 +1497,19 @@
     probe.innerHTML = headHtml;
     const needCols = probe.querySelector("thead tr")?.children.length ?? 0;
     const haveCols = table.querySelector("thead tr")?.children.length ?? 0;
-    const shellVer = `c${needCols}`;
+    const shellVer = `c${needCols}-v2`;
+    const tbody0 = table.querySelector("tbody");
+    const rowColMismatch =
+      needCols > 0 &&
+      tbody0 &&
+      [...tbody0.querySelectorAll("tr[data-symbol]")].some(
+        (tr) => tr.children.length !== needCols
+      );
     if (
       !table.querySelector("thead") ||
       table.dataset.closedCols !== shellVer ||
-      (needCols > 0 && needCols !== haveCols)
+      (needCols > 0 && needCols !== haveCols) ||
+      rowColMismatch
     ) {
       table.innerHTML = headHtml;
       table.dataset.closedCols = shellVer;
@@ -1510,11 +1518,11 @@
   }
 
   function patchTableRow(prev, html) {
-    if (prev.getAttribute("data-row-sig") === html) return;
+    if (prev.getAttribute("data-row-sig") === html) return prev;
     const wrap = document.createElement("tbody");
     wrap.innerHTML = html.trim();
     const next = wrap.firstElementChild;
-    if (!next) return;
+    if (!next) return prev;
     if (
       prev.children.length === next.children.length &&
       prev.children.length > 0
@@ -1527,10 +1535,11 @@
       }
       if (prev.className !== next.className) prev.className = next.className;
       prev.setAttribute("data-row-sig", html);
-      return;
+      return prev;
     }
     next.setAttribute("data-row-sig", html);
     prev.replaceWith(next);
+    return next;
   }
 
   function patchTradeTable(table, headHtml, rows, rowFn, emptyColspan, rowKey) {
@@ -1553,8 +1562,7 @@
       const html = rowFn(r);
       const prev = byKey.get(id);
       if (prev) {
-        patchTableRow(prev, html);
-        ordered.push(prev);
+        ordered.push(patchTableRow(prev, html));
       } else {
         const wrap = document.createElement("tbody");
         wrap.innerHTML = html.trim();
