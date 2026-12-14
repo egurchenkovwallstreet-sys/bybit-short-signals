@@ -1,103 +1,148 @@
-"""NB2: претенденты 3TF/4TF (стох M15+M30+1h [+4h]); вход NW на EM6_NB2_ENTRY_ARROW_INTERVAL."""
+"""НВ2: претенденты панелей EMA200 1h → пробой NW smoother на M30 + фильтр H1 EMA200."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import config
-from signal_engine.live.em6_bybit.nw_watch import NwCandidateWatch
-from signal_engine.live.em6_bybit.rest_nw_universe import (
-    StochWatchCandidate,
-    scan_stoch_entries_for_watch,
+from signal_engine.indicators import ema
+from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import H1_INTERVAL
+from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
+    EMA_LEN,
+    _closed_h1_closes,
+    _price_on_breakout_side,
 )
+from signal_engine.live.em6_bybit.m30_nw_break_entry import (
+    M30_INTERVAL,
+    nw_m30_break_entry_signal,
+)
+from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal, Side
+from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
 
-# Legacy (3TF/4TF очередь) — тесты / старые отчёты
-NB2_TIER_QUAD = 4
-NB2_TIER_TRIPLE = 3
+PanelSide = Literal["long", "short"]
 
 
-def nb2_unified_queue(
-    triple: dict[str, NwCandidateWatch],
-    quad: dict[str, NwCandidateWatch],
+def h1_close_vs_ema200_ok(
+    http: Any,
+    symbol: str,
+    *,
+    side: PanelSide,
+    now_ms: int,
+) -> tuple[bool, dict[str, Any]]:
+    """Цена на закрытой H1 по сторону EMA200 (шорт: ниже 200)."""
+    meta: dict[str, Any] = {"nv2_h1_interval": H1_INTERVAL}
+    pack = _closed_h1_closes(http, symbol, now_ms)
+    if pack is None:
+        meta["nv2_h1_reason"] = "no_h1_bars"
+        return False, meta
+    closes, stamps = pack
+    if len(closes) < EMA_LEN + 2:
+        meta["nv2_h1_reason"] = "h1_warmup"
+        return False, meta
+    e200 = ema(closes, EMA_LEN)
+    i = len(closes) - 1
+    if e200[i] is None:
+        meta["nv2_h1_reason"] = "ema200_warmup"
+        return False, meta
+    c = float(closes[i])
+    e = float(e200[i])
+    meta.update(
+        {
+            "nv2_h1_close": round(c, 8),
+            "nv2_h1_ema200": round(e, 8),
+            "nv2_h1_bar_ts": int(stamps[i]),
+            "nv2_h1_dist_pct": round((c - e) / abs(e) * 100.0, 4),
+        }
+    )
+    ok = _price_on_breakout_side(c, e, side=side)
+    if not ok:
+        meta["nv2_h1_reason"] = "price_not_vs_ema200"
+    else:
+        meta["nv2_h1_reason"] = "ok"
+    return ok, meta
+
+
+def nv2_pretender_queue(
+    short_rows: list[dict[str, Any]],
+    long_rows: list[dict[str, Any]],
     *,
     skip_symbols: set[str],
-) -> list[tuple[int, NwCandidateWatch]]:
-    """Одна очередь: сначала 4TF, затем 3TF без дубликатов символов."""
-    ordered: list[tuple[int, NwCandidateWatch]] = []
+) -> list[dict[str, Any]]:
+    """Все претенденты EMA200 1h (short + long), без открытых символов."""
+    out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for sym, w in quad.items():
-        if sym in skip_symbols or sym in seen:
+    for row in short_rows + long_rows:
+        sym = str(row.get("symbol") or "")
+        if not sym or sym in skip_symbols or sym in seen:
             continue
-        if w.phase != "quad_stoch_watch":
-            continue
-        seen.add(sym)
-        ordered.append((NB2_TIER_QUAD, w))
-    for sym, w in triple.items():
-        if sym in skip_symbols or sym in seen:
-            continue
-        if w.phase != "triple_stoch_watch":
+        side = str(row.get("side") or "")
+        if side not in ("long", "short"):
             continue
         seen.add(sym)
-        ordered.append((NB2_TIER_TRIPLE, w))
-    return ordered
-
-
-def nb2_stoch_candidates(
-    queue: list[tuple[int, NwCandidateWatch]],
-) -> list[StochWatchCandidate]:
-    out: list[StochWatchCandidate] = []
-    for tier, w in queue:
-        ef = dict(w.entry_filters or {})
-        ef["nb2_tier"] = tier
-        ef["nb2_phase"] = w.phase
-        out.append(
-            StochWatchCandidate(
-                symbol=w.symbol,
-                side=w.side,  # type: ignore[arg-type]
-                close=float(w.close),
-                entry_filters=ef,
-            )
-        )
+        out.append(row)
     return out
 
 
 def nb2_entry_snapshot(
-    w: NwCandidateWatch,
-    arrow_sig: Any,
+    pretender: dict[str, Any],
+    sig: NwArrowSignal | Any,
 ) -> dict[str, Any]:
-    view = w.to_view() if hasattr(w, "to_view") else {}
-    ej = arrow_sig.to_entry_json() if hasattr(arrow_sig, "to_entry_json") else {}
+    ej = sig.to_entry_json() if hasattr(sig, "to_entry_json") else {}
+    pret_ej = pretender.get("entry_json") if isinstance(pretender.get("entry_json"), dict) else {}
     return {
-        "strategy": "NB2",
-        "entry_arrow_interval": config.em6_nb2_entry_arrow_interval(),
-        "candidate": view,
+        "strategy": "NV2",
+        "entry_logic": "nv2_h1_ema200_m30_nw_break",
+        "pretender": {
+            "symbol": pretender.get("symbol"),
+            "side": pretender.get("side"),
+            "phase": pretender.get("phase"),
+            "signal_bar_ts": pretender.get("signal_bar_ts"),
+            "entry_json": dict(pret_ej),
+        },
         "arrow_signal": ej,
-        "entry_filters": dict(w.entry_filters or {}),
     }
 
 
-def scan_nb2_arrow_entries(
+def scan_nv2_m30_entries(
     http: Any,
     *,
     now_ms: int,
-    candidates: list[StochWatchCandidate],
-) -> list[Any]:
-    if not candidates:
+    pretenders: list[dict[str, Any]],
+) -> list[NwArrowSignal]:
+    if not pretenders:
         return []
-    entries, _funnel = scan_stoch_entries_for_watch(
-        http,
-        now_ms=now_ms,
-        watch=candidates,
-        arrow_interval=config.em6_nb2_entry_arrow_interval(),
-    )
-    return entries
-
-
-def scan_nb2_m3_entries(
-    http: Any,
-    *,
-    now_ms: int,
-    candidates: list[StochWatchCandidate],
-) -> list[Any]:
-    """Устаревшее имя; используйте scan_nb2_arrow_entries."""
-    return scan_nb2_arrow_entries(http, now_ms=now_ms, candidates=candidates)
+    need = config.em6_bybit_nw_kline_limit()
+    out: list[NwArrowSignal] = []
+    for row in pretenders:
+        sym = str(row.get("symbol") or "")
+        side = str(row.get("side") or "")
+        if not sym or side not in ("long", "short"):
+            continue
+        h1_ok, h1_meta = h1_close_vs_ema200_ok(
+            http, sym, side=side, now_ms=now_ms  # type: ignore[arg-type]
+        )
+        if not h1_ok:
+            continue
+        pack30 = fetch_klines_ohlc(http, sym, interval=M30_INTERVAL, limit=need)
+        if pack30 is None:
+            continue
+        pret_ej = row.get("entry_json") if isinstance(row.get("entry_json"), dict) else {}
+        prefill: dict[str, Any] = {
+            **dict(pret_ej),
+            **h1_meta,
+            "watch_mode": "nv2_ema200_pretender",
+            "strategy_line": "nb2",
+            "entry_logic": "nv2_h1_ema200_m30_nw_break",
+            "nv2_pretender_phase": row.get("phase"),
+        }
+        sig = nw_m30_break_entry_signal(
+            sym,
+            now_ms,
+            required_side=side,  # type: ignore[arg-type]
+            pack30=pack30,
+            prefill=prefill,
+            skip_ema20_veto=True,
+        )
+        if sig is not None:
+            out.append(sig)
+    return out

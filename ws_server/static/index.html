@@ -35,15 +35,7 @@
       </section>
     </header>
 
-    <section class="paper-panel em6b-strategy-stack em6b-strategy-nb1" aria-labelledby="em6b-nb1-heading">
-      <header class="em6b-strategy-head">
-        <h2 id="em6b-nb1-heading">Претенденты NB1 · не флэт M15 + движение цены 6h</h2>
-        <p class="quiet em6b-strategy-tagline">Стох M15 20/80 + EMA50/100/200; торговля включается по команде «запускай».</p>
-      </header>
-      <section class="em6b-strategy-stats-wrap">
-        <h3 class="em6b-block-subhead">Доходность и сделки</h3>
-        <div id="em6b-nb1-stats-body" class="em6b-strategy-stats-body"></div>
-      </section>
+    <section class="paper-panel em6b-pretenders-ema200" aria-label="Претенденты EMA200 1h для НВ2">
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-priority em6b-m30-ema200-priority-short">
         <h3 class="em6b-block-subhead">EMA200 · 1h шорт-зона</h3>
         <p id="em6b-m30-ema200-priority-short-status" class="em6b-section-status quiet">—</p>
@@ -65,6 +57,37 @@
             <div class="em6b-cand-col-scroll" tabindex="0"><ul><li class="quiet em6b-pane-empty">—</li></ul></div>
           </div>
         </div>
+      </section>
+    </section>
+
+    <section class="paper-panel em6b-strategy-stack em6b-strategy-nv2" aria-labelledby="em6b-nv2-heading">
+      <header class="em6b-strategy-head">
+        <h2 id="em6b-nv2-heading">НВ2 · EMA200 1h + пробой NW M30</h2>
+        <p class="quiet em6b-strategy-tagline">Претенденты — блоки EMA200 1h выше; вход при пробое линии NW вниз (шорт) или вверх (лонг) на закрытой M30, пока цена по сторону EMA200 на 1h. Выходы как у НВ1.</p>
+      </header>
+      <section class="em6b-strategy-stats-wrap">
+        <h3 class="em6b-block-subhead">Доходность и сделки</h3>
+        <div id="em6b-nv2-stats-body" class="em6b-strategy-stats-body"></div>
+      </section>
+      <p id="em6b-nv2-status" class="em6b-section-status quiet">—</p>
+      <section class="em6b-strategy-section em6b-trades-open-zone">
+        <h3 class="em6b-block-subhead">Открытые · НВ2</h3>
+        <div class="table-wrap paper-scroll em6b-trades-scroll em6b-trades-scroll--open"><table id="em6b-nv2-open" class="paper-table em6b-open-selectable"></table></div>
+      </section>
+      <section class="em6b-strategy-section em6b-trades-closed-zone">
+        <h3 class="em6b-block-subhead">Закрытые · НВ2</h3>
+        <div class="table-wrap paper-scroll em6b-trades-scroll em6b-trades-scroll--closed"><table id="em6b-nv2-closed" class="paper-table em6b-closed-selectable"></table></div>
+      </section>
+    </section>
+
+    <section class="paper-panel em6b-strategy-stack em6b-strategy-nb1" aria-labelledby="em6b-nb1-heading">
+      <header class="em6b-strategy-head">
+        <h2 id="em6b-nb1-heading">НВ1 · претенденты NW</h2>
+        <p class="quiet em6b-strategy-tagline">Не флэт M15 + движение 6h; вход NW на M15/M5.</p>
+      </header>
+      <section class="em6b-strategy-stats-wrap">
+        <h3 class="em6b-block-subhead">Доходность и сделки · НВ1</h3>
+        <div id="em6b-nb1-stats-body" class="em6b-strategy-stats-body"></div>
       </section>
       <section class="em6b-strategy-section em6b-pretenders-zone em6b-pretenders-nb1">
         <h3 class="em6b-block-subhead">Претенденты</h3>
@@ -117,7 +140,7 @@
 
   <script src="/static/vendor/lightweight-charts.js"></script>
   <script src="/static/board_chart.js?v=20261210-h4-extremes"></script>
-  <script src="/static/em6_bybit.js?v=20261214-ema-price-cross"></script>
+  <script src="/static/em6_bybit.js?v=20261214-nv2-m30"></script>
   <script src="/static/app.js?v=20261204wslive"></script>
 </body>
 </html>

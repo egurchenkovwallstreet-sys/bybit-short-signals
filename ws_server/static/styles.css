@@ -2411,6 +2411,8 @@ th { cursor: pointer; color: var(--muted); }
 }
 #em6b-closed,
 #em6b-open,
+#em6b-nv2-closed,
+#em6b-nv2-open,
 #em6b-nb2-closed,
 #em6b-nb2-open,
 #em6b-nb3-closed,
@@ -2511,6 +2513,7 @@ th { cursor: pointer; color: var(--muted); }
   min-height: 22rem;
   contain: layout style;
 }
+#view-em6-bybit .em6b-strategy-nv2 .em6b-trades-scroll,
 #view-em6-bybit .em6b-strategy-nb2 .em6b-trades-scroll,
 #view-em6-bybit .em6b-strategy-nb1 .em6b-trades-scroll {
   min-height: 3.25rem;

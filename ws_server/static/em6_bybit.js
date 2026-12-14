@@ -966,7 +966,7 @@
       const tag = line;
       const upnl = lineUpnlForDisplay(data, line);
       const root = document.getElementById(
-        line === "nb2" ? "em6b-nb2-stats-body" : "em6b-nb1-stats-body"
+        line === "nb2" ? "em6b-nv2-stats-body" : "em6b-nb1-stats-body"
       );
       if (!root) continue;
       const node = root.querySelector(`.em6b-patch-upnl-${tag}`);
@@ -1693,14 +1693,15 @@
   function generalCandidateStats(data) {
     const s = data.summary || {};
     const nb1Panel = candidatePanelSymbolCount(data.candidates, data.candidate_columns);
-    const nb2Panel = candidatePanelSymbolCount(data.nb2_candidates, data.nb2_columns);
+    const nv2Short = data.m30_ema200_priority_short_candidates?.length ?? 0;
+    const nv2Long = data.m30_ema200_priority_long_candidates?.length ?? 0;
     const nb3Panel = candidatePanelSymbolCount(
       data.nb3_candidates,
       data.nb3_candidate_columns
     );
     return {
       nb1Count: Math.max(nb1Panel, Number(s.watch_count ?? 0)),
-      nb2Count: nb2Panel > 0 ? nb2Panel : Number(s.nb2_queue_count ?? 0),
+      nb2Count: Math.max(nv2Short + nv2Long, Number(s.nb2_queue_count ?? 0)),
       nb3Count: nb3Panel,
       nb1Hint: candidateStatusText(
         s,
@@ -1708,7 +1709,7 @@
         data.candidate_columns,
         !!s.watch_scan_in_progress
       ),
-      nb2Hint: nb2StatusText(s, data.nb2_candidates || []),
+      nb2Hint: nv2StatusText(s),
       nb3Hint: nb3CandidateStatusText(
         s,
         data.nb3_candidates || [],
@@ -1749,7 +1750,7 @@
   }
 
   function strategyStatsBodyId(line) {
-    if (line === "nb2") return "em6b-nb2-stats-body";
+    if (line === "nb2") return "em6b-nv2-stats-body";
     if (line === "nb3") return "em6b-nb3-stats-body";
     return "em6b-nb1-stats-body";
   }
@@ -2313,14 +2314,29 @@
     return s;
   }
 
-  function nb2StatusText(s, rows) {
+  function nv2StatusText(s) {
     const scan = !!s.nb2_entry_scan_in_progress;
-    const iv = String(s.nb2_entry_arrow_interval || "15");
-    if (scan) return `скан входа M${iv}…`;
-    const n = candidatePanelSymbolCount(rows, []);
-    const q = Number(s.nb2_queue_count ?? n);
-    const cnt = n > 0 ? n : q;
-    return cnt > 0 ? `3TF/4TF · ${cnt} шт` : "3TF/4TF пусто";
+    const iv = String(s.nb2_entry_arrow_interval || "30");
+    const q = Number(s.nb2_queue_count ?? 0);
+    if (s.nb2_enabled === false) return "НВ2 выключен";
+    if (scan) return `скан пробоя NW M${iv} · претендентов ${q}`;
+    return q > 0
+      ? `претендентов ${q} · ждём пробой NW M${iv}`
+      : "нет претендентов EMA200 1h";
+  }
+
+  function renderNv2Section(data) {
+    const panel = document.querySelector(".em6b-strategy-nv2");
+    const enabled = data.summary?.nb2_enabled !== false;
+    if (panel) panel.hidden = !enabled;
+    const status = document.getElementById("em6b-nv2-status");
+    const text = nv2StatusText(data.summary || {});
+    if (status && status.textContent !== text) status.textContent = text;
+    const nv2Stats = document.getElementById("em6b-nv2-stats-body");
+    if (nv2Stats && enabled) {
+      const html = buildStrategyStatsHtml(data.summary || {}, "nb2", data);
+      if (nv2Stats.innerHTML !== html) nv2Stats.innerHTML = html;
+    }
   }
 
   function nb2ListItem(c) {
@@ -3469,6 +3485,7 @@
         chartInterval = String(rs.entry_arrow_interval || "3");
       }
       renderSummary(data);
+      renderNv2Section(data);
       const renderKey = boardRenderKey(data);
       const emaPanelsDirty =
         Array.isArray(raw.m30_ema200_priority_long_candidates) ||
@@ -3589,7 +3606,7 @@
   function patchAllOpenTradeTables(data) {
     patchOpenTableLiveCols(document.getElementById("em6b-open"), data.open_trades);
     patchOpenTableLiveCols(
-      document.getElementById("em6b-nb2-open"),
+      document.getElementById("em6b-nv2-open"),
       data.nb2_open_trades
     );
     patchOpenTableLiveCols(
@@ -5583,7 +5600,7 @@
       });
       bindChartHoverPrefetch(open, "tr.em6b-open-row");
     }
-    const nb2OpenTbl = document.getElementById("em6b-nb2-open");
+    const nb2OpenTbl = document.getElementById("em6b-nv2-open");
     if (nb2OpenTbl && !nb2OpenTbl.dataset.chartBound) {
       nb2OpenTbl.dataset.chartBound = "1";
       nb2OpenTbl.addEventListener("click", (ev) => {
@@ -5664,7 +5681,7 @@
         closedRowKey,
       );
     }
-    const nb2Closed = document.getElementById("em6b-nb2-closed");
+    const nb2Closed = document.getElementById("em6b-nv2-closed");
     if (nb2Closed) {
       const rows = [...(data.nb2_closed_trades || [])].sort((a, b) => {
         const tb = Number(b.closed_at) || 0;
@@ -5689,7 +5706,7 @@
   function syncOpenTradeTables(data) {
     if (!data) return;
     const open = document.getElementById("em6b-open");
-    const nb2Open = document.getElementById("em6b-nb2-open");
+    const nb2Open = document.getElementById("em6b-nv2-open");
     const nb3Open = document.getElementById("em6b-nb3-open");
     if (open) {
       const openSorted = [...(data.open_trades || [])].sort(

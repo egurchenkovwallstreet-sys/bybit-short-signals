@@ -251,8 +251,8 @@ EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
     "EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL", "5"
 )
 # NB2/NB3 сняты с прода; флаги оставлены для legacy-кода, функции enabled() → False.
-EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 0)
-EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "15")
+EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 1)
+EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "30")
 # NB3: журнал e6b3-; претенденты — стох M3+M5+M15 (зоны строго 20 / 80).
 # ENABLED — watch + UI; TRADING — рыночные входы/выходы по линии (можно 1/0).
 EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 0)
@@ -352,7 +352,7 @@ def em6_bybit_entry_rules_version() -> str:
 
 
 def em6_nb2_enabled() -> bool:
-    return False
+    return int(EM6_NB2_ENABLED) != 0
 
 
 def em6_nb3_enabled() -> bool:

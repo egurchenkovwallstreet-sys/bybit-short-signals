@@ -114,6 +114,7 @@ def nw_m30_break_entry_signal(
     required_side: Side | None = None,
     pack30: tuple[list[float], list[int], list[float], list[float]],
     prefill: dict[str, Any],
+    skip_ema20_veto: bool = False,
 ) -> NwArrowSignal | None:
     """Последняя закрытая M30: пробой NW; сторона входа = сторона пробоя (не бокса watch)."""
     a_closes, a_stamps, a_highs, a_lows = pack30
@@ -141,13 +142,15 @@ def nw_m30_break_entry_signal(
         return None
     if required_side is not None and side != required_side:
         return None
-    from signal_engine.live.em6_bybit.m30_ema20_entry_veto import (
-        ema20_veto_from_m30_pack,
-    )
+    veto_meta: dict[str, Any] = {}
+    if not skip_ema20_veto:
+        from signal_engine.live.em6_bybit.m30_ema20_entry_veto import (
+            ema20_veto_from_m30_pack,
+        )
 
-    veto_block, veto_meta = ema20_veto_from_m30_pack(side, pack30, now_ms)
-    if veto_block:
-        return None
+        veto_block, veto_meta = ema20_veto_from_m30_pack(side, pack30, now_ms)
+        if veto_block:
+            return None
     cur_nw = float(out[i_last])
     arrow = "down" if side == "short" else "up"
     ef = {
