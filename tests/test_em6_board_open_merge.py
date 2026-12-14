@@ -10,6 +10,7 @@ from signal_engine.live.em6_bybit.board import (
     _split_snapshot_trades,
     _strip_stale_open_meta,
     row_is_nb2_trade,
+    _same_physical_leg,
 )
 
 
@@ -77,6 +78,29 @@ class TestEm6BoardOpenMerge(unittest.TestCase):
             row_is_nb2_trade({"entry_order_id": "e6b2-BTCUSDT-1"})
         )
         self.assertFalse(row_is_nb2_trade({"entry_order_id": "e6b-BTCUSDT-1"}))
+
+    def test_nb1_closed_reclassified_when_nb2_same_leg(self) -> None:
+        entry = 8.556
+        opened = 1_797_258_610_000
+        legs = [
+            {
+                "symbol": "CLANKERUSDT",
+                "side": "long",
+                "entry_price": entry,
+                "opened_at": opened,
+            }
+        ]
+        nb1_closed = {
+            "symbol": "CLANKERUSDT",
+            "side": "long",
+            "entry_price": entry,
+            "opened_at": opened + 13_000,
+            "entry_order_id": "e6b-CLANKERUSDT-1",
+            "strategy_line": "nb1",
+            "closed_at": opened + 3_600_000,
+        }
+        self.assertTrue(_same_physical_leg(nb1_closed, legs[0]))
+        self.assertTrue(row_is_nb2_trade(nb1_closed, nb2_legs=legs))
 
     def test_split_snapshot_trades_moves_nb2_off_nb1_lists(self) -> None:
         payload = {

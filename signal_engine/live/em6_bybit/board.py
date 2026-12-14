@@ -129,9 +129,73 @@ def row_is_nb3_trade(row: dict[str, Any]) -> bool:
     return str(ej.get("strategy_line") or "") == "nb3"
 
 
-def row_is_nb2_trade(row: dict[str, Any]) -> bool:
+def _nb2_journal_legs_for_ui() -> list[dict[str, Any]]:
+    if not config.em6_nb2_enabled():
+        return []
+    try:
+        from signal_engine.live.em6_bybit.nb2_store import Nb2Store
+
+        store = Nb2Store()
+        conn = store.open()
+        try:
+            legs: list[dict[str, Any]] = []
+            for status in ("open", "closed"):
+                for row in store.list_trades(conn, status, 80):
+                    r = dict(row)
+                    ej = _entry_json_dict(r)
+                    opened = int(ej.get("entry_fill_ms") or r.get("opened_at") or 0)
+                    legs.append(
+                        {
+                            "symbol": str(r.get("symbol") or ""),
+                            "side": str(r.get("side") or ""),
+                            "entry_price": float(r.get("entry_price") or 0),
+                            "opened_at": opened,
+                            "status": status,
+                            "trade_id": int(r["id"]),
+                        }
+                    )
+            return legs
+        finally:
+            conn.close()
+    except Exception:
+        log.exception("em6 bybit: nb2 journal legs for ui")
+        return []
+
+
+def _same_physical_leg(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    if str(a.get("symbol") or "") != str(b.get("symbol") or ""):
+        return False
+    if str(a.get("side") or "") != str(b.get("side") or ""):
+        return False
+    ea = float(a.get("entry_price") or 0)
+    eb = float(b.get("entry_price") or 0)
+    if ea > 0 and eb > 0 and abs(ea - eb) / ea > _OPEN_ENTRY_ALIGN_REL:
+        return False
+    ta = int(a.get("opened_at") or 0)
+    tb = int(b.get("opened_at") or 0)
+    if ta > 0 and tb > 0 and abs(ta - tb) > 3 * 60_000:
+        return False
+    return True
+
+
+def row_is_nb2_trade(
+    row: dict[str, Any], *, nb2_legs: list[dict[str, Any]] | None = None
+) -> bool:
     if row_is_nb3_trade(row):
         return False
+    ej = _entry_json_dict(row)
+    legs = nb2_legs if nb2_legs is not None else _nb2_journal_legs_for_ui()
+    probe = {
+        "symbol": str(row.get("symbol") or ""),
+        "side": str(row.get("side") or ""),
+        "entry_price": float(row.get("entry_price") or 0),
+        "opened_at": int(
+            ej.get("entry_fill_ms") or row.get("opened_at") or row.get("closed_at") or 0
+        ),
+    }
+    for leg in legs:
+        if _same_physical_leg(probe, leg):
+            return True
     line = str(row.get("strategy_line") or "")
     if line == "nb2":
         return True
@@ -142,8 +206,12 @@ def row_is_nb2_trade(row: dict[str, Any]) -> bool:
     oid = str(row.get("entry_order_id") or "")
     if oid.startswith("e6b2-"):
         return True
-    ej = _entry_json_dict(row)
-    return str(ej.get("strategy_line") or "") == "nb2"
+    if str(ej.get("strategy_line") or "") == "nb2":
+        return True
+    logic = str(ej.get("entry_logic") or "")
+    if logic.startswith("nv2_"):
+        return True
+    return False
 
 
 def _linear_positions_with_retry(broker: Em6BybitBroker, *, attempts: int = 3) -> list[dict[str, Any]]:
@@ -216,11 +284,14 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     nb1_open: list[dict[str, Any]] = []
     nb2_open: list[dict[str, Any]] = []
     nb2_live = config.em6_nb2_enabled()
+    nb2_legs = _nb2_journal_legs_for_ui() if nb2_live else []
     for r in all_open:
         if row_is_nb3_trade(r):
             continue
-        if row_is_nb2_trade(r):
+        if row_is_nb2_trade(r, nb2_legs=nb2_legs):
             if nb2_live:
+                r = dict(r)
+                r.setdefault("strategy_line", "nb2")
                 nb2_open.append(r)
             continue
         nb1_open.append(r)
@@ -235,9 +306,11 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
         if row_is_nb3_trade(r):
             continue
         key = _closed_key(r)
-        if row_is_nb2_trade(r):
+        if row_is_nb2_trade(r, nb2_legs=nb2_legs):
             if nb2_live:
-                nb2_closed_map[key] = r
+                rc = dict(r)
+                rc.setdefault("strategy_line", "nb2")
+                nb2_closed_map[key] = rc
             continue
         nb1_closed_map[key] = r
     nb1_closed: list[dict[str, Any]] = list(nb1_closed_map.values())

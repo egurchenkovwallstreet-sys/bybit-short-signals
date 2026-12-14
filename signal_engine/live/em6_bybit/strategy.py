@@ -636,21 +636,6 @@ class Em6BybitStrategy:
             return
         by_sym = {str(p["symbol"]): p for p in pos_list if float(p.get("size") or 0) > 0}
 
-        for row in self.store.all_open(self._conn):
-            sym = str(row["symbol"])
-            if sym not in by_sym:
-                continue
-            row_d = row if isinstance(row, dict) else dict(row)
-            if sym not in self.open_trades:
-                if self._reject_invalid_journal_open(sym, row_d):
-                    continue
-                self._load_live(row_d)
-            live = self.open_trades.get(sym)
-            if live is None:
-                continue
-            pos = by_sym[sym]
-            self._update_live(live, None, exchange_pos=pos)
-
         if config.em6_nb2_enabled():
             for row in self.nb2_store.all_open(self._conn):
                 sym = str(row["symbol"])
@@ -661,6 +646,24 @@ class Em6BybitStrategy:
                 live = self.open_trades.get(sym)
                 if live is not None:
                     self._update_live(live, None, exchange_pos=by_sym[sym])
+
+        for row in self.store.all_open(self._conn):
+            sym = str(row["symbol"])
+            if sym not in by_sym:
+                continue
+            live = self.open_trades.get(sym)
+            if live is not None and live.trade_line == "nb2":
+                continue
+            row_d = row if isinstance(row, dict) else dict(row)
+            if sym not in self.open_trades:
+                if self._reject_invalid_journal_open(sym, row_d):
+                    continue
+                self._load_live(row_d)
+                live = self.open_trades.get(sym)
+            if live is None or live.trade_line == "nb2":
+                continue
+            pos = by_sym[sym]
+            self._update_live(live, None, exchange_pos=pos)
 
         if config.em6_nb3_enabled():
             for row in self.nb3_store.all_open(self._conn):
@@ -2518,6 +2521,13 @@ class Em6BybitStrategy:
                 }
                 reason = self._infer_journal_exit_reason(live, row)
                 self._finalize_closed(sym, row, reason=reason)
+        if config.em6_nb2_enabled():
+            for row in self.nb2_store.all_open(self._conn):
+                sym = str(row["symbol"])
+                if sym in on_ex or sym in self.open_trades:
+                    continue
+                row_d = row if isinstance(row, dict) else dict(row)
+                self._finalize_closed(sym, row_d, reason="exchange_flat")
 
     def _sync_closed_journal_from_exchange(self) -> None:
         from signal_engine.live.em6_bybit.closed_sync import (

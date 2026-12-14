@@ -2410,12 +2410,16 @@ th { cursor: pointer; color: var(--muted); }
   width: 100%;
 }
 #em6b-closed,
-#em6b-open,
 #em6b-nv2-closed,
-#em6b-nv2-open,
 #em6b-nb2-closed,
+#em6b-nb3-closed {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 72rem;
+}
+#em6b-open,
+#em6b-nv2-open,
 #em6b-nb2-open,
-#em6b-nb3-closed,
 #em6b-nb3-open {
   table-layout: auto;
   width: max-content;

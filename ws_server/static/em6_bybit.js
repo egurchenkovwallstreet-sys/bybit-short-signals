@@ -216,14 +216,8 @@
     return !!(ej && typeof ej === "object" && String(ej.strategy_line || "") === "nb3");
   }
 
-  function rowLooksNb2(r) {
-    if (!r) return false;
-    if (rowLooksNb3(r)) return false;
-    if (String(r.strategy_line || "") === "nb1") return false;
-    if (String(r.strategy_line || "") === "nb2") return true;
-    if (String(r.source || "") === "nb2_journal") return true;
-    if (String(r.entry_order_id || "").startsWith("e6b2-")) return true;
-    let ej = r.entry_json;
+  function parseRowEntryJson(r) {
+    let ej = r?.entry_json;
     if (typeof ej === "string") {
       try {
         ej = ej.trim() ? JSON.parse(ej) : {};
@@ -231,9 +225,37 @@
         ej = {};
       }
     }
-    if (ej && typeof ej === "object" && String(ej.strategy_line || "") === "nb2") {
-      return true;
+    return ej && typeof ej === "object" ? ej : {};
+  }
+
+  function rowMatchesNb2PhysicalLeg(r, leg) {
+    if (!r || !leg) return false;
+    if (String(r.symbol || "") !== String(leg.symbol || "")) return false;
+    if (String(r.side || "") !== String(leg.side || "")) return false;
+    const ea = Number(r.entry_price) || 0;
+    const eb = Number(leg.entry_price) || 0;
+    if (ea > 0 && eb > 0 && Math.abs(ea - eb) / ea > 0.008) return false;
+    const ej = parseRowEntryJson(r);
+    const ta = Number(ej.entry_fill_ms || r.opened_at || r.closed_at || 0);
+    const tb = Number(parseRowEntryJson(leg).entry_fill_ms || leg.opened_at || leg.closed_at || 0);
+    if (ta > 0 && tb > 0 && Math.abs(ta - tb) > 3 * 60_000) return false;
+    return true;
+  }
+
+  function rowLooksNb2(r, nb2Hints) {
+    if (!r) return false;
+    if (rowLooksNb3(r)) return false;
+    const hints = nb2Hints || [];
+    for (const leg of hints) {
+      if (rowMatchesNb2PhysicalLeg(r, leg)) return true;
     }
+    if (String(r.strategy_line || "") === "nb2") return true;
+    if (String(r.strategy_line || "") === "nb1") return false;
+    if (String(r.source || "") === "nb2_journal") return true;
+    if (String(r.entry_order_id || "").startsWith("e6b2-")) return true;
+    const ej = parseRowEntryJson(r);
+    if (String(ej.strategy_line || "") === "nb2") return true;
+    if (String(ej.entry_logic || "").startsWith("nv2_")) return true;
     return false;
   }
 
@@ -306,9 +328,13 @@
     const nb1Open = [];
     const nb2Open = [];
     const nb3Open = [];
+    const nb2Hints = [
+      ...(data.nb2_open_trades || []),
+      ...(data.nb2_closed_trades || []),
+    ];
     for (const r of openMap.values()) {
       if (rowLooksNb3(r)) nb3Open.push(r);
-      else if (rowLooksNb2(r)) nb2Open.push(r);
+      else if (rowLooksNb2(r, nb2Hints)) nb2Open.push(r);
       else nb1Open.push(r);
     }
     data.open_trades = nb1Open;
@@ -327,10 +353,17 @@
     const nb1Closed = [];
     const nb2Closed = [];
     const nb3Closed = [];
+    const nb2ClosedHints = [
+      ...nb2Hints,
+      ...(data.nb2_open_trades || []),
+    ];
     for (const r of closedMap.values()) {
       if (rowLooksNb3(r)) nb3Closed.push(r);
-      else if (rowLooksNb2(r)) nb2Closed.push(r);
-      else nb1Closed.push(r);
+      else if (rowLooksNb2(r, nb2ClosedHints)) {
+        const row = { ...r };
+        if (!row.strategy_line) row.strategy_line = "nb2";
+        nb2Closed.push(row);
+      } else nb1Closed.push(r);
     }
     data.closed_trades = nb1Closed;
     data.nb2_closed_trades = nb2Closed;
@@ -1464,8 +1497,14 @@
     probe.innerHTML = headHtml;
     const needCols = probe.querySelector("thead tr")?.children.length ?? 0;
     const haveCols = table.querySelector("thead tr")?.children.length ?? 0;
-    if (!table.querySelector("thead") || (needCols > 0 && needCols !== haveCols)) {
+    const shellVer = String(needCols);
+    if (
+      !table.querySelector("thead") ||
+      table.dataset.closedCols !== shellVer ||
+      (needCols > 0 && needCols !== haveCols)
+    ) {
       table.innerHTML = headHtml;
+      table.dataset.closedCols = shellVer;
     }
     return table.querySelector("tbody");
   }
