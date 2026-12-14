@@ -545,6 +545,44 @@ def _open_entry_prices_aligned(ex_entry: float, eng_entry: float) -> bool:
     return abs(ex_entry - eng_entry) / ex_entry <= _OPEN_ENTRY_ALIGN_REL
 
 
+def _journal_excursion_sources() -> frozenset[str]:
+    return frozenset({"journal", "nb2_journal", "nb3_journal"})
+
+
+def _should_merge_engine_excursion(
+    eng: dict[str, Any], ex_entry: float, eng_entry: float
+) -> bool:
+    if not _open_entry_prices_aligned(ex_entry, eng_entry):
+        return False
+    src = str(eng.get("source") or "")
+    if src in _journal_excursion_sources():
+        return True
+    oid = str(eng.get("entry_order_id") or "")
+    if float(eng.get("max_roe") or 0) > 0 and (
+        oid.startswith("e6b-") or oid.startswith("e6b2-")
+    ):
+        return True
+    return False
+
+
+def _merge_engine_excursion_into_row(
+    row: dict[str, Any], eng: dict[str, Any], *, ex_entry: float, eng_entry: float
+) -> None:
+    if not _should_merge_engine_excursion(eng, ex_entry, eng_entry):
+        return
+    row["max_roe"] = max(
+        float(eng.get("max_roe") or 0),
+        float(row.get("max_roe") or 0),
+        float(row.get("roe_pct") or 0),
+        0.0,
+    )
+    row["min_roe"] = min(
+        float(eng.get("min_roe") or 0),
+        float(row.get("min_roe") or 0),
+        float(row.get("roe_pct") or 0),
+    )
+
+
 def _recompute_open_excursion_from_exchange_row(row: dict[str, Any]) -> None:
     """max/min только от текущей биржевой средней и mark (без журнала)."""
     from signal_engine.live.em6_bybit.stops import excursion_roe_for_display
@@ -661,6 +699,8 @@ def _open_rows_from_nb2_journal_db() -> list[dict[str, Any]]:
                 "entry_order_id": oid,
                 "entry_json": ej,
                 "entry_price": float(r.get("entry_price") or 0),
+                "max_roe": float(r.get("max_roe") or 0),
+                "min_roe": float(r.get("min_roe") or 0),
                 "signal_bar_ts": int(ej.get("signal_bar_ts") or 0),
                 "strategy_line": "nb2",
                 "source": "nb2_journal",
@@ -800,18 +840,9 @@ def _merge_open_with_engine(
         ex_entry = float(row.get("entry_price") or 0)
         eng_entry = float(eng.get("entry_price") or 0)
         _recompute_open_excursion_from_exchange_row(row)
-        if (
-            _open_entry_prices_aligned(ex_entry, eng_entry)
-            and str(eng.get("source") or "") == "journal"
-        ):
-            row["max_roe"] = max(
-                float(eng.get("max_roe") or 0), float(row.get("max_roe") or 0), 0.0
-            )
-            row["min_roe"] = min(
-                float(eng.get("min_roe") or 0),
-                float(row.get("min_roe") or 0),
-                float(row.get("roe_pct") or 0),
-            )
+        _merge_engine_excursion_into_row(
+            row, eng, ex_entry=ex_entry, eng_entry=eng_entry
+        )
         _apply_stop_rule_label(row)
         merged.append(row)
     return merged
@@ -993,6 +1024,8 @@ def _open_rows_from_nb3_journal_db() -> list[dict[str, Any]]:
                 "entry_order_id": str(r.get("entry_order_id") or ""),
                 "entry_json": ej,
                 "entry_price": float(r.get("entry_price") or 0),
+                "max_roe": float(r.get("max_roe") or 0),
+                "min_roe": float(r.get("min_roe") or 0),
                 "signal_bar_ts": int(ej.get("signal_bar_ts") or 0),
                 "strategy_line": "nb3",
                 "source": "nb3_journal",

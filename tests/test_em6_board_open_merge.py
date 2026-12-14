@@ -136,6 +136,47 @@ class TestEm6BoardOpenMerge(unittest.TestCase):
         row = merged[0]
         self.assertLess(row["max_roe"], 10.0)
 
+    def test_nb2_journal_max_roe_merged_when_entry_aligned(self) -> None:
+        entry = 0.005849
+        merged = _merge_open_with_engine(
+            [
+                {
+                    "symbol": "TRUTHUSDT",
+                    "side": "short",
+                    "entry_price": entry,
+                    "mark_price": entry * 0.98,
+                    "roe_pct": 16.0,
+                    "max_roe": 16.0,
+                    "min_roe": -1.0,
+                    "margin": 50.0,
+                    "leverage": 10,
+                    "qty": 850.0,
+                    "unrealised_pnl": 8.0,
+                    "trailing_stop": 0.0,
+                    "stop_loss": 0.0062,
+                }
+            ],
+            _combine_engine_and_journal_opens(
+                [],
+                [
+                    {
+                        "symbol": "TRUTHUSDT",
+                        "side": "short",
+                        "entry_price": entry,
+                        "opened_at": 1_797_258_621_360,
+                        "entry_order_id": "e6b2-TRUTH-1",
+                        "max_roe": 44.5,
+                        "min_roe": -2.0,
+                        "source": "nb2_journal",
+                        "entry_json": {"strategy_line": "nb2"},
+                    }
+                ],
+            ),
+        )
+        row = merged[0]
+        self.assertGreaterEqual(row["max_roe"], 44.0)
+        self.assertGreater(row["max_roe"], row["roe_pct"])
+
     def test_stale_max_roe_not_merged_when_entry_differs(self) -> None:
         merged = _merge_open_with_engine(
             [
