@@ -5,19 +5,19 @@ from unittest import mock
 
 import config
 from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
-    _BARS_PER_DAY_4H,
+    _BARS_PER_DAY_H1,
     _regime_bars_before_transition,
     _side_zone,
     evaluate_h1_ema200_panel,
 )
 
 
-class TestH4Ema200Panel(unittest.TestCase):
+class TestH1Ema200Panel(unittest.TestCase):
     def setUp(self) -> None:
-        self._p = mock.patch.object(config, "em6_bybit_h1_ema200_panel_regime_days", return_value=2.0)
-        self._b = mock.patch.object(config, "em6_bybit_h1_ema200_panel_breakout_days", return_value=2.0)
+        self._p = mock.patch.object(config, "em6_bybit_h1_ema200_panel_regime_days", return_value=1.0)
+        self._b = mock.patch.object(config, "em6_bybit_h1_ema200_panel_breakout_days", return_value=1.0)
         self._ms = mock.patch.object(
-            config, "em6_bybit_h1_ema200_panel_breakout_ms", return_value=int(2.0 * 86_400_000)
+            config, "em6_bybit_h1_ema200_panel_breakout_ms", return_value=int(1.0 * 86_400_000)
         )
         for p in (self._p, self._b, self._ms):
             p.start()
@@ -33,20 +33,20 @@ class TestH4Ema200Panel(unittest.TestCase):
         self.assertTrue(_side_zone(e50, e100, e200, 4, side="long"))
 
     def test_regime_opposite_before_transition(self) -> None:
-        n = 40
+        n = 24
         e200 = [100.0] * (n + 3)
         e50 = [99.0] * n + [101.0, 101.0, 101.0]
         e100 = [99.0] * n + [100.5, 100.5, 100.5]
         trans = n
         ok, cnt = _regime_bars_before_transition(
-            e50, e100, e200, trans, side="long", regime_days=2.0
+            e50, e100, e200, trans, side="long", regime_days=1.0
         )
         self.assertTrue(ok)
-        self.assertGreaterEqual(cnt, int(2.0 * _BARS_PER_DAY_4H * 0.85))
+        self.assertGreaterEqual(cnt, int(1.0 * _BARS_PER_DAY_H1 * 0.85))
 
     def test_evaluate_long_hit(self) -> None:
-        closes = [100.0] * 250
-        stamps = [j * 14_400_000 for j in range(len(closes))]
+        closes = [100.0] * 300
+        stamps = [j * 3_600_000 for j in range(len(closes))]
         with (
             mock.patch(
                 "signal_engine.live.em6_bybit.m30_ema200_priority_watch._side_zone",

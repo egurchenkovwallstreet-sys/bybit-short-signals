@@ -2641,7 +2641,7 @@
       listKey: "m30_ema200_priority_short_candidates",
       fallbackLabel: "EMA200 H1 ↓",
       foundLabel: (n) => `EMA200 H1 short-панель: ${n} символов`,
-      emptyLabel: "Нет short: 4h EMA50/100 ниже 200, вход в зону за 2d",
+      emptyLabel: "Нет short: 1h EMA50/100 ниже 200, вход в зону за 24ч",
     });
   }
 
@@ -2653,7 +2653,7 @@
       listKey: "m30_ema200_priority_long_candidates",
       fallbackLabel: "EMA200 H1 ↑",
       foundLabel: (n) => `EMA200 H1 long-панель: ${n} символов`,
-      emptyLabel: "Нет long: 4h EMA50/100 выше 200, вход в зону за 2d",
+      emptyLabel: "Нет long: 1h EMA50/100 выше 200, вход в зону за 24ч",
     });
   }
 

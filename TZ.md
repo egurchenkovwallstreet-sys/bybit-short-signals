@@ -63,7 +63,7 @@
 
 **Код:** `price_move_pretender.py`, `unified_watch.py`, `m30_ema20_entry_veto.py`.
 
-**UI претендентов:** **§2.1** (short/long NW) + две панели **EMA200 4h** (скролл): **short** — сейчас на **4h** **EMA50 и EMA100 ниже EMA200**; за **2 суток** переход в эту зону; **≥2 суток** до перехода — противоположная зона (**50/100 выше 200**). **Long** — зеркально. Код: `m30_ema200_priority_watch.py`, `EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED`, `EM6_BYBIT_H1_EMA200_PANEL_*` (окна **2d**). Прочие мониторинги с UI сняты (дефолт **0**).
+**UI претендентов:** **§2.1** (short/long NW) + две панели **EMA200 1h** (скролл): **short** — на **1h** **EMA50 и EMA100 ниже EMA200**; переход в зону за **24ч**; **≥24ч** до перехода — противоположная зона (**50/100 выше 200**). **Long** — зеркально. Код: `m30_ema200_priority_watch.py`, `EM6_BYBIT_M30_EMA200_PRIORITY_ENABLED`, `EM6_BYBIT_H1_EMA200_PANEL_*` (окна **1d**). Прочие мониторинги с UI сняты (дефолт **0**).
 
 **Вход NB1:** `EM6_BYBIT_NB1_ENTRY_SCAN_ENABLED=1` (нужен ещё `EM6_BYBIT_TRADING=1`).
 

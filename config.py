@@ -149,10 +149,10 @@ EM6_BYBIT_H1_EMA200_SLOPE5_MAX_PCT = _env_float(
     "EM6_BYBIT_H1_EMA200_SLOPE5_MAX_PCT", 0.5
 )
 EM6_BYBIT_H1_EMA200_PANEL_REGIME_DAYS = _env_float(
-    "EM6_BYBIT_H1_EMA200_PANEL_REGIME_DAYS", 2.0
+    "EM6_BYBIT_H1_EMA200_PANEL_REGIME_DAYS", 1.0
 )
 EM6_BYBIT_H1_EMA200_PANEL_BREAKOUT_DAYS = _env_float(
-    "EM6_BYBIT_H1_EMA200_PANEL_BREAKOUT_DAYS", 2.0
+    "EM6_BYBIT_H1_EMA200_PANEL_BREAKOUT_DAYS", 1.0
 )
 EM6_BYBIT_H1_EMA200_PANEL_CONFIRM_BARS = _env_int(
     "EM6_BYBIT_H1_EMA200_PANEL_CONFIRM_BARS", 3
@@ -684,7 +684,7 @@ def em6_bybit_h1_ema200_slope5_max_pct() -> float:
 
 
 def em6_bybit_h1_ema200_panel_regime_days() -> float:
-    return max(2.0, float(EM6_BYBIT_H1_EMA200_PANEL_REGIME_DAYS))
+    return max(1.0, float(EM6_BYBIT_H1_EMA200_PANEL_REGIME_DAYS))
 
 
 def em6_bybit_h1_ema200_panel_breakout_days() -> float:

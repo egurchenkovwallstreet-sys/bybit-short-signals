@@ -1,4 +1,4 @@
-"""Панели EMA200: 4h EMA50/100 vs EMA200, переход в зону за 2d, до этого 2d в противоположной."""
+"""Панели EMA200: 1h EMA50/100 vs EMA200, переход в зону за 24h, до этого 24h в противоположной."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import config
 from signal_engine.indicators import ema
+from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import H1_INTERVAL
 from signal_engine.live.em6_bybit.nadaraya_watson import Side
 from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
 from signal_engine.state import Bar
@@ -15,8 +16,7 @@ from signal_engine.swing_highs import closed_bars
 
 log = logging.getLogger(__name__)
 
-H4_INTERVAL = "240"
-_BARS_PER_DAY_4H = 6
+_BARS_PER_DAY_H1 = 24
 EMA_LEN = 200
 EMA_MID = 50
 EMA_FAST = 100
@@ -54,7 +54,7 @@ def _regime_bars_before_transition(
     regime_days: float,
 ) -> tuple[bool, int]:
     """До перехода: подряд regime_days в противоположной зоне (EMA50/100 vs EMA200)."""
-    need = max(4, int(regime_days * _BARS_PER_DAY_4H * 0.85))
+    need = max(4, int(regime_days * _BARS_PER_DAY_H1 * 0.85))
     start = int(trans_idx) - need
     if trans_idx < need or start < 0:
         return False, 0
@@ -95,7 +95,7 @@ def _last_zone_entry_in_window(
             "h1_panel_cross_bar_index": trans_idx,
             "h1_panel_cross_bar_ts": trans_ts,
             "h1_panel_ms_since_cross": int(now_ms) - trans_ts,
-            "h4_ema_zone_entry_ts": trans_ts,
+            "h1_ema_zone_entry_ts": trans_ts,
         }
     )
     return True, trans_idx, meta
@@ -117,12 +117,12 @@ def evaluate_h1_ema200_panel(
         "h1_panel_side": side,
         "h1_panel_regime_days": regime_days,
         "h1_panel_breakout_days": config.em6_bybit_h1_ema200_panel_breakout_days(),
-        "h4_ema_panel_interval": H4_INTERVAL,
+        "h1_panel_interval": H1_INTERVAL,
         "h1_ema200_panel_hit": False,
     }
     need = EMA_LEN + int(
         (regime_days + config.em6_bybit_h1_ema200_panel_breakout_days())
-        * _BARS_PER_DAY_4H
+        * _BARS_PER_DAY_H1
     ) + 8
     if len(closes) < need or i < EMA_LEN + 2:
         meta["h1_panel_reason"] = "warmup"
@@ -139,10 +139,6 @@ def evaluate_h1_ema200_panel(
     e200v = float(e200[i])
     meta.update(
         {
-            "h4_close": round(c, 8),
-            "h4_ema200": round(e200v, 8),
-            "h4_ema50": round(float(e50[i]), 8),
-            "h4_ema100": round(float(e100[i]), 8),
             "h1_close": round(c, 8),
             "h1_ema200": round(e200v, 8),
             "h1_ema50": round(float(e50[i]), 8),
@@ -178,7 +174,7 @@ def evaluate_h1_ema200_panel(
 
 
 def is_h1_ema200_slope5_panel_row(row: dict[str, Any]) -> bool:
-    """Формат панели EMA200 (4h зона, legacy ключи entry_json)."""
+    """Формат панели EMA200 (1h зона, legacy ключи entry_json)."""
     if not row:
         return False
     ej = row.get("entry_json") if isinstance(row.get("entry_json"), dict) else {}
@@ -213,7 +209,7 @@ def priority_candidate_view(
         "cross": "lower" if side == "long" else "upper",
         "close": close,
         "nw_out": 0.0,
-        "stretch_column": "H4E200",
+        "stretch_column": "H1E200",
         "since_ms": now_ms,
         "pending": False,
         "entry_json": ej,
@@ -221,7 +217,7 @@ def priority_candidate_view(
     }
 
 
-def _closed_h4_closes(
+def _closed_h1_closes(
     http: Any,
     symbol: str,
     now_ms: int,
@@ -230,9 +226,9 @@ def _closed_h4_closes(
     breakout = config.em6_bybit_h1_ema200_panel_breakout_days()
     need = max(
         config.em6_bybit_nw_kline_limit(),
-        EMA_LEN + int((regime + breakout) * _BARS_PER_DAY_4H) + 24,
+        EMA_LEN + int((regime + breakout) * _BARS_PER_DAY_H1) + 24,
     )
-    pack = fetch_klines_ohlc(http, symbol, interval=H4_INTERVAL, limit=need)
+    pack = fetch_klines_ohlc(http, symbol, interval=H1_INTERVAL, limit=need)
     if pack is None:
         return None
     closes, stamps, highs, lows = pack
@@ -240,7 +236,7 @@ def _closed_h4_closes(
         Bar(stamps[j], closes[j], highs[j], lows[j], closes[j], 0.0)
         for j in range(len(closes))
     ]
-    closed = closed_bars(bars, H4_INTERVAL, now_ms)
+    closed = closed_bars(bars, H1_INTERVAL, now_ms)
     if len(closed) < EMA_LEN + 8:
         return None
     return [b.close for b in closed], [b.timestamp for b in closed]
@@ -255,7 +251,7 @@ def scan_m30_ema200_priority_symbol_sides(
 ) -> list[dict[str, Any]]:
     if not config.em6_bybit_m30_ema200_priority_enabled():
         return []
-    pack = c_list_ts if c_list_ts is not None else _closed_h4_closes(http, symbol, now_ms)
+    pack = c_list_ts if c_list_ts is not None else _closed_h1_closes(http, symbol, now_ms)
     if pack is None:
         return []
     c_list, ts_list = pack
@@ -294,7 +290,7 @@ def scan_m30_ema200_priority_universe(
     long_hits: list[dict[str, Any]] = []
     for sym in symbols:
         try:
-            pack = _closed_h4_closes(http, sym, ts)
+            pack = _closed_h1_closes(http, sym, ts)
             if pack is None:
                 continue
             for row in scan_m30_ema200_priority_symbol_sides(
@@ -305,7 +301,7 @@ def scan_m30_ema200_priority_universe(
                 else:
                     long_hits.append(row)
         except Exception:
-            log.debug("h4 ema200 panel skip %s", sym, exc_info=True)
+            log.debug("h1 ema200 panel skip %s", sym, exc_info=True)
 
     def _sort_key(r: dict[str, Any]) -> float:
         ej = r.get("entry_json") or {}
@@ -317,7 +313,7 @@ def scan_m30_ema200_priority_universe(
     short_hits.sort(key=_sort_key)
     long_hits.sort(key=_sort_key)
     log.info(
-        "em6 h4 ema200 panel: short=%s long=%s / %s symbols in %.1fs",
+        "em6 h1 ema200 panel: short=%s long=%s / %s symbols in %.1fs",
         len(short_hits),
         len(long_hits),
         len(symbols),
