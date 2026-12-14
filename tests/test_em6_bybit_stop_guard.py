@@ -89,7 +89,7 @@ class TestStopGuard(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(reason, "sl_weaker_than_hard_cap")
 
-    def test_short_be_plus_requires_take_profit(self) -> None:
+    def test_short_be_plus_expects_sl_at_floor(self) -> None:
         floor = 0.24
         exp = nw_stop_guard_expectation(
             side="short",
@@ -101,7 +101,7 @@ class TestStopGuard(unittest.TestCase):
             be_plus_armed=True,
             be_plus_stop_price=floor,
         )
-        self.assertEqual(exp.fixed_sl_price, exp.hard_cap_price)
+        self.assertAlmostEqual(exp.fixed_sl_price, floor)
         ok, reason = exchange_stop_guard_violation(
             side="short",
             entry=0.25,
@@ -118,7 +118,35 @@ class TestStopGuard(unittest.TestCase):
             },
         )
         self.assertFalse(ok)
-        self.assertEqual(reason, "be_plus_tp_missing")
+        self.assertEqual(reason, "sl_weaker_than_be_plus")
+
+    def test_be_plus_not_armed_after_peak(self) -> None:
+        exp = nw_stop_guard_expectation(
+            side="short",
+            entry=0.25,
+            margin=50.0,
+            qty=2000.0,
+            leverage=10,
+            max_roe=30.0,
+            be_plus_armed=False,
+            be_plus_stop_price=0.0,
+        )
+        ok, reason = exchange_stop_guard_violation(
+            side="short",
+            entry=0.25,
+            margin=50.0,
+            qty=2000.0,
+            leverage=10,
+            max_roe=30.0,
+            be_plus_armed=False,
+            be_plus_stop_price=0.0,
+            exchange_pos={
+                "stop_loss": exp.hard_cap_price,
+                "trailing_stop": 0,
+            },
+        )
+        self.assertFalse(ok)
+        self.assertEqual(reason, "be_plus_not_armed")
 
 
 if __name__ == "__main__":

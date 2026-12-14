@@ -566,15 +566,13 @@ class Em6BybitBroker:
         take_profit: float,
         ref_price: float,
     ) -> float:
-        """Bybit: long TP выше mark; short — ниже mark, кроме BE+ (пол выше mark → выход на откате)."""
+        """Bybit: long TP выше mark; short TP ниже mark."""
         if ref_price <= 0 or take_profit <= 0:
             return take_profit
         _, tick = self._instrument(symbol)
         buffer = tick * 2
         if side == "long":
             return max(take_profit, ref_price + buffer)
-        if take_profit > ref_price + buffer:
-            return take_profit
         return min(take_profit, ref_price - buffer)
 
     def clamp_stop_for_exchange(
@@ -970,6 +968,7 @@ class Em6BybitBroker:
         ref_price: float,
         entry_price: float = 0.0,
         max_rounds: int | None = None,
+        clear_take_profit: bool = False,
     ) -> dict[str, Any]:
         stop_price = self.clamp_stop_for_exchange(
             symbol, side, stop_price, ref_price, entry_price=entry_price
@@ -992,14 +991,18 @@ class Em6BybitBroker:
             return self._price_on_tick(ex_sl, expected, tick)
 
         def send() -> dict[str, Any]:
-            return self._client().set_trading_stop(
-                category="linear",
-                symbol=symbol,
-                stopLoss=stop_s,
-                trailingStop="0",
-                slTriggerBy="LastPrice",
-                positionIdx=0,
-            )
+            params: dict[str, Any] = {
+                "category": "linear",
+                "symbol": symbol,
+                "stopLoss": stop_s,
+                "trailingStop": "0",
+                "slTriggerBy": "LastPrice",
+                "positionIdx": 0,
+            }
+            if clear_take_profit:
+                params["takeProfit"] = "0"
+                params["tpTriggerBy"] = "LastPrice"
+            return self._client().set_trading_stop(**params)
 
         return self._stop_set_until_confirmed(
             symbol, "stop_loss", _sl_ok, send, max_rounds=rounds
@@ -1016,7 +1019,7 @@ class Em6BybitBroker:
         entry_price: float = 0.0,
         max_rounds: int | None = None,
     ) -> dict[str, Any]:
-        """Short BE+: loss SL (выше mark) + take profit (ниже mark) одним запросом."""
+        """Legacy: SL+TP одним запросом (NW smoother BE+ — только set_stop_loss)."""
         sl_px = self.clamp_stop_for_exchange(
             symbol, side, stop_loss, ref_price, entry_price=entry_price
         )

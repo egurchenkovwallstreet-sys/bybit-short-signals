@@ -80,8 +80,7 @@ def nw_stop_guard_expectation(
         )
 
     if be_plus_armed and floor > 0 and max_roe + 1e-6 >= be_arm:
-        # Short: profit-lock — take profit на floor; loss SL остаётся hard cap.
-        fixed = hard if side == "short" else em6_bybit_stop_with_be_plus_floor(side, floor, floor)
+        fixed = em6_bybit_stop_with_be_plus_floor(side, hard, floor)
         return StopGuardExpectation(
             mode="be_plus_sl",
             hard_cap_price=hard,
@@ -185,17 +184,20 @@ def exchange_stop_guard_violation(
         return False, "sl_weaker_than_hard_cap"
 
     if exp.mode == "be_plus_sl" and exp.be_plus_floor > 0:
-        if side == "short":
-            ex_tp = float(pos.get("take_profit") or 0)
-            tol = _price_tol(entry)
-            if ex_tp <= 0:
-                return False, "be_plus_tp_missing"
-            if ex_tp > exp.be_plus_floor + tol:
-                return False, "be_plus_tp_weaker"
-        elif fixed_sl_weaker_than_be_plus_floor(
+        if fixed_sl_weaker_than_be_plus_floor(
             side, ex_sl, exp.be_plus_floor, entry=entry
         ):
             return False, "sl_weaker_than_be_plus"
+
+    be_arm = config.em6_bybit_be_plus_arm_roe()
+    trail_arm = config.em6_bybit_smoother_trail_arm_roe()
+    if (
+        exp.mode == "hard_sl"
+        and not be_plus_armed
+        and max_roe + 1e-6 >= be_arm
+        and max_roe + 1e-6 < trail_arm
+    ):
+        return False, "be_plus_not_armed"
 
     if exp.mode == "hard_sl":
         tol = _price_tol(entry)

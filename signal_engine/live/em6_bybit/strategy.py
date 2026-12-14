@@ -1400,7 +1400,7 @@ class Em6BybitStrategy:
         if max_roe + 1e-6 >= trail_arm:
             return "trailing_stop"
         if be_plus and max_roe + 1e-6 >= be_arm:
-            return "be_plus_tp" if side == "short" else "be_plus_sl"
+            return "be_plus_sl"
         return "initial_stop"
 
     def _exchange_sl_weaker_than_be_plus_floor(
@@ -1582,22 +1582,8 @@ class Em6BybitStrategy:
     def _set_nw_be_plus_on_exchange(
         self, live: LiveOpen, floor: float, *, ref_price: float
     ) -> dict[str, Any]:
-        """NW BE+: long — SL на floor; short — TP на floor + loss SL на hard cap."""
+        """NW BE+: SL на пол +10% net (long и short); без take profit."""
         ref = ref_price if ref_price > 0 else float(live.entry_price)
-        if live.side == "short":
-            hard = self._nw_hard_stop_price(live)
-            return self._stop_until_exchange_confirmed(
-                live.symbol,
-                "BE+ short SL+TP",
-                lambda: self.broker.set_stop_loss_with_take_profit(
-                    live.symbol,
-                    stop_loss=hard,
-                    take_profit=floor,
-                    side=live.side,
-                    ref_price=ref,
-                    entry_price=live.entry_price,
-                ),
-            )
         return self._stop_until_exchange_confirmed(
             live.symbol,
             "BE+ SL",
@@ -1607,6 +1593,7 @@ class Em6BybitStrategy:
                 side=live.side,
                 ref_price=ref,
                 entry_price=live.entry_price,
+                clear_take_profit=True,
             ),
         )
 
@@ -1632,11 +1619,7 @@ class Em6BybitStrategy:
         try:
             if config.em6_bybit_use_nw_smoother():
                 resp = self._set_nw_be_plus_on_exchange(live, floor, ref_price=ref)
-                new_stop = (
-                    self._nw_hard_stop_price(live)
-                    if live.side == "short"
-                    else floor
-                )
+                new_stop = floor
             else:
                 gap = (
                     live.locked_trail_gap_roe
@@ -1745,28 +1728,14 @@ class Em6BybitStrategy:
         ref = ref_price if ref_price > 0 else float(pos.get("mark_price") or entry)
         tol = max(entry * 0.00015, 1e-8)
         ex_tp = float(pos.get("take_profit") or 0)
-        if live.side == "short":
-            hard = self._nw_hard_stop_price(live)
-            sl_bad = ex_sl <= 0 or ex_sl > hard + tol
-            tp_bad = ex_tp <= 0 or ex_tp > floor + tol
-            needs = (
-                ex_tr > 0
-                or live.profit_lock_armed
-                or (live.locked_trail_gap_roe or 0) > 0.05
-                or live.stoch_trail_armed
-                or sl_bad
-                or tp_bad
-            )
-        else:
-            needs = (
-                ex_tr > 0
-                or live.profit_lock_armed
-                or (live.locked_trail_gap_roe or 0) > 0.05
-                or live.stoch_trail_armed
-                or self._exchange_sl_weaker_than_be_plus_floor(
-                    live, ex_sl, floor, tol
-                )
-            )
+        needs = (
+            ex_tr > 0
+            or ex_tp > 0
+            or live.profit_lock_armed
+            or (live.locked_trail_gap_roe or 0) > 0.05
+            or live.stoch_trail_armed
+            or self._exchange_sl_weaker_than_be_plus_floor(live, ex_sl, floor, tol)
+        )
         if not needs:
             return
         try:
@@ -1776,20 +1745,15 @@ class Em6BybitStrategy:
                     live, exchange_pos, ref_price=ref
                 )
                 return
-            loss_sl = (
-                self._nw_hard_stop_price(live)
-                if live.side == "short"
-                else floor
-            )
-            live.stop_price = loss_sl
-            live.last_exchange_stop = loss_sl
+            live.stop_price = floor
+            live.last_exchange_stop = floor
             self._clear_local_trail_state_for_be_plus_hold(live)
             self.store.update_open(
                 self._conn,
                 live.id,
                 {
-                    "stop_price": loss_sl,
-                    "last_exchange_stop": loss_sl,
+                    "stop_price": floor,
+                    "last_exchange_stop": floor,
                     "locked_stop_roe": 0.0,
                     "profit_lock_armed": 0,
                 },
@@ -2078,40 +2042,27 @@ class Em6BybitStrategy:
         ref = ref_price
         if ref <= 0:
             ref = float((exchange_pos or {}).get("mark_price") or live.entry_price)
+        if reason == "be_plus_not_armed":
+            self._maybe_be_plus_arm(
+                live,
+                None,
+                ref_price=ref,
+                max_roe=max_roe,
+                exchange_pos=exchange_pos,
+            )
+            return
         try:
             from signal_engine.live.em6_bybit.broker import stop_command_ok
 
-            use_short_be_plus = (
-                live.side == "short"
-                and live.be_plus_armed
-                and exp.mode == "be_plus_sl"
-                and exp.be_plus_floor > 0
-                and reason
-                in (
-                    "be_plus_tp_missing",
-                    "be_plus_tp_weaker",
-                    "sl_weaker_than_be_plus",
-                    "no_exchange_stop",
-                    "sl_weaker_than_hard_cap",
-                )
-            )
-
             def _repair_send() -> dict[str, Any]:
-                if use_short_be_plus:
-                    return self.broker.set_stop_loss_with_take_profit(
-                        live.symbol,
-                        stop_loss=exp.hard_cap_price,
-                        take_profit=exp.be_plus_floor,
-                        side=live.side,
-                        ref_price=ref,
-                        entry_price=live.entry_price,
-                    )
+                clear_tp = exp.mode == "be_plus_sl" and exp.be_plus_floor > 0
                 return self.broker.set_stop_loss(
                     live.symbol,
                     target,
                     side=live.side,
                     ref_price=ref,
                     entry_price=live.entry_price,
+                    clear_take_profit=clear_tp,
                 )
 
             resp = self._stop_until_exchange_confirmed(
@@ -2134,13 +2085,8 @@ class Em6BybitStrategy:
                     },
                 )
                 return
-            saved_sl = (
-                exp.hard_cap_price
-                if use_short_be_plus
-                else target
-            )
-            live.stop_price = saved_sl
-            live.last_exchange_stop = saved_sl
+            live.stop_price = target
+            live.last_exchange_stop = target
             if reason == "trail_forbidden_in_phase":
                 self._clear_local_trail_state_for_be_plus_hold(live)
             self.store.update_open(

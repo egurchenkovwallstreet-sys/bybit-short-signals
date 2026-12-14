@@ -59,31 +59,24 @@ class TestEm6BePlusStop(unittest.TestCase):
         )
         self.assertGreaterEqual(out, floor - 1e-12)
 
-    def test_short_be_plus_tp_not_clamped_to_mark(self) -> None:
+    def test_short_be_plus_floor_sl_below_entry_kept(self) -> None:
         broker = Em6BybitBroker.__new__(Em6BybitBroker)
 
         def fake_instrument(_sym: str) -> tuple[float, float]:
             return 0.0001, 0.0001
 
         broker._instrument = fake_instrument  # type: ignore[method-assign]
+        entry = 0.25
         mark = 0.234
         floor = 0.238228
-        out = broker.clamp_take_profit_for_exchange(
-            "MNTUSDT", "short", floor, mark
+        out = broker.clamp_stop_for_exchange(
+            "MNTUSDT",
+            "short",
+            floor,
+            mark,
+            entry_price=entry,
         )
         self.assertAlmostEqual(out, floor, places=4)
-
-    def test_short_tp_below_mark_unchanged(self) -> None:
-        broker = Em6BybitBroker.__new__(Em6BybitBroker)
-
-        def fake_instrument(_sym: str) -> tuple[float, float]:
-            return 0.0001, 0.0001
-
-        broker._instrument = fake_instrument  # type: ignore[method-assign]
-        mark = 0.24
-        tp = 0.235
-        out = broker.clamp_take_profit_for_exchange("MNTUSDT", "short", tp, mark)
-        self.assertLessEqual(out, mark)
 
 
 if __name__ == "__main__":
