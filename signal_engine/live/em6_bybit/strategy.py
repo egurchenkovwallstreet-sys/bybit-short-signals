@@ -2093,8 +2093,8 @@ class Em6BybitStrategy:
                 self._conn,
                 live.id,
                 {
-                    "stop_price": saved_sl,
-                    "last_exchange_stop": saved_sl,
+                    "stop_price": target,
+                    "last_exchange_stop": target,
                     "entry_json": live.entry_json,
                 },
             )
