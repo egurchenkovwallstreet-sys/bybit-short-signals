@@ -2410,16 +2410,12 @@ th { cursor: pointer; color: var(--muted); }
   width: 100%;
 }
 #em6b-closed,
-#em6b-nv2-closed,
-#em6b-nb2-closed,
-#em6b-nb3-closed {
-  table-layout: fixed;
-  width: 100%;
-  min-width: 72rem;
-}
 #em6b-open,
+#em6b-nv2-closed,
 #em6b-nv2-open,
+#em6b-nb2-closed,
 #em6b-nb2-open,
+#em6b-nb3-closed,
 #em6b-nb3-open {
   table-layout: auto;
   width: max-content;
@@ -2443,9 +2439,9 @@ th { cursor: pointer; color: var(--muted); }
 #em6b-closed .col-c-exc,
 #em6b-nv2-closed .col-c-exc { width: 3.75rem; }
 #em6b-closed .col-c-exit,
-#em6b-nv2-closed .col-c-exit { width: 5.75rem; }
+#em6b-nv2-closed .col-c-exit { width: 5.25rem; }
 #em6b-closed .col-c-src,
-#em6b-nv2-closed .col-c-src { width: 3.25rem; }
+#em6b-nv2-closed .col-c-src { width: 3.5rem; }
 #em6b-closed .col-c-time,
 #em6b-nv2-closed .col-c-time { width: 7.1rem; }
 #em6b-closed th,
@@ -2455,12 +2451,21 @@ th { cursor: pointer; color: var(--muted); }
   padding: 5px 5px;
   font-size: 12px;
 }
+#em6b-closed th:nth-child(9),
+#em6b-closed th:nth-child(10),
 #em6b-closed th:nth-child(11),
 #em6b-closed th:nth-child(12),
+#em6b-nv2-closed th:nth-child(9),
+#em6b-nv2-closed th:nth-child(10),
 #em6b-nv2-closed th:nth-child(11),
 #em6b-nv2-closed th:nth-child(12) {
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+}
+#em6b-closed .em6b-closed-exit-reason,
+#em6b-nv2-closed .em6b-closed-exit-reason {
+  white-space: nowrap;
 }
 #em6b-closed td.paper-time,
 #em6b-nv2-closed td.paper-time {
@@ -2478,6 +2483,8 @@ th { cursor: pointer; color: var(--muted); }
 }
 #em6b-closed td:nth-child(7),
 #em6b-closed td:nth-child(8),
+#em6b-nv2-closed td:nth-child(7),
+#em6b-nv2-closed td:nth-child(8),
 #em6b-open td:nth-child(8),
 #em6b-open td:nth-child(9),
 #em6b-nb2-open td:nth-child(8),

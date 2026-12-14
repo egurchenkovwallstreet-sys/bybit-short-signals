@@ -1497,7 +1497,7 @@
     probe.innerHTML = headHtml;
     const needCols = probe.querySelector("thead tr")?.children.length ?? 0;
     const haveCols = table.querySelector("thead tr")?.children.length ?? 0;
-    const shellVer = String(needCols);
+    const shellVer = `c${needCols}`;
     if (
       !table.querySelector("thead") ||
       table.dataset.closedCols !== shellVer ||
