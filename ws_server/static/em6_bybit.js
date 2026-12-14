@@ -2135,6 +2135,29 @@
     </tr>`;
   }
 
+  function fmtExitReason(code) {
+    const raw = String(code || "")
+      .trim()
+      .replace(/_await_exchange$/, "");
+    if (!raw) return "—";
+    const labels = {
+      trailing_stop: "трейл ROE",
+      be_plus_sl: "BE+ SL",
+      be_plus_tp: "BE+ TP",
+      initial_stop: "нач. SL",
+      stoch_trail: "стох-трейл",
+      nw_flip: "разворот NW",
+      exchange: "биржа",
+      exchange_flat: "нет позиции",
+      orphan_recovered: "синх. биржа",
+      manual: "вручную",
+    };
+    for (const [key, label] of Object.entries(labels)) {
+      if (raw === key || raw.startsWith(key)) return label;
+    }
+    return raw;
+  }
+
   function rowClosed(r) {
     const pending =
       r.pnl_usd == null ||
@@ -2143,12 +2166,17 @@
     const roe = pending ? null : r.roe_pct;
     const cls = pending ? "" : pnlClass(pnl);
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
+    const exitLbl = fmtExitReason(r.exit_reason);
     const src =
-      r.source === "bybit" || r.source === "journal"
-        ? "биржа"
-        : pending
-          ? "ждём PnL"
-          : r.exit_reason || "—";
+      r.source === "bybit"
+        ? exitLbl !== "—"
+          ? `биржа · ${exitLbl}`
+          : "биржа"
+        : r.source === "journal"
+          ? exitLbl
+          : pending
+            ? "ждём PnL"
+            : exitLbl;
     return `<tr class="${rowCls} em6b-closed-row ${cls}" data-symbol="${r.symbol}" data-closed-id="${closedRowKey(r)}" data-row-kind="closed">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
@@ -4578,11 +4606,11 @@
         hudEl.hidden = false;
         hudEl.innerHTML = `
         <span class="em6b-chart-hud-entry ${sideCls}">Вход · ${base.side === "long" ? "LONG" : base.side === "short" ? "SHORT" : "—"} · <strong>${fmtEntryPrice(base.entry_price)}</strong>${opened ? ` · ${ts(opened)}` : ""}</span>
-        <span class="em6b-chart-hud-exit">Выход · <strong>${exitPx > 0 ? fmtEntryPrice(exitPx) : "—"}</strong>${closedAt ? ` · ${ts(closedAt)}` : ""}</span>
+        <span class="em6b-chart-hud-exit">Выход · <strong>${exitPx > 0 ? fmtEntryPrice(exitPx) : "—"}</strong>${closedAt ? ` · ${ts(closedAt)}` : ""} · ${fmtExitReason(base.exit_reason)}</span>
         ${nwHud}
         <span class="em6b-chart-hud-pnl ${pnlClass(u)}">${
           u != null && !Number.isNaN(u) ? `$${num(u)} (${pct(r)})` : "—"
-        }</span>`;
+        } · макс ${pct(excursionRoeForRow(base).peak)}</span>`;
       }
       return;
     }
@@ -5629,6 +5657,26 @@
         }
       });
       bindChartHoverPrefetch(closedTbl, "tr.em6b-closed-row");
+    }
+    const nb2ClosedTbl = document.getElementById("em6b-nv2-closed");
+    if (nb2ClosedTbl && !nb2ClosedTbl.dataset.chartBound) {
+      nb2ClosedTbl.dataset.chartBound = "1";
+      nb2ClosedTbl.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.em6b-closed-row");
+        if (!tr) return;
+        const sym = tr.getAttribute("data-symbol");
+        const closedId = tr.getAttribute("data-closed-id");
+        const row = findClosedTrade(sym, closedId);
+        if (row) {
+          showEm6Chart(
+            { ...row, kind: "closed", closed_id: closedId || closedRowKey(row) },
+            true
+          );
+        } else {
+          openChartForSymbol(sym);
+        }
+      });
+      bindChartHoverPrefetch(nb2ClosedTbl, "tr.em6b-closed-row");
     }
     const candTable = document.getElementById("em6b-candidates");
     if (candTable && !candTable.dataset.chartBound) {
