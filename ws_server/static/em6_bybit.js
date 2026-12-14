@@ -2158,6 +2158,13 @@
     return raw;
   }
 
+  function closedTradeDataSource(r, pending) {
+    if (pending) return "ждём PnL";
+    if (r.source === "bybit") return "биржа";
+    if (r.source === "journal") return "журнал";
+    return "—";
+  }
+
   function rowClosed(r) {
     const pending =
       r.pnl_usd == null ||
@@ -2166,17 +2173,8 @@
     const roe = pending ? null : r.roe_pct;
     const cls = pending ? "" : pnlClass(pnl);
     const rowCls = r.side === "long" ? "em6b-row-long" : "em6b-row-short";
-    const exitLbl = fmtExitReason(r.exit_reason);
-    const src =
-      r.source === "bybit"
-        ? exitLbl !== "—"
-          ? `биржа · ${exitLbl}`
-          : "биржа"
-        : r.source === "journal"
-          ? exitLbl
-          : pending
-            ? "ждём PnL"
-            : exitLbl;
+    const exitLbl = pending ? "—" : fmtExitReason(r.exit_reason);
+    const src = closedTradeDataSource(r, pending);
     return `<tr class="${rowCls} em6b-closed-row ${cls}" data-symbol="${r.symbol}" data-closed-id="${closedRowKey(r)}" data-row-kind="closed">
       <td><strong>${r.symbol}</strong></td>
       <td>${sideLabel(r.side)}</td>
@@ -2186,6 +2184,7 @@
       <td class="${pnlClass(roe)}">${pending ? "—" : pct(roe)}</td>
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).peak)}</td>
       <td>${pending ? "—" : fmtPeakPnl(r.margin, excursionRoeForRow(r).trough)}</td>
+      <td class="em6b-closed-exit-reason" title="${String(r.exit_reason || "").replace(/"/g, "&quot;")}">${exitLbl}</td>
       <td>${src}</td>
       <td class="paper-time">${ts(closedPositionOpenedMs(r))}</td>
       <td class="paper-time">${ts(r.closed_at)}</td>
@@ -5700,10 +5699,10 @@
   const CLOSED_TABLE_SHELL = `<colgroup>
         <col class="col-c-sym"><col class="col-c-side"><col class="col-c-px"><col class="col-c-px">
         <col class="col-c-pnl"><col class="col-c-roe"><col class="col-c-exc"><col class="col-c-exc">
-        <col class="col-c-src"><col class="col-c-time"><col class="col-c-time"></colgroup>
+        <col class="col-c-exit"><col class="col-c-src"><col class="col-c-time"><col class="col-c-time"></colgroup>
         <thead><tr>
         <th>Symbol</th><th>Стор.</th><th>Вход</th><th>Выход</th><th>PnL</th><th>ROE</th>
-        <th>Макс</th><th>Мин</th><th>Ист.</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
+        <th>Макс</th><th>Мин</th><th>Усл. выхода</th><th>Ист.</th><th>Открыта</th><th>Закрыта</th></tr></thead><tbody></tbody>`;
 
   function syncClosedTradeTables(data) {
     if (!data) return;
@@ -5725,7 +5724,7 @@
         CLOSED_TABLE_SHELL,
         closedSorted,
         rowClosed,
-        11,
+        12,
         closedRowKey,
       );
     }
@@ -5737,7 +5736,7 @@
         if (tb !== ta) return tb - ta;
         return String(a.symbol || "").localeCompare(String(b.symbol || ""));
       });
-      patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
+      patchTradeTable(nb2Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 12, closedRowKey);
     }
     const nb3Closed = document.getElementById("em6b-nb3-closed");
     if (nb3Closed && data.summary?.nb3_enabled) {
@@ -5747,7 +5746,7 @@
         if (tb !== ta) return tb - ta;
         return String(a.symbol || "").localeCompare(String(b.symbol || ""));
       });
-      patchTradeTable(nb3Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 11, closedRowKey);
+      patchTradeTable(nb3Closed, CLOSED_TABLE_SHELL, rows, rowClosed, 12, closedRowKey);
     }
   }
 
