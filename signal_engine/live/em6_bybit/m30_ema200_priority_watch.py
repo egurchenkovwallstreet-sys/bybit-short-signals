@@ -1,4 +1,4 @@
-"""Панели EMA200: 1h EMA50/100 vs EMA200, переход в зону за 24h, до этого 24h в противоположной."""
+"""Панели EMA200 1h: пробой цены EMA200 за 24h; EMA50/100 пересекли 200 или тянутся к ней."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from signal_engine.swing_highs import closed_bars
 log = logging.getLogger(__name__)
 
 _BARS_PER_DAY_H1 = 24
+_EMA_APPROACH_LOOKBACK = 4
 EMA_LEN = 200
 EMA_MID = 50
 EMA_FAST = 100
@@ -32,6 +33,7 @@ def _side_zone(
     *,
     side: PanelSide,
 ) -> bool:
+    """EMA50 и EMA100 обе по сторону EMA200 (пересекли / закрепились)."""
     if e50[k] is None or e100[k] is None or e200[k] is None:
         return False
     f50, f100, f200 = float(e50[k]), float(e100[k]), float(e200[k])
@@ -40,34 +42,32 @@ def _side_zone(
     return f50 < f200 - 1e-12 and f100 < f200 - 1e-12
 
 
-def _opposite_side(side: PanelSide) -> PanelSide:
-    return "short" if side == "long" else "long"
+def _price_on_breakout_side(
+    close: float, e200v: float, *, side: PanelSide
+) -> bool:
+    if side == "long":
+        return close > e200v + 1e-12
+    return close < e200v - 1e-12
 
 
-def _regime_bars_before_transition(
-    e50: list[float | None],
-    e100: list[float | None],
+def _price_crossed_ema200_at(
+    closes: list[float],
     e200: list[float | None],
-    trans_idx: int,
+    k: int,
     *,
     side: PanelSide,
-    regime_days: float,
-) -> tuple[bool, int]:
-    """До перехода: подряд regime_days в противоположной зоне (EMA50/100 vs EMA200)."""
-    need = max(4, int(regime_days * _BARS_PER_DAY_H1 * 0.85))
-    start = int(trans_idx) - need
-    if trans_idx < need or start < 0:
-        return False, 0
-    opp = _opposite_side(side)
-    for k in range(start, int(trans_idx)):
-        if not _side_zone(e50, e100, e200, k, side=opp):
-            return False, k
-    return True, need
+) -> bool:
+    if k < 1 or e200[k] is None or e200[k - 1] is None:
+        return False
+    c0, c1 = float(closes[k - 1]), float(closes[k])
+    e0, e1 = float(e200[k - 1]), float(e200[k])
+    if side == "long":
+        return c0 <= e0 + 1e-12 and c1 > e1 + 1e-12
+    return c0 >= e0 - 1e-12 and c1 < e1 - 1e-12
 
 
-def _last_zone_entry_in_window(
-    e50: list[float | None],
-    e100: list[float | None],
+def _last_price_cross_in_window(
+    closes: list[float],
     e200: list[float | None],
     stamps: list[int],
     i: int,
@@ -82,12 +82,10 @@ def _last_zone_entry_in_window(
     for k in range(1, int(i) + 1):
         if int(stamps[k]) < cutoff:
             continue
-        if _side_zone(e50, e100, e200, k, side=side) and not _side_zone(
-            e50, e100, e200, k - 1, side=side
-        ):
+        if _price_crossed_ema200_at(closes, e200, k, side=side):
             trans_idx = k
     if trans_idx < 0:
-        meta["h1_panel_reason"] = "no_zone_entry_in_window"
+        meta["h1_panel_reason"] = "no_price_cross_in_window"
         return False, -1, meta
     trans_ts = int(stamps[trans_idx])
     meta.update(
@@ -95,10 +93,80 @@ def _last_zone_entry_in_window(
             "h1_panel_cross_bar_index": trans_idx,
             "h1_panel_cross_bar_ts": trans_ts,
             "h1_panel_ms_since_cross": int(now_ms) - trans_ts,
-            "h1_ema_zone_entry_ts": trans_ts,
+            "h1_price_cross_ema200_ts": trans_ts,
         }
     )
     return True, trans_idx, meta
+
+
+def _regime_price_opposite_before_cross(
+    closes: list[float],
+    e200: list[float | None],
+    trans_idx: int,
+    *,
+    side: PanelSide,
+    regime_days: float,
+) -> tuple[bool, int]:
+    """≥24h до пробоя цены: close по противоположной стороне EMA200."""
+    need = max(4, int(regime_days * _BARS_PER_DAY_H1 * 0.85))
+    start = int(trans_idx) - need
+    if trans_idx < need or start < 0:
+        return False, 0
+    for k in range(start, int(trans_idx)):
+        if e200[k] is None:
+            return False, k
+        e = float(e200[k])
+        c = float(closes[k])
+        if side == "long":
+            if c >= e - 1e-12:
+                return False, k
+        elif c <= e + 1e-12:
+            return False, k
+    return True, need
+
+
+def _gap_to_200(
+    e_ma: float, e200v: float, *, side: PanelSide
+) -> float:
+    """Расстояние «до» EMA200 в сторону пробоя (меньше = ближе к пробою)."""
+    if side == "long":
+        return e200v - e_ma
+    return e_ma - e200v
+
+
+def _emas_moving_toward_200(
+    e50: list[float | None],
+    e100: list[float | None],
+    e200: list[float | None],
+    i: int,
+    *,
+    side: PanelSide,
+) -> bool:
+    """Цена уже пробила 200; EMA50/100 ещё не обе за 200, но сходятся к ней."""
+    lb = _EMA_APPROACH_LOOKBACK
+    j = int(i) - lb
+    if j < 1 or e50[i] is None or e100[i] is None or e200[i] is None:
+        return False
+    if e50[j] is None or e100[j] is None or e200[j] is None:
+        return False
+    if _side_zone(e50, e100, e200, i, side=side):
+        return False
+    f50i, f100i = float(e50[i]), float(e100[i])
+    f50j, f100j = float(e50[j]), float(e100[j])
+    e200i, e200j = float(e200[i]), float(e200[j])
+    gap_i = max(
+        _gap_to_200(f50i, e200i, side=side),
+        _gap_to_200(f100i, e200i, side=side),
+    )
+    gap_j = max(
+        _gap_to_200(f50j, e200j, side=side),
+        _gap_to_200(f100j, e200j, side=side),
+    )
+    if gap_i >= gap_j - 1e-10:
+        return False
+    if side == "long":
+        return f50i > f50j + 1e-12 and f100i > f100j + 1e-12
+    return f50i < f50j - 1e-12 and f100i < f100j - 1e-12
 
 
 def evaluate_h1_ema200_panel(
@@ -147,23 +215,31 @@ def evaluate_h1_ema200_panel(
         }
     )
 
-    if not _side_zone(e50, e100, e200, i, side=side):
-        meta["h1_panel_reason"] = "not_in_side_zone_now"
+    if not _price_on_breakout_side(c, e200v, side=side):
+        meta["h1_panel_reason"] = "price_not_on_breakout_side"
         return meta
 
-    ok_t, trans_idx, t_meta = _last_zone_entry_in_window(
-        e50, e100, e200, stamps, i, now_ms=now_ms, window_ms=breakout_ms, side=side
+    ok_t, trans_idx, t_meta = _last_price_cross_in_window(
+        closes, e200, stamps, i, now_ms=now_ms, window_ms=breakout_ms, side=side
     )
     meta.update(t_meta)
     if not ok_t or trans_idx < 0:
         return meta
 
-    ok_days, n_regime = _regime_bars_before_transition(
-        e50, e100, e200, trans_idx, side=side, regime_days=regime_days
+    ok_days, n_regime = _regime_price_opposite_before_cross(
+        closes, e200, trans_idx, side=side, regime_days=regime_days
     )
     meta["h1_panel_regime_bars"] = n_regime
     if not ok_days:
         meta["h1_panel_reason"] = "regime_days_fail"
+        return meta
+
+    if _side_zone(e50, e100, e200, i, side=side):
+        meta["h1_panel_ema_path"] = "emas_crossed_200"
+    elif _emas_moving_toward_200(e50, e100, e200, i, side=side):
+        meta["h1_panel_ema_path"] = "price_only_emas_approach"
+    else:
+        meta["h1_panel_reason"] = "ema_path_fail"
         return meta
 
     meta["h1_panel_reason"] = "ok"
@@ -174,7 +250,7 @@ def evaluate_h1_ema200_panel(
 
 
 def is_h1_ema200_slope5_panel_row(row: dict[str, Any]) -> bool:
-    """Формат панели EMA200 (1h зона, legacy ключи entry_json)."""
+    """Формат панели EMA200 (1h, legacy ключи entry_json)."""
     if not row:
         return False
     ej = row.get("entry_json") if isinstance(row.get("entry_json"), dict) else {}
