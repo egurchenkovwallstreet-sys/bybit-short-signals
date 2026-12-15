@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — НВ2: новые правила претендентов (кросс EMA200 4h за 2d + наклон 1%/24h)
+
+- `evaluate_nv2_ema200_pretender`, `EM6_NB2_PRETENDER_*`; вход NW M5 без изменений.
+
 ### 2026-12-15 — НВ2: тайминг входа M5 (settle ~10 с, окно 4 мин)
 
 - `EM6_NB2_SIGNAL_MAX_AGE_MS`, `EM6_NB2_ENTRY_SCAN_RETRY_MS`; drain/open по `now_ms`; только `bar_ts` последней закрытой M5; refresh EMA200 4h на entry-scan.

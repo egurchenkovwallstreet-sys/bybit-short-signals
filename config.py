@@ -258,6 +258,15 @@ EM6_NB2_EMA200_PANEL_INTERVAL = _env("EM6_NB2_EMA200_PANEL_INTERVAL", "240")
 # НВ2: вход только по сигнальной M5 — не позже N мс после её close (дефолт 4 мин).
 EM6_NB2_SIGNAL_MAX_AGE_MS = _env_int("EM6_NB2_SIGNAL_MAX_AGE_MS", 240_000)
 EM6_NB2_ENTRY_SCAN_RETRY_MS = _env_int("EM6_NB2_ENTRY_SCAN_RETRY_MS", 10_000)
+# НВ2 претендент: кросс цены через EMA200 4h за последние N часов (дефолт 48).
+EM6_NB2_PRETENDER_CROSS_HOURS = _env_float("EM6_NB2_PRETENDER_CROSS_HOURS", 48.0)
+# Мин. изменение EMA200 4h за последние N часов (дефолт 24ч, 1% вверх / вниз).
+EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS = _env_float(
+    "EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS", 24.0
+)
+EM6_NB2_PRETENDER_EMA200_SLOPE_PCT = _env_float(
+    "EM6_NB2_PRETENDER_EMA200_SLOPE_PCT", 1.0
+)
 # NB3: журнал e6b3-; претенденты — стох M3+M5+M15 (зоны строго 20 / 80).
 # ENABLED — watch + UI; TRADING — рыночные входы/выходы по линии (можно 1/0).
 EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 0)
@@ -417,6 +426,26 @@ def em6_nb2_signal_max_age_ms() -> int:
 
 def em6_nb2_entry_scan_retry_ms() -> int:
     return max(3_000, int(EM6_NB2_ENTRY_SCAN_RETRY_MS))
+
+
+def em6_nb2_pretender_cross_hours() -> float:
+    return max(6.0, float(EM6_NB2_PRETENDER_CROSS_HOURS))
+
+
+def em6_nb2_pretender_cross_ms() -> int:
+    return int(em6_nb2_pretender_cross_hours() * 3_600_000)
+
+
+def em6_nb2_pretender_ema200_slope_hours() -> float:
+    return max(4.0, float(EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS))
+
+
+def em6_nb2_pretender_ema200_slope_ms() -> int:
+    return int(em6_nb2_pretender_ema200_slope_hours() * 3_600_000)
+
+
+def em6_nb2_pretender_ema200_slope_pct() -> float:
+    return max(0.1, float(EM6_NB2_PRETENDER_EMA200_SLOPE_PCT))
 
 
 def em6_bybit_max_open_trades() -> int:

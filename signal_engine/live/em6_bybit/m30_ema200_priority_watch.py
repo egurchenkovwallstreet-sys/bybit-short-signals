@@ -290,6 +290,118 @@ def evaluate_h1_ema200_panel(
     )
 
 
+def _ema200_change_pct_over_ms(
+    e200: list[float | None],
+    stamps: list[int],
+    i: int,
+    *,
+    lookback_ms: int,
+) -> tuple[float | None, int | None]:
+    if i < 1 or e200[i] is None:
+        return None, None
+    cutoff = int(stamps[i]) - int(lookback_ms)
+    j = int(i)
+    while j > 0 and int(stamps[j]) > cutoff:
+        j -= 1
+    if e200[j] is None:
+        return None, None
+    e_i = float(e200[i])
+    e_j = float(e200[j])
+    if abs(e_j) < 1e-12:
+        return None, None
+    return (e_i - e_j) / abs(e_j) * 100.0, j
+
+
+def evaluate_nv2_ema200_pretender(
+    closes: list[float],
+    stamps: list[int],
+    bar_index: int,
+    *,
+    now_ms: int,
+    side: PanelSide,
+    interval: str,
+) -> dict[str, Any]:
+    """НВ2 претендент: кросс EMA200 за 2d + наклон EMA200 ≥1% за 1d (4h TF)."""
+    wm = _panel_watch_mode(interval)
+    cross_ms = config.em6_nb2_pretender_cross_ms()
+    slope_ms = config.em6_nb2_pretender_ema200_slope_ms()
+    slope_min = config.em6_nb2_pretender_ema200_slope_pct()
+    i = bar_index
+    meta: dict[str, Any] = {
+        "watch_mode": wm,
+        "h1_panel_side": side,
+        "h1_panel_interval": interval,
+        "nv2_pretender_rules": "cross_2d_ema200_slope_1d",
+        "nv2_pretender_cross_hours": config.em6_nb2_pretender_cross_hours(),
+        "nv2_pretender_slope_pct_min": slope_min,
+        "nv2_pretender_slope_hours": config.em6_nb2_pretender_ema200_slope_hours(),
+        "h1_ema200_panel_hit": False,
+    }
+    if len(closes) < EMA_LEN + 8 or i < EMA_LEN + 2:
+        meta["h1_panel_reason"] = "warmup"
+        return meta
+
+    e200 = ema(closes, EMA_LEN)
+    if e200[i] is None:
+        meta["h1_panel_reason"] = "ema_warmup"
+        return meta
+
+    c = float(closes[i])
+    e200v = float(e200[i])
+    meta.update(
+        {
+            "h1_close": round(c, 8),
+            "h1_ema200": round(e200v, 8),
+            "h1_dist_ema200_pct": round((c - e200v) / abs(e200v) * 100.0, 4),
+        }
+    )
+
+    if not _price_on_breakout_side(c, e200v, side=side):
+        meta["h1_panel_reason"] = "price_not_on_breakout_side"
+        return meta
+
+    ok_t, trans_idx, t_meta = _last_price_cross_in_window(
+        closes,
+        e200,
+        stamps,
+        i,
+        now_ms=now_ms,
+        window_ms=cross_ms,
+        side=side,
+    )
+    meta.update(t_meta)
+    if not ok_t or trans_idx < 0:
+        meta["h1_panel_reason"] = meta.get("h1_panel_reason") or "no_price_cross_in_window"
+        return meta
+
+    chg_pct, slope_j = _ema200_change_pct_over_ms(
+        e200, stamps, i, lookback_ms=slope_ms
+    )
+    meta["nv2_ema200_slope_pct_24h"] = round(chg_pct, 4) if chg_pct is not None else None
+    meta["nv2_ema200_slope_from_bar_ts"] = (
+        int(stamps[slope_j]) if slope_j is not None else None
+    )
+    if chg_pct is None:
+        meta["h1_panel_reason"] = "ema200_slope_warmup"
+        return meta
+    if side == "long":
+        if chg_pct + 1e-9 < slope_min:
+            meta["h1_panel_reason"] = "ema200_slope_fail"
+            return meta
+    elif chg_pct - 1e-9 > -slope_min:
+        meta["h1_panel_reason"] = "ema200_slope_fail"
+        return meta
+
+    meta["h1_panel_reason"] = "ok"
+    meta["h1_ema200_panel_hit"] = True
+    meta["h1_ema200_slope_hit"] = True
+    meta["h1_panel_ema_path"] = "nv2_cross_slope"
+    if interval == H4_INTERVAL:
+        meta["h4_ema200_panel_hit"] = True
+    meta["expected_side"] = side
+    return meta
+
+
 def is_h1_ema200_slope5_panel_row(row: dict[str, Any]) -> bool:
     """Формат панели EMA200 HTF (1h/4h, legacy ключи entry_json)."""
     if not row:
@@ -401,7 +513,7 @@ def scan_m30_ema200_priority_symbol_sides(
     i_last = len(c_list) - 1
     out: list[dict[str, Any]] = []
     for side in ("long", "short"):
-        meta = evaluate_ema200_panel(
+        meta = evaluate_nv2_ema200_pretender(
             c_list,
             ts_list,
             i_last,
