@@ -168,6 +168,7 @@ class Em6BybitStrategy:
     _last_entry_arrow_bar_ms: dict[str, int] = field(default_factory=dict)
     _entry_scan_bar_ms: int = -1
     _last_nb2_entry_bar_ms: int = -1
+    _nb2_last_scan_start_ms: int = 0
     _nb2_entry_scan_running: bool = False
     _last_nb3_entry_bar_ms: int = -1
     _nb3_entry_scan_running: bool = False
@@ -3183,7 +3184,22 @@ class Em6BybitStrategy:
             return
         bar_ms = config.em6_nb2_arrow_bar_ms()
         bar_close_ms = int(sig.bar_ts) + bar_ms
-        if now_ms > bar_close_ms + config.em6_bybit_smoother_signal_max_age_ms():
+        if now_ms > bar_close_ms + config.em6_nb2_signal_max_age_ms():
+            log.info(
+                "em6 bybit NB2 skip open %s: signal bar stale (age %sms > %sms)",
+                sig.symbol,
+                now_ms - bar_close_ms,
+                config.em6_nb2_signal_max_age_ms(),
+            )
+            return
+        bar_open = nb2_entry_arrow_bar_open_ms(now_ms)
+        if bar_open is not None and int(sig.bar_ts) != int(bar_open):
+            log.info(
+                "em6 bybit NB2 skip open %s: signal bar_ts %s != last closed %s",
+                sig.symbol,
+                sig.bar_ts,
+                bar_open,
+            )
             return
         if self._hard_stop_reentry_blocked(sig.symbol, now_ms):
             log.info(
@@ -3220,18 +3236,41 @@ class Em6BybitStrategy:
             nb2_snapshot=snap,
         )
 
+    def _refresh_nv2_ema200_panels(self, http: Any, now_ms: int) -> None:
+        if not config.em6_nb2_enabled():
+            return
+        if not config.em6_bybit_m30_ema200_priority_enabled():
+            return
+        from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
+            scan_m30_ema200_priority_universe,
+        )
+        from signal_engine.live.em6_bybit.rest_nw_universe import watch_universe_symbols
+
+        sym_list = watch_universe_symbols(
+            http, limit=config.em6_bybit_nw_universe_top()
+        )
+        pr_short, pr_long = scan_m30_ema200_priority_universe(
+            http, now_ms=now_ms, symbols=sym_list
+        )
+        with self._universe_lock:
+            self._m30_ema200_priority_short = pr_short
+            self._m30_ema200_priority_long = pr_long
+
     def _nb2_entry_scan_worker(
         self, states: dict[str, SymbolState], now_ms: int
     ) -> None:
         try:
             http = self._em6_async_http()
+            scan_ms = int(time.time() * 1000)
+            self._refresh_nv2_ema200_panels(http, scan_ms)
             pretenders = self._nb2_pretender_rows()
             if not pretenders:
                 return
             pret_by_sym = {str(r["symbol"]): r for r in pretenders if r.get("symbol")}
             entries = scan_nv2_nw_entries(
-                http, now_ms=now_ms, pretenders=pretenders
+                http, now_ms=scan_ms, pretenders=pretenders
             )
+            queued_ms = int(time.time() * 1000)
             for sig in entries:
                 if sig.symbol in self.open_trades:
                     continue
@@ -3240,7 +3279,7 @@ class Em6BybitStrategy:
                     continue
                 with self._pending_entry_lock:
                     self._pending_entry_arrows.append(
-                        ("nb2", sig, now_ms, pret),
+                        ("nb2", sig, queued_ms, pret),
                     )
         except Exception:
             log.exception("em6 bybit NV2 entry scan")
@@ -3257,13 +3296,24 @@ class Em6BybitStrategy:
         if not config.em6_nb2_enabled() or not self.broker.configured():
             return
         bar_open = nb2_entry_arrow_bar_open_ms(now_ms)
-        if bar_open is None or bar_open == self._last_nb2_entry_bar_ms:
+        if bar_open is None:
             return
+        bar_ms = config.em6_nb2_arrow_bar_ms()
+        bar_close_ms = int(bar_open) + bar_ms
+        if now_ms > bar_close_ms + config.em6_nb2_signal_max_age_ms():
+            return
+        retry_ms = config.em6_nb2_entry_scan_retry_ms()
         with self._universe_lock:
             if self._nb2_entry_scan_running:
                 return
+            if bar_open == self._last_nb2_entry_bar_ms:
+                if now_ms - self._nb2_last_scan_start_ms < retry_ms:
+                    return
+            else:
+                self._last_nb2_entry_bar_ms = int(bar_open)
             self._nb2_entry_scan_running = True
-            self._entry_scan_bar_ms_nb2 = bar_open
+            self._nb2_last_scan_start_ms = now_ms
+            self._entry_scan_bar_ms_nb2 = int(bar_open)
         threading.Thread(
             target=self._nb2_entry_scan_worker,
             args=(states, now_ms),
@@ -3962,20 +4012,25 @@ class Em6BybitStrategy:
             batch = self._pending_entry_arrows[:]
             self._pending_entry_arrows.clear()
         batch.sort(key=lambda it: 0 if it[0] == "nb2" else 1)
+        handle_ms = int(now_ms)
         for item in batch:
             kind = item[0]
             if kind == "nb1":
-                _, sig, ts = item
-                self._handle_closed_arrow(states, sig, ts, trade_line="nb1")
+                _, sig, _ts = item
+                self._handle_closed_arrow(
+                    states, sig, handle_ms, trade_line="nb1"
+                )
             elif kind == "nb3":
-                _, sig, ts, w, qst = item
+                _, sig, _ts, w, qst = item
                 if config.em6_nb3_trading_enabled():
                     self._handle_nb3_closed_arrow(
-                        states, sig, ts, watch=w, queue=qst
+                        states, sig, handle_ms, watch=w, queue=qst
                     )
             elif kind == "nb2":
-                _, sig, ts, pret = item
-                self._handle_nb2_closed_arrow(states, sig, ts, pretender=pret)
+                _, sig, _ts, pret = item
+                self._handle_nb2_closed_arrow(
+                    states, sig, handle_ms, pretender=pret
+                )
 
     def _schedule_universe_scan(
         self, states: dict[str, SymbolState], now_ms: int

@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — НВ2: тайминг входа M5 (settle ~10 с, окно 4 мин)
+
+- `EM6_NB2_SIGNAL_MAX_AGE_MS`, `EM6_NB2_ENTRY_SCAN_RETRY_MS`; drain/open по `now_ms`; только `bar_ts` последней закрытой M5; refresh EMA200 4h на entry-scan.
+
 ### 2026-12-15 — НВ2: вход по пробою NW на M5 (было M30)
 
 - `nw_interval_break_entry_signal`, `EM6_NB2_ENTRY_ARROW_INTERVAL=5`, `nv2_h4_ema200_m5_nw_break`.

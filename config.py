@@ -255,6 +255,9 @@ EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 1)
 EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "5")
 # НВ2: панели претендентов и фильтр входа — EMA200 на этом TF (дефолт 4h).
 EM6_NB2_EMA200_PANEL_INTERVAL = _env("EM6_NB2_EMA200_PANEL_INTERVAL", "240")
+# НВ2: вход только по сигнальной M5 — не позже N мс после её close (дефолт 4 мин).
+EM6_NB2_SIGNAL_MAX_AGE_MS = _env_int("EM6_NB2_SIGNAL_MAX_AGE_MS", 240_000)
+EM6_NB2_ENTRY_SCAN_RETRY_MS = _env_int("EM6_NB2_ENTRY_SCAN_RETRY_MS", 10_000)
 # NB3: журнал e6b3-; претенденты — стох M3+M5+M15 (зоны строго 20 / 80).
 # ENABLED — watch + UI; TRADING — рыночные входы/выходы по линии (можно 1/0).
 EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 0)
@@ -406,6 +409,14 @@ def em6_nb2_arrow_bar_ms() -> int:
         "30": 1_800_000,
     }
     return step.get(em6_nb2_entry_arrow_interval(), 300_000)
+
+
+def em6_nb2_signal_max_age_ms() -> int:
+    return max(10_000, int(EM6_NB2_SIGNAL_MAX_AGE_MS))
+
+
+def em6_nb2_entry_scan_retry_ms() -> int:
+    return max(3_000, int(EM6_NB2_ENTRY_SCAN_RETRY_MS))
 
 
 def em6_bybit_max_open_trades() -> int:
