@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — VPS: НВ2 вход M5 (.env было 30 → INIT «+25 мин»)
+
+- `EM6_NB2_ENTRY_ARROW_INTERVAL=5` на VPS, restart signal-engine.
+
 ### 2026-12-15 — НВ2: окно кросса претендента 4 суток (было 2)
 
 - `EM6_NB2_PRETENDER_CROSS_HOURS` дефолт **96**.
