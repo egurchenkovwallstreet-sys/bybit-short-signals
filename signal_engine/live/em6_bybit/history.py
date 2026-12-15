@@ -540,13 +540,30 @@ def merge_dashboard_closed(
     return sort_closed_trades_rows(out)
 
 
+def closed_row_awaiting_exchange(row: dict[str, Any]) -> bool:
+    return row.get("pnl_usd") is None or str(
+        row.get("exit_reason") or ""
+    ).endswith("_await_exchange")
+
+
+def closed_rows_breakdown(rows: list[dict[str, Any]]) -> dict[str, int]:
+    """Сколько закрытых уже в статистике vs ждут PnL с биржи."""
+    pending = 0
+    synced = 0
+    for r in rows:
+        if closed_row_awaiting_exchange(r):
+            pending += 1
+        else:
+            synced += 1
+    return {
+        "closed_trades_synced": synced,
+        "closed_trades_pending": pending,
+        "closed_trades_listed": len(rows),
+    }
+
+
 def _synced_closed_rows(closed: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        r
-        for r in closed
-        if r.get("pnl_usd") is not None
-        and not str(r.get("exit_reason") or "").endswith("_await_exchange")
-    ]
+    return [r for r in closed if not closed_row_awaiting_exchange(r)]
 
 
 def moscow_week_open_key(now_ms: int) -> str:

@@ -351,10 +351,16 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     summ["nb3_enabled"] = config.em6_nb3_enabled()
     summ["nb1_open_trades"] = len(nb1_open)
     summ["nb2_open_trades"] = len(nb2_open) if nb2_live else 0
+    from signal_engine.live.em6_bybit.history import closed_rows_breakdown
+
     nb1_stats = summary_from_closed(nb1_for_stats)
     nb2_stats = nb2_summary_stats(nb2_for_stats) if nb2_live else {}
+    nb1_brk = closed_rows_breakdown(nb1_for_stats)
+    nb2_brk = closed_rows_breakdown(nb2_for_stats) if nb2_live else {}
     summ["nb1_closed_trades"] = nb1_stats.get("closed_trades")
+    summ["nb1_closed_trades_pending"] = nb1_brk["closed_trades_pending"]
     summ["nb2_closed_trades"] = nb2_stats.get("closed_trades")
+    summ["nb2_closed_trades_pending"] = nb2_brk.get("closed_trades_pending", 0)
     summ["nb1_pnl_closed"] = nb1_stats.get("total_pnl_closed")
     summ["nb2_pnl_closed"] = nb2_stats.get("total_pnl_closed")
     summ["nb1_unrealised_pnl"] = round(
@@ -397,7 +403,8 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
         summ["nb2_pnl_closed"] = 0
         summ["nb2_unrealised_pnl"] = 0
     summ.update(summary_from_closed(nb1_for_stats))
-    summ["closed_trades"] = int(nb1_stats.get("closed_trades") or len(nb1_for_stats))
+    summ["closed_trades"] = int(nb1_stats.get("closed_trades") or 0)
+    summ["closed_trades_pending"] = int(nb1_brk.get("closed_trades_pending") or 0)
     summ["total_pnl_closed"] = round(float(summ.get("nb1_pnl_closed") or 0), 2)
     summ["open_trades"] = len(nb1_open)
     summ["total_unrealised_pnl"] = round(float(summ.get("nb1_unrealised_pnl") or 0), 2)

@@ -634,28 +634,37 @@
     return Number(rowStats.n) >= srvN;
   }
 
+  function formatClosedTradesCount(synced, pending) {
+    const n = Number(synced ?? 0);
+    const p = Number(pending ?? 0);
+    if (p > 0) return `${n} (+${p} PnL)`;
+    return String(n);
+  }
+
   function reconcileLineCardStats(data) {
     if (!data?.summary) return;
     const s = data.summary;
-  /** Не пересчитывать закрытые из урезанной таблицы между REST refresh тиками WS. */
+  /** Счётчик закрытых — только с сервера; из таблицы (≤200 строк) не пересчитываем. */
     const finBundleOk = s.financials_refreshed !== false;
     const nb1c = lineClosedStatsFromRows(data.closed_trades);
+    const srvNb1 = Number(s.nb1_closed_trades ?? s.closed_trades ?? 0);
     if (
       finBundleOk &&
       Array.isArray(data.closed_trades) &&
-      closedRowsCoverServerSummary(nb1c, s.nb1_closed_trades)
+      nb1c.n === srvNb1 &&
+      nb1c.n > 0
     ) {
       s.nb1_pnl_closed = nb1c.pnl;
-      s.nb1_closed_trades = nb1c.n;
     }
     const nb2c = lineClosedStatsFromRows(data.nb2_closed_trades);
+    const srvNb2 = Number(s.nb2_closed_trades ?? 0);
     if (
       finBundleOk &&
       Array.isArray(data.nb2_closed_trades) &&
-      closedRowsCoverServerSummary(nb2c, s.nb2_closed_trades)
+      nb2c.n === srvNb2 &&
+      nb2c.n > 0
     ) {
       s.nb2_pnl_closed = nb2c.pnl;
-      s.nb2_closed_trades = nb2c.n;
     }
     if (s.nb2_enabled === false) {
       s.total_pnl_closed = Math.round(Number(s.nb1_pnl_closed ?? 0) * 100) / 100;
@@ -1789,7 +1798,7 @@
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Свободно под маржу</span><div class="value em6b-patch-avail">${marginText}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">uPnL открытых</span><div class="value em6b-patch-upnl ${pnlClass(pnlOpen)}">$${num(pnlOpen)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Открыто</span><div class="value em6b-patch-open">${openTotal} / ${s.max_open_trades ?? 50}</div></div>
-      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Закрыто</span><div class="value em6b-patch-closed">${s.closed_trades ?? 0}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Закрыто</span><div class="value em6b-patch-closed" title="В статистике; (+N PnL) — ждут финал с биржи">${formatClosedTradesCount(s.closed_trades ?? s.nb1_closed_trades, s.closed_trades_pending ?? s.nb1_closed_trades_pending)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Win rate</span><div class="value em6b-patch-wr">${pct(s.win_rate)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">Profit factor</span><div class="value em6b-patch-pf">${pf}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--tile"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
@@ -1839,10 +1848,15 @@
         ? Number(s.nb3_open_trades ?? openFromTable.n ?? 0)
         : Number(s.nb2_open_trades ?? openFromTable.n ?? 0);
     const closedN = nb1
-      ? Number(s.nb1_closed_trades ?? closedFromTable?.n ?? 0)
+      ? Number(s.nb1_closed_trades ?? s.closed_trades ?? 0)
       : nb3
-        ? Number(s.nb3_closed_trades ?? closedFromTable?.n ?? 0)
-        : Number(s.nb2_closed_trades ?? closedFromTable?.n ?? 0);
+        ? Number(s.nb3_closed_trades ?? 0)
+        : Number(s.nb2_closed_trades ?? 0);
+    const closedPending = nb1
+      ? Number(s.nb1_closed_trades_pending ?? s.closed_trades_pending ?? 0)
+      : nb3
+        ? Number(s.nb3_closed_trades_pending ?? 0)
+        : Number(s.nb2_closed_trades_pending ?? 0);
     const upnl = lineUpnlForDisplay(data, line);
     const pnlClosed = nb1
       ? Number(s.nb1_pnl_closed ?? 0)
@@ -1872,12 +1886,22 @@
     const metricsCards = `
       ${watchCard}
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Открыто</span><div class="value em6b-patch-open-${line}">${openN}</div><span class="hint">лимит общий ${maxOpen}</span></div>
-      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Закрыто</span><div class="value em6b-patch-closed-${line}">${closedN}</div></div>
+      <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Закрыто</span><div class="value em6b-patch-closed-${line}" title="В статистике; (+N PnL) — ждут финал с биржи">${formatClosedTradesCount(closedN, closedPending)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">uPnL</span><div class="value em6b-patch-upnl-${line} ${pnlClass(upnl)}">$${num(upnl)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">PnL закрытых</span><div class="value em6b-patch-pnl-closed-${line} ${pnlClass(pnlClosed)}">$${num(pnlClosed)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Win rate</span><div class="value em6b-patch-wr-${line}">${pct(wr)}</div></div>
       <div class="paper-card em6b-metric-card em6b-metric-card--${line}"><span class="label">Profit factor</span><div class="value em6b-patch-pf-${line}">${pf}</div></div>`;
-    return { perf, metricsCards, openN, closedN, upnl, pnlClosed, wr, pf };
+    return {
+      perf,
+      metricsCards,
+      openN,
+      closedN,
+      closedPending,
+      upnl,
+      pnlClosed,
+      wr,
+      pf,
+    };
   }
 
   function buildStrategyStatsHtml(s, line, data) {
@@ -1920,7 +1944,11 @@
       }
     };
     setVal(`.em6b-patch-open-${tag}`, String(meta.openN), null);
-    setVal(`.em6b-patch-closed-${tag}`, String(meta.closedN), null);
+    setVal(
+      `.em6b-patch-closed-${tag}`,
+      formatClosedTradesCount(meta.closedN, meta.closedPending),
+      null
+    );
     const upnlDisp = lineUpnlForDisplay(data, line);
     setVal(`.em6b-patch-upnl-${tag}`, `$${num(upnlDisp)}`, pnlClass(upnlDisp));
     setVal(
@@ -2033,7 +2061,14 @@
       candHint1.textContent = cand.nb1Hint;
     }
     setVal(".em6b-patch-open", `${s.open_trades ?? 0} / ${s.max_open_trades ?? 50}`, null);
-    setVal(".em6b-patch-closed", `${s.closed_trades ?? 0}`, null);
+    setVal(
+      ".em6b-patch-closed",
+      formatClosedTradesCount(
+        s.closed_trades ?? s.nb1_closed_trades,
+        s.closed_trades_pending ?? s.nb1_closed_trades_pending
+      ),
+      null
+    );
     setVal(".em6b-patch-wr", pct(s.win_rate), null);
     return true;
   }
@@ -3395,6 +3430,9 @@
     "closed_trades",
     "nb1_closed_trades",
     "nb2_closed_trades",
+    "nb1_closed_trades_pending",
+    "nb2_closed_trades_pending",
+    "closed_trades_pending",
     "closed_stats_source",
   ]);
 
@@ -3425,6 +3463,9 @@
     "closed_trades",
     "nb1_closed_trades",
     "nb2_closed_trades",
+    "nb1_closed_trades_pending",
+    "nb2_closed_trades_pending",
+    "closed_trades_pending",
     "win_rate",
     "profit_factor",
     "profit_factor_infinite",

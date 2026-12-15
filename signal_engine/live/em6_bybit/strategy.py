@@ -19,6 +19,7 @@ from signal_engine.live.em6_bybit.history import (
     performance_periods,
     resolve_stats_since_ms,
     resolve_wallet_baseline_usd,
+    closed_rows_breakdown,
     filter_nb1_closed_for_stats,
     summary_from_closed,
 )
@@ -4811,6 +4812,8 @@ class Em6BybitStrategy:
 
         closed_nb3 = filter_nb3_closed_for_stats(closed_nb3_raw)
         closed_stats = summary_from_closed(closed_nb1_stats)
+        nb1_closed_brk = closed_rows_breakdown(closed_nb1_stats)
+        nb2_closed_brk = closed_rows_breakdown(closed_nb2) if config.em6_nb2_enabled() else {}
         nb2_stats = nb2_summary_stats(closed_nb2) if config.em6_nb2_enabled() else {}
         nb3_stats = nb3_summary_stats(closed_nb3) if config.em6_nb3_enabled() else {}
         wallet_bal = round(float(wallet.get("wallet_balance_usdt") or 0), 2)
@@ -5310,7 +5313,16 @@ class Em6BybitStrategy:
                 "nb1_open_trades": len(nb1_open_rows),
                 "nb2_open_trades": len(nb2_open_rows),
                 "nb1_closed_trades": closed_stats.get("closed_trades"),
+                "nb1_closed_trades_pending": nb1_closed_brk.get(
+                    "closed_trades_pending", 0
+                ),
                 "nb2_closed_trades": nb2_stats.get("closed_trades"),
+                "nb2_closed_trades_pending": nb2_closed_brk.get(
+                    "closed_trades_pending", 0
+                ),
+                "closed_trades_pending": nb1_closed_brk.get(
+                    "closed_trades_pending", 0
+                ),
                 "nb1_unrealised_pnl": round(unreal_nb1, 2),
                 "nb2_unrealised_pnl": round(unreal_nb2, 2),
                 "nb1_performance": perf_nb1,

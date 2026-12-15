@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — UI NB1: стабильный счётчик «Закрыто» (+N PnL pending)
+
+- Серверный `nb1_closed_trades`; UI не пересчитывает из таблицы ≤200; `*_closed_trades_pending`.
+
 ### 2026-12-15 — НВ2: мягкие претенденты (зона EMA200 4d + 3 свечи)
 
 - `EM6_NB2_PRETENDER_ZONE_DAYS`, `CONFIRM_BARS`; без наклона 1%.
