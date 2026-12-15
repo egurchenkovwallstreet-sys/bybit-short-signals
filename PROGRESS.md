@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — НВ2: претенденты и фильтр входа EMA200 на 4h (было 1h)
+
+- `m30_ema200_priority_watch.py`, `nb2_entry.py`, `EM6_NB2_EMA200_PANEL_INTERVAL` (дефолт 240), UI/TZ §3.1, `entry_logic` `nv2_h4_ema200_m30_nw_break`.
+
 ### 2026-12-13 — Панели EMA200: 4h зоны EMA50/100 vs 200, окна 2d
 
 ### 2026-12-13 — UI: EMA200 панели в REST overlay из Redis

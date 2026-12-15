@@ -1,4 +1,4 @@
-"""НВ2: претенденты панелей EMA200 1h → пробой NW smoother на M30 + фильтр H1 EMA200."""
+"""НВ2: претенденты панелей EMA200 HTF (4h) → пробой NW smoother на M30 + фильтр EMA200 HTF."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ from typing import Any, Literal
 
 import config
 from signal_engine.indicators import ema
-from signal_engine.live.em6_bybit.h1_ema200_arrow_gate import H1_INTERVAL
 from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
     EMA_LEN,
-    _closed_h1_closes,
+    _closed_htf_closes,
     _price_on_breakout_side,
+    nv2_ema200_panel_interval,
 )
 from signal_engine.live.em6_bybit.m30_nw_break_entry import (
     M30_INTERVAL,
@@ -21,44 +21,48 @@ from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
 
 PanelSide = Literal["long", "short"]
 
+NV2_ENTRY_LOGIC = "nv2_h4_ema200_m30_nw_break"
 
-def h1_close_vs_ema200_ok(
+
+def nv2_htf_close_vs_ema200_ok(
     http: Any,
     symbol: str,
     *,
     side: PanelSide,
     now_ms: int,
+    interval: str | None = None,
 ) -> tuple[bool, dict[str, Any]]:
-    """Цена на закрытой H1 по сторону EMA200 (шорт: ниже 200)."""
-    meta: dict[str, Any] = {"nv2_h1_interval": H1_INTERVAL}
-    pack = _closed_h1_closes(http, symbol, now_ms)
+    """Цена на закрытой HTF (4h) по сторону EMA200 (шорт: ниже 200)."""
+    htf = interval or nv2_ema200_panel_interval()
+    meta: dict[str, Any] = {"nv2_htf_interval": htf}
+    pack = _closed_htf_closes(http, symbol, now_ms, interval=htf)
     if pack is None:
-        meta["nv2_h1_reason"] = "no_h1_bars"
+        meta["nv2_htf_reason"] = "no_htf_bars"
         return False, meta
     closes, stamps = pack
     if len(closes) < EMA_LEN + 2:
-        meta["nv2_h1_reason"] = "h1_warmup"
+        meta["nv2_htf_reason"] = "htf_warmup"
         return False, meta
     e200 = ema(closes, EMA_LEN)
     i = len(closes) - 1
     if e200[i] is None:
-        meta["nv2_h1_reason"] = "ema200_warmup"
+        meta["nv2_htf_reason"] = "ema200_warmup"
         return False, meta
     c = float(closes[i])
     e = float(e200[i])
     meta.update(
         {
-            "nv2_h1_close": round(c, 8),
-            "nv2_h1_ema200": round(e, 8),
-            "nv2_h1_bar_ts": int(stamps[i]),
-            "nv2_h1_dist_pct": round((c - e) / abs(e) * 100.0, 4),
+            "nv2_htf_close": round(c, 8),
+            "nv2_htf_ema200": round(e, 8),
+            "nv2_htf_bar_ts": int(stamps[i]),
+            "nv2_htf_dist_pct": round((c - e) / abs(e) * 100.0, 4),
         }
     )
     ok = _price_on_breakout_side(c, e, side=side)
     if not ok:
-        meta["nv2_h1_reason"] = "price_not_vs_ema200"
+        meta["nv2_htf_reason"] = "price_not_vs_ema200"
     else:
-        meta["nv2_h1_reason"] = "ok"
+        meta["nv2_htf_reason"] = "ok"
     return ok, meta
 
 
@@ -68,7 +72,7 @@ def nv2_pretender_queue(
     *,
     skip_symbols: set[str],
 ) -> list[dict[str, Any]]:
-    """Все претенденты EMA200 1h (short + long), без открытых символов."""
+    """Все претенденты EMA200 HTF (short + long), без открытых символов."""
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for row in short_rows + long_rows:
@@ -91,7 +95,7 @@ def nb2_entry_snapshot(
     pret_ej = pretender.get("entry_json") if isinstance(pretender.get("entry_json"), dict) else {}
     return {
         "strategy": "NV2",
-        "entry_logic": "nv2_h1_ema200_m30_nw_break",
+        "entry_logic": NV2_ENTRY_LOGIC,
         "pretender": {
             "symbol": pretender.get("symbol"),
             "side": pretender.get("side"),
@@ -113,15 +117,16 @@ def scan_nv2_m30_entries(
         return []
     need = config.em6_bybit_nw_kline_limit()
     out: list[NwArrowSignal] = []
+    htf = nv2_ema200_panel_interval()
     for row in pretenders:
         sym = str(row.get("symbol") or "")
         side = str(row.get("side") or "")
         if not sym or side not in ("long", "short"):
             continue
-        h1_ok, h1_meta = h1_close_vs_ema200_ok(
-            http, sym, side=side, now_ms=now_ms  # type: ignore[arg-type]
+        htf_ok, htf_meta = nv2_htf_close_vs_ema200_ok(
+            http, sym, side=side, now_ms=now_ms, interval=htf  # type: ignore[arg-type]
         )
-        if not h1_ok:
+        if not htf_ok:
             continue
         pack30 = fetch_klines_ohlc(http, sym, interval=M30_INTERVAL, limit=need)
         if pack30 is None:
@@ -129,10 +134,10 @@ def scan_nv2_m30_entries(
         pret_ej = row.get("entry_json") if isinstance(row.get("entry_json"), dict) else {}
         prefill: dict[str, Any] = {
             **dict(pret_ej),
-            **h1_meta,
+            **htf_meta,
             "watch_mode": "nv2_ema200_pretender",
             "strategy_line": "nb2",
-            "entry_logic": "nv2_h1_ema200_m30_nw_break",
+            "entry_logic": NV2_ENTRY_LOGIC,
             "nv2_pretender_phase": row.get("phase"),
         }
         sig = nw_m30_break_entry_signal(

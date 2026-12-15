@@ -44,7 +44,12 @@ class TestH1Ema200Panel(unittest.TestCase):
         e200 = [100.0] * (n + 1)
         trans = n
         ok, cnt = _regime_price_opposite_before_cross(
-            closes, e200, trans, side="short", regime_days=1.0
+            closes,
+            e200,
+            trans,
+            side="short",
+            regime_days=1.0,
+            bars_per_day=_BARS_PER_DAY_H1,
         )
         self.assertTrue(ok)
         self.assertGreaterEqual(cnt, int(1.0 * _BARS_PER_DAY_H1 * 0.85))

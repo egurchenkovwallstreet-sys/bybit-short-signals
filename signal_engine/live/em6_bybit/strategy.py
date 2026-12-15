@@ -3203,7 +3203,9 @@ class Em6BybitStrategy:
         ej["strategy_line"] = "nb2"
         ej["nb2_entry_arrow_interval"] = config.em6_nb2_entry_arrow_interval()
         ej.setdefault("watch_mode", "nv2_ema200_pretender")
-        ej["entry_logic"] = "nv2_h1_ema200_m30_nw_break"
+        from signal_engine.live.em6_bybit.nb2_entry import NV2_ENTRY_LOGIC
+
+        ej["entry_logic"] = NV2_ENTRY_LOGIC
         snap = nb2_entry_snapshot(pretender, sig)
         self._acted_signal_bar_nb2[sig.symbol] = sig.bar_ts
         self._execute_open(
@@ -4973,13 +4975,13 @@ class Em6BybitStrategy:
                 m30_pri_long_rows.append(v)
             m30_pri_short_columns = [
                 {
-                    "label": "EMA200 4h ↓ · 2d зона 50/100 над 200 → вход за 2d",
+                    "label": "EMA200 4h ↓ · шорт-зона",
                     "candidates": m30_pri_short_rows,
                 }
             ]
             m30_pri_long_columns = [
                 {
-                    "label": "EMA200 4h ↑ · 2d зона 50/100 под 200 → вход за 2d",
+                    "label": "EMA200 4h ↑ · лонг-зона",
                     "candidates": m30_pri_long_rows,
                 }
             ]

@@ -145,10 +145,16 @@
     const phase = String(c.phase || "");
     const wm = ej.watch_mode;
     const hit =
-      ej.h1_ema200_panel_hit === true || ej.h1_ema200_slope_hit === true;
+      ej.h1_ema200_panel_hit === true ||
+      ej.h1_ema200_slope_hit === true ||
+      ej.h4_ema200_panel_hit === true;
     if (
-      (phase === "h1_ema200_panel" || phase === "h1_ema200_slope5") &&
-      (wm === "h1_ema200_panel" || wm === "h1_ema200_slope5") &&
+      (phase === "h1_ema200_panel" ||
+        phase === "h1_ema200_slope5" ||
+        phase === "h4_ema200_panel") &&
+      (wm === "h1_ema200_panel" ||
+        wm === "h1_ema200_slope5" ||
+        wm === "h4_ema200_panel") &&
       hit
     ) {
       return true;
@@ -1256,7 +1262,9 @@
       wm === "nb1_m30_ema200_slope" ||
       wm === "nb1_price_move_6h" ||
       wm === "h1_ema200_panel" ||
+      wm === "h4_ema200_panel" ||
       ph === "h1_ema200_panel" ||
+      ph === "h4_ema200_panel" ||
       wm === "h1_ema200_slope5" ||
       ph === "h1_ema200_slope5" ||
       wm === "m30_ema200_priority" ||
@@ -2396,7 +2404,7 @@
     if (scan) return `скан пробоя NW M${iv} · претендентов ${q}`;
     return q > 0
       ? `претендентов ${q} · ждём пробой NW M${iv}`
-      : "нет претендентов EMA200 1h";
+      : "нет претендентов EMA200 4h";
   }
 
   function renderNv2Section(data) {
@@ -2729,9 +2737,9 @@
       statusId: "em6b-m30-ema200-priority-short-status",
       colsKey: "m30_ema200_priority_short_candidate_columns",
       listKey: "m30_ema200_priority_short_candidates",
-      fallbackLabel: "EMA200 H1 ↓",
-      foundLabel: (n) => `EMA200 H1 short-панель: ${n} символов`,
-      emptyLabel: "Нет short: пробой цены ниже EMA200 1h за 24ч + EMA50/100",
+      fallbackLabel: "EMA200 H4 ↓",
+      foundLabel: (n) => `EMA200 H4 short-панель: ${n} символов`,
+      emptyLabel: "Нет short: пробой цены ниже EMA200 4h за 24ч + EMA50/100",
     });
   }
 
@@ -2741,9 +2749,9 @@
       statusId: "em6b-m30-ema200-priority-long-status",
       colsKey: "m30_ema200_priority_long_candidate_columns",
       listKey: "m30_ema200_priority_long_candidates",
-      fallbackLabel: "EMA200 H1 ↑",
-      foundLabel: (n) => `EMA200 H1 long-панель: ${n} символов`,
-      emptyLabel: "Нет long: пробой цены выше EMA200 1h за 24ч + EMA50/100",
+      fallbackLabel: "EMA200 H4 ↑",
+      foundLabel: (n) => `EMA200 H4 long-панель: ${n} символов`,
+      emptyLabel: "Нет long: пробой цены выше EMA200 4h за 24ч + EMA50/100",
     });
   }
 
