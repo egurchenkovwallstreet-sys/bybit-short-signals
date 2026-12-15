@@ -63,7 +63,7 @@ smoother_entry_m5_bar_open_ms = smoother_entry_arrow_bar_open_ms
 
 
 def nb2_entry_arrow_bar_open_ms(now_ms: int) -> int | None:
-    """Закрытая свеча входа НВ2 (EM6_NB2_ENTRY_ARROW_INTERVAL, дефолт M30)."""
+    """Закрытая свеча входа НВ2 (EM6_NB2_ENTRY_ARROW_INTERVAL, дефолт M5)."""
     bar_ms = config.em6_nb2_arrow_bar_ms()
     boundary = (now_ms // bar_ms) * bar_ms
     age = now_ms - boundary

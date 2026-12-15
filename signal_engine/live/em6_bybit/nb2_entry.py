@@ -1,4 +1,4 @@
-"""НВ2: претенденты панелей EMA200 HTF (4h) → пробой NW smoother на M30 + фильтр EMA200 HTF."""
+"""НВ2: претенденты EMA200 HTF (4h) → пробой NW smoother на M5 + фильтр EMA200 HTF."""
 
 from __future__ import annotations
 
@@ -12,16 +12,18 @@ from signal_engine.live.em6_bybit.m30_ema200_priority_watch import (
     _price_on_breakout_side,
     nv2_ema200_panel_interval,
 )
-from signal_engine.live.em6_bybit.m30_nw_break_entry import (
-    M30_INTERVAL,
-    nw_m30_break_entry_signal,
-)
+from signal_engine.live.em6_bybit.m30_nw_break_entry import nw_interval_break_entry_signal
 from signal_engine.live.em6_bybit.nadaraya_watson import NwArrowSignal, Side
 from signal_engine.live.em6_bybit.rest_nw_universe import fetch_klines_ohlc
 
 PanelSide = Literal["long", "short"]
 
-NV2_ENTRY_LOGIC = "nv2_h4_ema200_m30_nw_break"
+NV2_ENTRY_LOGIC = "nv2_h4_ema200_m5_nw_break"
+# Совместимость со сделками/журналом до смены TF входа
+NV2_ENTRY_LOGIC_LEGACY = (
+    "nv2_h4_ema200_m30_nw_break",
+    "nv2_h1_ema200_m30_nw_break",
+)
 
 
 def nv2_htf_close_vs_ema200_ok(
@@ -107,7 +109,7 @@ def nb2_entry_snapshot(
     }
 
 
-def scan_nv2_m30_entries(
+def scan_nv2_nw_entries(
     http: Any,
     *,
     now_ms: int,
@@ -118,6 +120,7 @@ def scan_nv2_m30_entries(
     need = config.em6_bybit_nw_kline_limit()
     out: list[NwArrowSignal] = []
     htf = nv2_ema200_panel_interval()
+    entry_iv = config.em6_nb2_entry_arrow_interval()
     for row in pretenders:
         sym = str(row.get("symbol") or "")
         side = str(row.get("side") or "")
@@ -128,8 +131,8 @@ def scan_nv2_m30_entries(
         )
         if not htf_ok:
             continue
-        pack30 = fetch_klines_ohlc(http, sym, interval=M30_INTERVAL, limit=need)
-        if pack30 is None:
+        pack_nw = fetch_klines_ohlc(http, sym, interval=entry_iv, limit=need)
+        if pack_nw is None:
             continue
         pret_ej = row.get("entry_json") if isinstance(row.get("entry_json"), dict) else {}
         prefill: dict[str, Any] = {
@@ -139,15 +142,22 @@ def scan_nv2_m30_entries(
             "strategy_line": "nb2",
             "entry_logic": NV2_ENTRY_LOGIC,
             "nv2_pretender_phase": row.get("phase"),
+            "nb2_entry_arrow_interval": entry_iv,
         }
-        sig = nw_m30_break_entry_signal(
+        sig = nw_interval_break_entry_signal(
             sym,
             now_ms,
+            interval=entry_iv,
             required_side=side,  # type: ignore[arg-type]
-            pack30=pack30,
+            pack=pack_nw,
             prefill=prefill,
             skip_ema20_veto=True,
+            entry_logic=NV2_ENTRY_LOGIC,
         )
         if sig is not None:
             out.append(sig)
     return out
+
+
+# Совместимость
+scan_nv2_m30_entries = scan_nv2_nw_entries

@@ -52,7 +52,7 @@ from signal_engine.live.em6_bybit.nb3_entry import (
 from signal_engine.live.em6_bybit.nb2_entry import (
     nb2_entry_snapshot,
     nv2_pretender_queue,
-    scan_nv2_m30_entries,
+    scan_nv2_nw_entries,
 )
 from signal_engine.live.em6_bybit.nb2_stats import (
     filter_nb2_closed_for_stats,
@@ -3229,7 +3229,7 @@ class Em6BybitStrategy:
             if not pretenders:
                 return
             pret_by_sym = {str(r["symbol"]): r for r in pretenders if r.get("symbol")}
-            entries = scan_nv2_m30_entries(
+            entries = scan_nv2_nw_entries(
                 http, now_ms=now_ms, pretenders=pretenders
             )
             for sig in entries:

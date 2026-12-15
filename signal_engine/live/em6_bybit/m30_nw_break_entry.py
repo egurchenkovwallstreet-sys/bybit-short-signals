@@ -107,22 +107,24 @@ def m30_nw_break_side_at_bar(
     return None
 
 
-def nw_m30_break_entry_signal(
+def nw_interval_break_entry_signal(
     symbol: str,
     now_ms: int,
     *,
+    interval: str,
     required_side: Side | None = None,
-    pack30: tuple[list[float], list[int], list[float], list[float]],
+    pack: tuple[list[float], list[int], list[float], list[float]],
     prefill: dict[str, Any],
     skip_ema20_veto: bool = False,
+    entry_logic: str | None = None,
 ) -> NwArrowSignal | None:
-    """Последняя закрытая M30: пробой NW; сторона входа = сторона пробоя (не бокса watch)."""
-    a_closes, a_stamps, a_highs, a_lows = pack30
+    """Последняя закрытая свеча interval: пробой NW; сторона = сторона пробоя."""
+    a_closes, a_stamps, a_highs, a_lows = pack
     bars = [
         Bar(a_stamps[i], a_closes[i], a_highs[i], a_lows[i], a_closes[i], 0.0)
         for i in range(len(a_closes))
     ]
-    closed = closed_bars(bars, M30_INTERVAL, now_ms)
+    closed = closed_bars(bars, interval, now_ms)
     min_need = config.em6_bybit_nw_smoother_min_bars()
     if len(closed) < min_need:
         return None
@@ -143,29 +145,33 @@ def nw_m30_break_entry_signal(
     if required_side is not None and side != required_side:
         return None
     veto_meta: dict[str, Any] = {}
-    if not skip_ema20_veto:
+    if not skip_ema20_veto and interval == M30_INTERVAL:
         from signal_engine.live.em6_bybit.m30_ema20_entry_veto import (
             ema20_veto_from_m30_pack,
         )
 
-        veto_block, veto_meta = ema20_veto_from_m30_pack(side, pack30, now_ms)
+        veto_block, veto_meta = ema20_veto_from_m30_pack(side, pack, now_ms)
         if veto_block:
             return None
     cur_nw = float(out[i_last])
     arrow = "down" if side == "short" else "up"
+    logic = entry_logic or (
+        "nb1_m30_nw_break_direction" if interval == M30_INTERVAL else "nw_break_direction"
+    )
     ef = {
         **prefill,
         **veto_meta,
         "stoch_kd_entry_required": False,
         "stoch_ok": True,
-        "signal_tf": M30_INTERVAL,
-        "arrow_tf": M30_INTERVAL,
-        "entry_kd_tf": M30_INTERVAL,
-        "entry_logic": "nb1_m30_nw_break_direction",
+        "signal_tf": interval,
+        "arrow_tf": interval,
+        "entry_kd_tf": interval,
+        "entry_logic": logic,
         "nw_out": cur_nw,
         "entry_arrow_lookback_bars": 1,
         "entry_arrow_bars_ago": 0,
         "m30_nw_break": True,
+        "nw_break_interval": interval,
         "cross": "lower" if side == "long" else "upper",
     }
     return NwArrowSignal(
@@ -178,4 +184,26 @@ def nw_m30_break_entry_signal(
         bandwidth=h,
         pending=False,
         entry_filters=ef,
+    )
+
+
+def nw_m30_break_entry_signal(
+    symbol: str,
+    now_ms: int,
+    *,
+    required_side: Side | None = None,
+    pack30: tuple[list[float], list[int], list[float], list[float]],
+    prefill: dict[str, Any],
+    skip_ema20_veto: bool = False,
+) -> NwArrowSignal | None:
+    """Последняя закрытая M30: пробой NW (NB1)."""
+    return nw_interval_break_entry_signal(
+        symbol,
+        now_ms,
+        interval=M30_INTERVAL,
+        required_side=required_side,
+        pack=pack30,
+        prefill=prefill,
+        skip_ema20_veto=skip_ema20_veto,
+        entry_logic="nb1_m30_nw_break_direction",
     )

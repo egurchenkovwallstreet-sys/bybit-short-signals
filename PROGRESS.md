@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — НВ2: вход по пробою NW на M5 (было M30)
+
+- `nw_interval_break_entry_signal`, `EM6_NB2_ENTRY_ARROW_INTERVAL=5`, `nv2_h4_ema200_m5_nw_break`.
+
 ### 2026-12-15 — НВ2: претенденты и фильтр входа EMA200 на 4h (было 1h)
 
 - `m30_ema200_priority_watch.py`, `nb2_entry.py`, `EM6_NB2_EMA200_PANEL_INTERVAL` (дефолт 240), UI/TZ §3.1, `entry_logic` `nv2_h4_ema200_m30_nw_break`.

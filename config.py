@@ -252,7 +252,7 @@ EM6_BYBIT_ENTRY_ARROW_FALLBACK_INTERVAL = _env(
 )
 # NB2/NB3 сняты с прода; флаги оставлены для legacy-кода, функции enabled() → False.
 EM6_NB2_ENABLED = _env_int("EM6_NB2_ENABLED", 1)
-EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "30")
+EM6_NB2_ENTRY_ARROW_INTERVAL = _env("EM6_NB2_ENTRY_ARROW_INTERVAL", "5")
 # НВ2: панели претендентов и фильтр входа — EMA200 на этом TF (дефолт 4h).
 EM6_NB2_EMA200_PANEL_INTERVAL = _env("EM6_NB2_EMA200_PANEL_INTERVAL", "240")
 # NB3: журнал e6b3-; претенденты — стох M3+M5+M15 (зоны строго 20 / 80).
@@ -394,8 +394,8 @@ def em6_nb3_arrow_bar_ms() -> int:
 
 
 def em6_nb2_entry_arrow_interval() -> str:
-    iv = str(EM6_NB2_ENTRY_ARROW_INTERVAL or "15").strip()
-    return iv if iv in ("3", "5", "15", "30") else "15"
+    iv = str(EM6_NB2_ENTRY_ARROW_INTERVAL or "5").strip()
+    return iv if iv in ("3", "5", "15", "30") else "5"
 
 
 def em6_nb2_arrow_bar_ms() -> int:
