@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — НВ2: вернуть summary закрытых (убран legacy nb2→0 в board)
+
+- После фикса NB1 UI счётчик НВ2 стал 0 при живой таблице — `_split_snapshot_trades` затирал `nb2_*` summary.
+
 ### 2026-12-15 — UI NB1: стабильный счётчик «Закрыто» (+N PnL pending)
 
 - Серверный `nb1_closed_trades`; UI не пересчитывает из таблицы ≤200; `*_closed_trades_pending`.

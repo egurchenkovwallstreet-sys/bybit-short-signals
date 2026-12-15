@@ -414,12 +414,6 @@ def _split_snapshot_trades(data: dict[str, Any]) -> None:
     p0 = summ.get("nb1_period_unreal_open")
     if p0:
         summ["period_unreal_open"] = p0
-    summ["nb2_open_trades"] = 0
-    summ["nb2_closed_trades"] = 0
-    summ["nb2_pnl_closed"] = 0
-    summ["nb2_unrealised_pnl"] = 0
-    summ["nb2_queue_count"] = 0
-    summ["nb3_enabled"] = False
 
 
 def _apply_stop_rule_label(row: dict[str, Any]) -> None:

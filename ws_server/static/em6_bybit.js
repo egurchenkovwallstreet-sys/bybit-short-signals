@@ -380,7 +380,7 @@
     if (!boardListIsEmpty(key, next)) return false;
     if (boardListIsEmpty(key, prev)) return false;
     if (key === "closed_trades" || key.endsWith("_closed_trades")) {
-      return shouldHoldClosedTradesList(next, prev, summary);
+      return shouldHoldClosedTradesList(next, prev, summary, key);
     }
     const s = summary || {};
     if (boardListsScanBusy(s)) return true;
@@ -540,14 +540,20 @@
     return (rows || []).map((r) => closedRowKey(r)).join("|");
   }
 
-  function closedTradesServerCount(summary) {
+  function closedTradesServerCount(summary, listKey) {
     const s = summary || {};
+    if (listKey === "nb2_closed_trades") {
+      return Number(s.nb2_closed_trades ?? 0);
+    }
+    if (listKey === "nb3_closed_trades") {
+      return Number(s.nb3_closed_trades ?? 0);
+    }
     return Number(s.nb1_closed_trades ?? s.closed_trades ?? 0);
   }
 
-  function shouldHoldClosedTradesList(next, prev, summary) {
+  function shouldHoldClosedTradesList(next, prev, summary, listKey) {
     if (!Array.isArray(next)) return true;
-    const srv = closedTradesServerCount(summary);
+    const srv = closedTradesServerCount(summary, listKey);
     const nNextRaw = next.length;
     const nPrevRaw = Array.isArray(prev) ? prev.length : 0;
   /** Счётчик в summary есть, а список пустой — не затирать таблицу (типичный WS/redis глитч). */
@@ -1200,7 +1206,7 @@
         }
       } else if (
         (key === "closed_trades" || key.endsWith("_closed_trades")) &&
-        closedTradesServerCount(summary) > 0
+        closedTradesServerCount(summary, key) > 0
       ) {
         /* summary говорит «есть закрытые» — не кэшировать пустой список */
       } else {
