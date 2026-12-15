@@ -267,6 +267,10 @@ EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS = _env_float(
 EM6_NB2_PRETENDER_EMA200_SLOPE_PCT = _env_float(
     "EM6_NB2_PRETENDER_EMA200_SLOPE_PCT", 1.0
 )
+# НВ2: не входить, если close 4h дальше N% от EMA200 по стороне сделки (дефолт 20).
+EM6_NB2_MAX_EMA200_4H_STRETCH_PCT = _env_float(
+    "EM6_NB2_MAX_EMA200_4H_STRETCH_PCT", 20.0
+)
 # NB3: журнал e6b3-; претенденты — стох M3+M5+M15 (зоны строго 20 / 80).
 # ENABLED — watch + UI; TRADING — рыночные входы/выходы по линии (можно 1/0).
 EM6_NB3_ENABLED = _env_int("EM6_NB3_ENABLED", 0)
@@ -446,6 +450,10 @@ def em6_nb2_pretender_ema200_slope_ms() -> int:
 
 def em6_nb2_pretender_ema200_slope_pct() -> float:
     return max(0.1, float(EM6_NB2_PRETENDER_EMA200_SLOPE_PCT))
+
+
+def em6_nb2_max_ema200_4h_stretch_pct() -> float:
+    return max(1.0, float(EM6_NB2_MAX_EMA200_4H_STRETCH_PCT))
 
 
 def em6_bybit_max_open_trades() -> int:

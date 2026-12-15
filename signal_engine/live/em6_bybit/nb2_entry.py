@@ -26,6 +26,17 @@ NV2_ENTRY_LOGIC_LEGACY = (
 )
 
 
+def nv2_htf_stretch_in_trade_dir_pct(*, side: PanelSide, dist_pct: float) -> float:
+    """Процент «отрыва» close от EMA200 по стороне сделки (≥0 в сторону long/short)."""
+    d = float(dist_pct)
+    return d if side == "long" else -d
+
+
+def nv2_htf_ema200_stretch_blocks_entry(*, side: PanelSide, dist_pct: float) -> bool:
+    cap = config.em6_nb2_max_ema200_4h_stretch_pct()
+    return nv2_htf_stretch_in_trade_dir_pct(side=side, dist_pct=dist_pct) > cap + 1e-9
+
+
 def nv2_htf_close_vs_ema200_ok(
     http: Any,
     symbol: str,
@@ -57,15 +68,23 @@ def nv2_htf_close_vs_ema200_ok(
             "nv2_htf_close": round(c, 8),
             "nv2_htf_ema200": round(e, 8),
             "nv2_htf_bar_ts": int(stamps[i]),
-            "nv2_htf_dist_pct": round((c - e) / abs(e) * 100.0, 4),
         }
     )
+    dist_pct = (c - e) / abs(e) * 100.0
+    meta["nv2_htf_dist_pct"] = round(dist_pct, 4)
+    stretch = nv2_htf_stretch_in_trade_dir_pct(side=side, dist_pct=dist_pct)
+    meta["nv2_htf_stretch_pct"] = round(stretch, 4)
+    meta["nv2_htf_stretch_max_pct"] = config.em6_nb2_max_ema200_4h_stretch_pct()
+
     ok = _price_on_breakout_side(c, e, side=side)
     if not ok:
         meta["nv2_htf_reason"] = "price_not_vs_ema200"
-    else:
-        meta["nv2_htf_reason"] = "ok"
-    return ok, meta
+        return False, meta
+    if nv2_htf_ema200_stretch_blocks_entry(side=side, dist_pct=dist_pct):
+        meta["nv2_htf_reason"] = "ema200_4h_stretch_over_max"
+        return False, meta
+    meta["nv2_htf_reason"] = "ok"
+    return True, meta
 
 
 def nv2_pretender_queue(

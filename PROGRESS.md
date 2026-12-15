@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — НВ2: вето входа при отрыве >20% от EMA200 4h
+
+- `EM6_NB2_MAX_EMA200_4H_STRETCH_PCT`, проверка в `nv2_htf_close_vs_ema200_ok` и перед open NB2.
+
 ### 2026-12-15 — VPS: НВ2 вход M5 (.env было 30 → INIT «+25 мин»)
 
 - `EM6_NB2_ENTRY_ARROW_INTERVAL=5` на VPS, restart signal-engine.

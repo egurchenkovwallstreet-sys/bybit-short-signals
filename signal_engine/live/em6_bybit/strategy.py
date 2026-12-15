@@ -3215,12 +3215,33 @@ class Em6BybitStrategy:
             st.last_price = sig.close
         if self._open_count() >= config.em6_bybit_max_open_trades():
             return
+        from signal_engine.live.em6_bybit.nb2_entry import (
+            NV2_ENTRY_LOGIC,
+            nv2_htf_close_vs_ema200_ok,
+        )
+
+        trade_side = str(pretender.get("side") or sig.side or "")
+        if trade_side not in ("long", "short"):
+            return
+        http = self._em6_async_http()
+        htf_ok, htf_meta = nv2_htf_close_vs_ema200_ok(
+            http,
+            sig.symbol,
+            side=trade_side,  # type: ignore[arg-type]
+            now_ms=now_ms,
+        )
+        if not htf_ok:
+            log.info(
+                "em6 bybit NB2 skip open %s: htf %s",
+                sig.symbol,
+                htf_meta.get("nv2_htf_reason"),
+            )
+            return
         ej = sig.to_entry_json()
+        ej.update(htf_meta)
         ej["strategy_line"] = "nb2"
         ej["nb2_entry_arrow_interval"] = config.em6_nb2_entry_arrow_interval()
         ej.setdefault("watch_mode", "nv2_ema200_pretender")
-        from signal_engine.live.em6_bybit.nb2_entry import NV2_ENTRY_LOGIC
-
         ej["entry_logic"] = NV2_ENTRY_LOGIC
         snap = nb2_entry_snapshot(pretender, sig)
         self._acted_signal_bar_nb2[sig.symbol] = sig.bar_ts
