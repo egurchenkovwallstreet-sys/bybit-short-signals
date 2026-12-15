@@ -258,8 +258,8 @@ EM6_NB2_EMA200_PANEL_INTERVAL = _env("EM6_NB2_EMA200_PANEL_INTERVAL", "240")
 # НВ2: вход только по сигнальной M5 — не позже N мс после её close (дефолт 4 мин).
 EM6_NB2_SIGNAL_MAX_AGE_MS = _env_int("EM6_NB2_SIGNAL_MAX_AGE_MS", 240_000)
 EM6_NB2_ENTRY_SCAN_RETRY_MS = _env_int("EM6_NB2_ENTRY_SCAN_RETRY_MS", 10_000)
-# НВ2 претендент: кросс цены через EMA200 4h за последние N часов (дефолт 48).
-EM6_NB2_PRETENDER_CROSS_HOURS = _env_float("EM6_NB2_PRETENDER_CROSS_HOURS", 48.0)
+# НВ2 претендент: кросс цены через EMA200 4h за последние N часов (дефолт 96 = 4 суток).
+EM6_NB2_PRETENDER_CROSS_HOURS = _env_float("EM6_NB2_PRETENDER_CROSS_HOURS", 96.0)
 # Мин. изменение EMA200 4h за последние N часов (дефолт 24ч, 1% вверх / вниз).
 EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS = _env_float(
     "EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS", 24.0

@@ -321,7 +321,7 @@ def evaluate_nv2_ema200_pretender(
     side: PanelSide,
     interval: str,
 ) -> dict[str, Any]:
-    """НВ2 претендент: кросс EMA200 за 2d + наклон EMA200 ≥1% за 1d (4h TF)."""
+    """НВ2 претендент: кросс EMA200 за EM6_NB2_PRETENDER_CROSS_HOURS + наклон ≥1%/24h (4h)."""
     wm = _panel_watch_mode(interval)
     cross_ms = config.em6_nb2_pretender_cross_ms()
     slope_ms = config.em6_nb2_pretender_ema200_slope_ms()
