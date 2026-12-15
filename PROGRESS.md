@@ -6,6 +6,10 @@
 
 ---
 
+### 2026-12-15 — НВ2: мягкие претенденты (зона EMA200 4d + 3 свечи)
+
+- `EM6_NB2_PRETENDER_ZONE_DAYS`, `CONFIRM_BARS`; без наклона 1%.
+
 ### 2026-12-15 — НВ2: вето входа при отрыве >20% от EMA200 4h
 
 - `EM6_NB2_MAX_EMA200_4H_STRETCH_PCT`, проверка в `nv2_htf_close_vs_ema200_ok` и перед open NB2.

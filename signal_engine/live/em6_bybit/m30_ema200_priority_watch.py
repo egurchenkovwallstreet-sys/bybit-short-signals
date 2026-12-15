@@ -312,6 +312,25 @@ def _ema200_change_pct_over_ms(
     return (e_i - e_j) / abs(e_j) * 100.0, j
 
 
+def _last_n_bars_on_ema200_side(
+    closes: list[float],
+    e200: list[float | None],
+    i: int,
+    n_bars: int,
+    *,
+    side: PanelSide,
+) -> tuple[bool, int]:
+    """Последние n_bars закрытых свечей: close по сторону EMA200."""
+    if i < n_bars - 1:
+        return False, i
+    for k in range(int(i) - int(n_bars) + 1, int(i) + 1):
+        if e200[k] is None:
+            return False, k
+        if not _price_on_breakout_side(float(closes[k]), float(e200[k]), side=side):
+            return False, k
+    return True, n_bars
+
+
 def evaluate_nv2_ema200_pretender(
     closes: list[float],
     stamps: list[int],
@@ -321,23 +340,21 @@ def evaluate_nv2_ema200_pretender(
     side: PanelSide,
     interval: str,
 ) -> dict[str, Any]:
-    """НВ2 претендент: кросс EMA200 за EM6_NB2_PRETENDER_CROSS_HOURS + наклон ≥1%/24h (4h)."""
+    """НВ2 претендент: зона EMA200 4h за N дней + M последних 4h по сторону 200."""
     wm = _panel_watch_mode(interval)
-    cross_ms = config.em6_nb2_pretender_cross_ms()
-    slope_ms = config.em6_nb2_pretender_ema200_slope_ms()
-    slope_min = config.em6_nb2_pretender_ema200_slope_pct()
+    zone_ms = config.em6_nb2_pretender_zone_ms()
+    n_confirm = config.em6_nb2_pretender_confirm_bars()
     i = bar_index
     meta: dict[str, Any] = {
         "watch_mode": wm,
         "h1_panel_side": side,
         "h1_panel_interval": interval,
-        "nv2_pretender_rules": "cross_2d_ema200_slope_1d",
-        "nv2_pretender_cross_hours": config.em6_nb2_pretender_cross_hours(),
-        "nv2_pretender_slope_pct_min": slope_min,
-        "nv2_pretender_slope_hours": config.em6_nb2_pretender_ema200_slope_hours(),
+        "nv2_pretender_rules": "zone_4d_confirm_3bars",
+        "nv2_pretender_zone_days": config.em6_nb2_pretender_zone_days(),
+        "nv2_pretender_confirm_bars": n_confirm,
         "h1_ema200_panel_hit": False,
     }
-    if len(closes) < EMA_LEN + 8 or i < EMA_LEN + 2:
+    if len(closes) < EMA_LEN + n_confirm + 2 or i < EMA_LEN + n_confirm - 1:
         meta["h1_panel_reason"] = "warmup"
         return meta
 
@@ -356,8 +373,13 @@ def evaluate_nv2_ema200_pretender(
         }
     )
 
-    if not _price_on_breakout_side(c, e200v, side=side):
-        meta["h1_panel_reason"] = "price_not_on_breakout_side"
+    ok_n, fail_k = _last_n_bars_on_ema200_side(
+        closes, e200, i, n_confirm, side=side
+    )
+    meta["nv2_pretender_confirm_bars"] = n_confirm
+    if not ok_n:
+        meta["h1_panel_reason"] = "confirm_bars_fail"
+        meta["nv2_pretender_confirm_fail_index"] = fail_k
         return meta
 
     ok_t, trans_idx, t_meta = _last_price_cross_in_window(
@@ -366,36 +388,18 @@ def evaluate_nv2_ema200_pretender(
         stamps,
         i,
         now_ms=now_ms,
-        window_ms=cross_ms,
+        window_ms=zone_ms,
         side=side,
     )
     meta.update(t_meta)
     if not ok_t or trans_idx < 0:
-        meta["h1_panel_reason"] = meta.get("h1_panel_reason") or "no_price_cross_in_window"
-        return meta
-
-    chg_pct, slope_j = _ema200_change_pct_over_ms(
-        e200, stamps, i, lookback_ms=slope_ms
-    )
-    meta["nv2_ema200_slope_pct_24h"] = round(chg_pct, 4) if chg_pct is not None else None
-    meta["nv2_ema200_slope_from_bar_ts"] = (
-        int(stamps[slope_j]) if slope_j is not None else None
-    )
-    if chg_pct is None:
-        meta["h1_panel_reason"] = "ema200_slope_warmup"
-        return meta
-    if side == "long":
-        if chg_pct + 1e-9 < slope_min:
-            meta["h1_panel_reason"] = "ema200_slope_fail"
-            return meta
-    elif chg_pct - 1e-9 > -slope_min:
-        meta["h1_panel_reason"] = "ema200_slope_fail"
+        meta["h1_panel_reason"] = meta.get("h1_panel_reason") or "no_zone_cross_in_window"
         return meta
 
     meta["h1_panel_reason"] = "ok"
     meta["h1_ema200_panel_hit"] = True
     meta["h1_ema200_slope_hit"] = True
-    meta["h1_panel_ema_path"] = "nv2_cross_slope"
+    meta["h1_panel_ema_path"] = "nv2_zone_confirm"
     if interval == H4_INTERVAL:
         meta["h4_ema200_panel_hit"] = True
     meta["expected_side"] = side

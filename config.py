@@ -258,9 +258,12 @@ EM6_NB2_EMA200_PANEL_INTERVAL = _env("EM6_NB2_EMA200_PANEL_INTERVAL", "240")
 # НВ2: вход только по сигнальной M5 — не позже N мс после её close (дефолт 4 мин).
 EM6_NB2_SIGNAL_MAX_AGE_MS = _env_int("EM6_NB2_SIGNAL_MAX_AGE_MS", 240_000)
 EM6_NB2_ENTRY_SCAN_RETRY_MS = _env_int("EM6_NB2_ENTRY_SCAN_RETRY_MS", 10_000)
-# НВ2 претендент: кросс цены через EMA200 4h за последние N часов (дефолт 96 = 4 суток).
+# НВ2 претендент: вход в зону выше/ниже EMA200 4h за последние N суток (дефолт 4).
+EM6_NB2_PRETENDER_ZONE_DAYS = _env_float("EM6_NB2_PRETENDER_ZONE_DAYS", 4.0)
+# Сколько последних закрытых 4h подряд close по сторону EMA200 (дефолт 3).
+EM6_NB2_PRETENDER_CONFIRM_BARS = _env_int("EM6_NB2_PRETENDER_CONFIRM_BARS", 3)
+# Legacy (не для претендента после 2026-12-15; оставлено для старых env).
 EM6_NB2_PRETENDER_CROSS_HOURS = _env_float("EM6_NB2_PRETENDER_CROSS_HOURS", 96.0)
-# Мин. изменение EMA200 4h за последние N часов (дефолт 24ч, 1% вверх / вниз).
 EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS = _env_float(
     "EM6_NB2_PRETENDER_EMA200_SLOPE_HOURS", 24.0
 )
@@ -432,12 +435,27 @@ def em6_nb2_entry_scan_retry_ms() -> int:
     return max(3_000, int(EM6_NB2_ENTRY_SCAN_RETRY_MS))
 
 
+def em6_nb2_pretender_zone_days() -> float:
+    z = float(EM6_NB2_PRETENDER_ZONE_DAYS)
+    if z > 0:
+        return max(1.0, z)
+    return max(1.0, float(EM6_NB2_PRETENDER_CROSS_HOURS) / 24.0)
+
+
+def em6_nb2_pretender_zone_ms() -> int:
+    return int(em6_nb2_pretender_zone_days() * 86_400_000)
+
+
+def em6_nb2_pretender_confirm_bars() -> int:
+    return max(3, int(EM6_NB2_PRETENDER_CONFIRM_BARS))
+
+
 def em6_nb2_pretender_cross_hours() -> float:
-    return max(6.0, float(EM6_NB2_PRETENDER_CROSS_HOURS))
+    return em6_nb2_pretender_zone_days() * 24.0
 
 
 def em6_nb2_pretender_cross_ms() -> int:
-    return int(em6_nb2_pretender_cross_hours() * 3_600_000)
+    return em6_nb2_pretender_zone_ms()
 
 
 def em6_nb2_pretender_ema200_slope_hours() -> float:
