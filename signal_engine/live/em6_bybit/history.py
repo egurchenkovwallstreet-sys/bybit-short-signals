@@ -258,10 +258,26 @@ def sort_closed_trades_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _closed_key(row: dict[str, Any]) -> str:
+    oid = str(row.get("entry_order_id") or "")
+    if oid.startswith(("e6b-", "e6b2-", "e6b3-")):
+        return f"oid:{oid}"
+    tid = row.get("trade_id")
+    if tid is not None and str(tid) not in ("", "None"):
+        return f"tid:{tid}"
     return (
         f"{row.get('symbol')}|{row.get('closed_at')}|"
         f"{row.get('entry_price')}|{row.get('pnl_usd')}"
     )
+
+
+def closed_cache_fresh(max_age_sec: float | None = None) -> bool:
+    """True если кэш закрытых для dashboard ещё можно не пересчитывать."""
+    age = max_age_sec
+    if age is None:
+        age = float(config.EM6_BYBIT_CLOSED_CACHE_SEC)
+    at = float(_closed_cache.get("at") or 0)
+    rows = _closed_cache.get("rows") or []
+    return bool(rows) and (time.time() - at) < age
 
 
 def merge_closed_rows(

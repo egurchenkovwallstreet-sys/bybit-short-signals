@@ -10,11 +10,23 @@
   };
 
   const closedRowKey = (r) => {
+    const oid = String(r.entry_order_id || "");
+    if (oid.startsWith("e6b")) return `oid:${oid}`;
     const tid = r.trade_id != null ? String(r.trade_id) : "";
     if (tid) return `${r.symbol}:tid:${tid}`;
     const ep = Number(r.entry_price) || 0;
-    return `${r.symbol}:${r.closed_at || 0}:${ep}`;
+    const pnl = r.pnl_usd != null && r.pnl_usd !== "" ? Number(r.pnl_usd) : "";
+    return `${r.symbol}:${r.closed_at || 0}:${ep}:${pnl}`;
   };
+
+  function dedupeClosedRows(rows) {
+    const m = new Map();
+    for (const r of rows || []) {
+      if (!r?.symbol) continue;
+      m.set(closedRowKey(r), r);
+    }
+    return [...m.values()];
+  }
 
   const pnlClass = (v) => {
     const n = Number(v);
@@ -3601,13 +3613,18 @@
     data.summary.financials_refreshed = true;
     if (rs.data_source !== undefined) data.summary.data_source = rs.data_source;
     for (const k of TRADING_LIST_KEYS) {
-      if (Array.isArray(raw[k])) {
-        data[k] = raw[k].map((r) => ({ ...r }));
-        boardListsStable[k] = data[k];
+      if (!Array.isArray(raw[k])) continue;
+      let rows = raw[k].map((r) => ({ ...r }));
+      if (k.endsWith("_closed_trades") || k === "closed_trades") {
+        rows = dedupeClosedRows(rows);
       }
+      data[k] = rows;
+      boardListsStable[k] = rows;
     }
     data._financialsTrustSummaryUnreal = true;
     applyEngineLayerFromWs(data, raw);
+    repartitionTradesByLine(data);
+    dropOpensSupersededByClosed(data);
     reconcileSummaryFinancials(data);
     preserveUiScroll(() => {
       if (isNwMode(data) && !data.summary.entry_arrow_interval) {
@@ -3650,7 +3667,7 @@
       if (dashboardFetchInFlight) return;
       dashboardFetchInFlight = true;
       const ctrl = new AbortController();
-      const abortTimer = setTimeout(() => ctrl.abort(), 45_000);
+      const abortTimer = setTimeout(() => ctrl.abort(), 8_000);
       fetch(DASHBOARD_TICK_URL, { signal: ctrl.signal })
         .then((r) => (r.ok ? r.json() : null))
         .then((raw) => {

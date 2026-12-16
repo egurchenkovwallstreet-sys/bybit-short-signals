@@ -1109,11 +1109,11 @@ def _open_rows_from_nb3_journal_db() -> list[dict[str, Any]]:
 
 
 def _sync_snapshot_opens_from_exchange(
-    out: dict[str, Any], broker: Em6BybitBroker
+    out: dict[str, Any], broker: Em6BybitBroker, *, positions_attempts: int = 3
 ) -> None:
     """Открытые: биржа + журнал, чтобы новая сделка была видна сразу."""
     try:
-        positions = _linear_positions_with_retry(broker, attempts=3)
+        positions = _linear_positions_with_retry(broker, attempts=positions_attempts)
     except Exception:
         positions = []
     ex_open = _open_rows_from_positions(positions)
@@ -1173,7 +1173,9 @@ def _sync_snapshot_opens_from_exchange(
     _split_snapshot_trades(out)
 
 
-def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
+def refresh_open_financials_snapshot(
+    snapshot: dict[str, Any], *, positions_attempts: int = 3
+) -> dict[str, Any]:
     """Живой uPnL и список открытых с Bybit + журнал (без тяжёлого closed)."""
     out: dict[str, Any] = dict(snapshot)
     out["summary"] = dict(snapshot.get("summary") or {})
@@ -1185,7 +1187,9 @@ def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]
     wallet: dict[str, float] | None = None
     wallet_bal = float(out["summary"].get("wallet_usdt") or 0)
     try:
-        _sync_snapshot_opens_from_exchange(out, broker)
+        _sync_snapshot_opens_from_exchange(
+            out, broker, positions_attempts=positions_attempts
+        )
         by_sym = _exchange_positions_by_symbol(broker)
         _patch_open_rows_unreal_from_exchange(out, by_sym)
         _sync_unreal_summary_from_open_lists(out)
@@ -1211,9 +1215,15 @@ def refresh_open_financials_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]
 
 def refresh_dashboard_tick_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Открытые (Bybit) + закрытые (журнал) + summary — единый tick для UI (~2 с)."""
-    out = refresh_open_financials_snapshot(snapshot)
+    out = refresh_open_financials_snapshot(snapshot, positions_attempts=1)
+    from signal_engine.live.em6_bybit.history import closed_cache_fresh
+
     broker = Em6BybitBroker()
-    if broker.api_available():
+    refresh_closed = not closed_cache_fresh(
+        max_age_sec=float(config.EM6_BYBIT_DASHBOARD_CLOSED_REFRESH_SEC)
+    )
+    has_closed = bool(out.get("closed_trades") or out.get("nb2_closed_trades"))
+    if broker.api_available() and (refresh_closed or not has_closed):
         try:
             hints = [str(r["symbol"]) for r in out.get("open_trades") or []]
             closed = load_closed_for_dashboard(

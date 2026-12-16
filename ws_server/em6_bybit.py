@@ -226,7 +226,7 @@ def snapshot_for_ui(
     src = engine_cache if engine_cache else engine_cache_from_redis()
     now = time.monotonic()
     with _ui_cond:
-        if _ui_merging and _ui_payload is not None and not dashboard_tick:
+        if _ui_merging and _ui_payload is not None:
             return copy.deepcopy(overlay_engine_lists(_ui_payload, src))
         if (
             dashboard_tick

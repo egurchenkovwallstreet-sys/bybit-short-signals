@@ -938,6 +938,10 @@ EM6_BYBIT_WATCH_RANK_REFRESH_MS = _env_int("EM6_BYBIT_WATCH_RANK_REFRESH_MS", 3_
 EM6_BYBIT_SCAN_INTERVAL_MS = _env_int("EM6_BYBIT_SCAN_INTERVAL_MS", 1_000)
 # Кэш closed PnL с Demo API для вкладки (не дёргать get_closed_pnl каждый тик).
 EM6_BYBIT_CLOSED_CACHE_SEC = _env_int("EM6_BYBIT_CLOSED_CACHE_SEC", 60)
+# REST dashboard_tick: пересчёт закрытых не чаще (открытые/кошелёк — каждый тик ~2 с).
+EM6_BYBIT_DASHBOARD_CLOSED_REFRESH_SEC = _env_int(
+    "EM6_BYBIT_DASHBOARD_CLOSED_REFRESH_SEC", 15
+)
 # Сверка закрытых сделок с биржей (не открытые): реже = меньше нагрузка на UI/API.
 EM6_BYBIT_JOURNAL_SYNC_MS = _env_int("EM6_BYBIT_JOURNAL_SYNC_MS", 120_000)
 EM6_BYBIT_JOURNAL_SYNC_MS_PENDING = _env_int(
