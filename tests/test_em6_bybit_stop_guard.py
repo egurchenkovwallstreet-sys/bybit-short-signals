@@ -53,7 +53,7 @@ class TestStopGuard(unittest.TestCase):
             margin=50.0,
             qty=2000.0,
             leverage=10,
-            max_roe=35.0,
+            max_roe=30.0,
             be_plus_armed=True,
             be_plus_stop_price=floor,
             exchange_pos={"stop_loss": floor, "trailing_stop": 0.01},

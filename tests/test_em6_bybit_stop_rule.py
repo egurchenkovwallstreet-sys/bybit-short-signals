@@ -26,7 +26,16 @@ class TestEm6BybitStopRule(unittest.TestCase):
     def test_be_plus_stage(self) -> None:
         t = em6_bybit_stop_rule_text(
             gap_roe=0.0,
-            max_roe=35.0,
+            max_roe=22.0,
+            trailing_active=False,
+            be_armed=True,
+        )
+        self.assertEqual(t, "SL +3%")
+
+    def test_be_plus_stage_second_lock(self) -> None:
+        t = em6_bybit_stop_rule_text(
+            gap_roe=0.0,
+            max_roe=30.0,
             trailing_active=False,
             be_armed=True,
         )
@@ -35,7 +44,7 @@ class TestEm6BybitStopRule(unittest.TestCase):
     def test_between_be_and_trail_arm(self) -> None:
         t = em6_bybit_stop_rule_text(
             gap_roe=0.0,
-            max_roe=35.0,
+            max_roe=12.0,
             trailing_active=False,
             be_armed=False,
         )
@@ -56,7 +65,7 @@ class TestEm6BybitStopRule(unittest.TestCase):
             trailing_active=False,
             be_armed=False,
         )
-        self.assertEqual(t, "Трейл 20% (цель)")
+        self.assertEqual(t, "Трейл 15% (цель)")
 
     def test_trail_stoch(self) -> None:
         t = em6_bybit_stop_rule_text(

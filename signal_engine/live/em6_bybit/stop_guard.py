@@ -67,7 +67,7 @@ def nw_stop_guard_expectation(
         )
 
     trail_arm = config.em6_bybit_smoother_trail_arm_roe()
-    be_arm = config.em6_bybit_be_plus_arm_roe()
+    first_lock_arm = config.em6_bybit_profit_lock_first_arm_roe()
 
     if max_roe + 1e-6 >= trail_arm:
         fixed = em6_bybit_stop_with_be_plus_floor(side, hard, floor) if floor > 0 else hard
@@ -79,7 +79,7 @@ def nw_stop_guard_expectation(
             allow_trailing=True,
         )
 
-    if be_plus_armed and floor > 0 and max_roe + 1e-6 >= be_arm:
+    if be_plus_armed and floor > 0 and max_roe + 1e-6 >= first_lock_arm:
         fixed = em6_bybit_stop_with_be_plus_floor(side, hard, floor)
         return StopGuardExpectation(
             mode="be_plus_sl",
@@ -189,12 +189,12 @@ def exchange_stop_guard_violation(
         ):
             return False, "sl_weaker_than_be_plus"
 
-    be_arm = config.em6_bybit_be_plus_arm_roe()
+    first_lock_arm = config.em6_bybit_profit_lock_first_arm_roe()
     trail_arm = config.em6_bybit_smoother_trail_arm_roe()
     if (
         exp.mode == "hard_sl"
         and not be_plus_armed
-        and max_roe + 1e-6 >= be_arm
+        and max_roe + 1e-6 >= first_lock_arm
         and max_roe + 1e-6 < trail_arm
     ):
         return False, "be_plus_not_armed"

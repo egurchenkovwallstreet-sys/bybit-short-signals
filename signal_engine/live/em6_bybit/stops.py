@@ -1,4 +1,4 @@
-"""EMA6 Bybit: NW smoother — hard SL, BE+ при arm, трейл от пика; stoch trail (legacy path)."""
+"""EMA6 Bybit: hard SL, ступени profit-lock по пику ROE, трейл от пика; stoch trail (legacy path)."""
 
 from __future__ import annotations
 
@@ -403,7 +403,10 @@ def em6_bybit_stop_rule_text(
         gap = gap_roe if gap_roe > 0 else target_gap
         return f"Трейл {gap:.0f}%"
     if be_armed:
-        return f"SL +{config.em6_bybit_be_plus_net_roe():.0f}%"
+        lock = config.em6_bybit_profit_lock_net_roe_for_peak(max_roe)
+        if lock is None:
+            lock = config.em6_bybit_be_plus_net_roe()
+        return f"SL +{lock:.0f}%"
     if max_roe + 1e-6 < arm:
         return f"Hard SL −{hard:.0f}%"
     if target_gap > 0:

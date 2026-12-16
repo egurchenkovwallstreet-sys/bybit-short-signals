@@ -1400,8 +1400,20 @@ class Em6BybitStrategy:
                 {"opened_at": sync_ms, "entry_json": ej},
             )
 
-    def _be_plus_floor_price(self, live: LiveOpen) -> float:
+    def _be_plus_floor_price(
+        self,
+        live: LiveOpen,
+        *,
+        max_roe: float | None = None,
+        net_roe: float | None = None,
+    ) -> float:
         fee = self._entry_fee(live.entry_price, live.qty)
+        mr = max_roe if max_roe is not None else self._max_roe(live)
+        target = net_roe
+        if target is None:
+            target = config.em6_bybit_profit_lock_net_roe_for_peak(mr)
+        if target is None:
+            target = config.em6_bybit_be_plus_net_roe()
         return em6_bybit_be_plus_stop_price(
             live.side,
             live.entry_price,
@@ -1409,6 +1421,7 @@ class Em6BybitStrategy:
             qty=live.qty,
             leverage=live.leverage,
             entry_fee=fee,
+            net_roe=target,
         )
 
     @staticmethod
@@ -1429,7 +1442,6 @@ class Em6BybitStrategy:
             self._max_roe(live) if live else row.get("max_roe") or 0.0
         )
         trail_arm = config.em6_bybit_smoother_trail_arm_roe()
-        be_arm = config.em6_bybit_be_plus_arm_roe()
         be_plus = bool(live.be_plus_armed) if live else False
         if not be_plus:
             ej_raw = (live.entry_json if live else None) or row.get("entry_json")
@@ -1444,7 +1456,8 @@ class Em6BybitStrategy:
                     pass
         if max_roe + 1e-6 >= trail_arm:
             return "trailing_stop"
-        if be_plus and max_roe + 1e-6 >= be_arm:
+        first_lock = config.em6_bybit_profit_lock_first_arm_roe()
+        if be_plus and max_roe + 1e-6 >= first_lock:
             return "be_plus_sl"
         return "initial_stop"
 
@@ -1555,7 +1568,9 @@ class Em6BybitStrategy:
     ) -> dict[str, Any]:
         mr = float(max_roe if max_roe is not None else self._max_roe(live))
         if self._nw_in_be_plus_hold_zone(live, mr):
-            floor = live.be_plus_stop_price or self._be_plus_floor_price(live)
+            floor = live.be_plus_stop_price or self._be_plus_floor_price(
+                live, max_roe=mr
+            )
             log.warning(
                 "em6 bybit %s: block trail %.0f%% in BE+ hold (max %.2f%%) → fixed SL",
                 live.symbol,
@@ -1651,16 +1666,24 @@ class Em6BybitStrategy:
         max_roe: float,
         exchange_pos: dict[str, Any] | None = None,
     ) -> None:
-        """max ROE ≥ arm: SL-пол +2% net (NW) или trail+пол (legacy)."""
-        if live.be_plus_armed:
+        """По пику ROE: жёсткий SL +3% / +10% net (NW) или trail+пол (legacy)."""
+        first_arm = config.em6_bybit_profit_lock_first_arm_roe()
+        if max_roe + 1e-6 < first_arm:
             return
-        arm_roe = config.em6_bybit_be_plus_arm_roe()
-        if max_roe + 1e-6 < arm_roe:
+        target_net = config.em6_bybit_profit_lock_net_roe_for_peak(max_roe)
+        if target_net is None:
             return
         ref = ref_price if ref_price > 0 else self._ref_price(live, state)
         if ref <= 0:
             return
-        floor = self._be_plus_floor_price(live)
+        floor = self._be_plus_floor_price(live, max_roe=max_roe, net_roe=target_net)
+        if live.be_plus_armed and live.be_plus_stop_price > 0:
+            tol = max(live.entry_price * 1e-8, 1e-12)
+            if live.side == "long":
+                if floor <= live.be_plus_stop_price + tol:
+                    return
+            elif floor >= live.be_plus_stop_price - tol:
+                return
         try:
             if config.em6_bybit_use_nw_smoother():
                 resp = self._set_nw_be_plus_on_exchange(live, floor, ref_price=ref)
@@ -1720,14 +1743,14 @@ class Em6BybitStrategy:
                 {
                     "be_plus_armed": True,
                     "be_plus_stop_price": floor,
-                    "be_plus_net_roe": config.em6_bybit_be_plus_net_roe(),
+                    "be_plus_net_roe": target_net,
                 },
             )
             log.info(
-                "em6 bybit %s: BE+ max ROE %.2f%% → SL нетто +%.1f%% (%.8g)",
+                "em6 bybit %s: profit-lock max ROE %.2f%% → SL нетто +%.1f%% (%.8g)",
                 live.symbol,
                 max_roe,
-                config.em6_bybit_be_plus_net_roe(),
+                target_net,
                 floor,
             )
         except Exception:
@@ -1755,18 +1778,19 @@ class Em6BybitStrategy:
         ex_sl = float(pos.get("stop_loss") or 0)
         ex_tr = float(pos.get("trailing_stop") or 0)
         floor = float(live.be_plus_stop_price)
-        new_floor = self._be_plus_floor_price(live)
+        new_floor = self._be_plus_floor_price(live, max_roe=max_roe)
         if live.side == "long":
             floor = max(floor, new_floor)
         else:
             floor = min(floor, new_floor)
         if abs(floor - live.be_plus_stop_price) > max(live.entry_price * 1e-8, 1e-12):
             live.be_plus_stop_price = floor
+            lock_net = config.em6_bybit_profit_lock_net_roe_for_peak(max_roe)
             self._patch_entry_json(
                 live,
                 {
                     "be_plus_stop_price": floor,
-                    "be_plus_net_roe": config.em6_bybit_be_plus_net_roe(),
+                    "be_plus_net_roe": lock_net or config.em6_bybit_be_plus_net_roe(),
                 },
             )
         entry = float(live.entry_price)
@@ -2304,7 +2328,7 @@ class Em6BybitStrategy:
             )
 
     def _is_initial_stop_close(self, live: LiveOpen | None, row: dict[str, Any]) -> bool:
-        arm = config.em6_bybit_be_plus_arm_roe()
+        arm = config.em6_bybit_profit_lock_first_arm_roe()
         if live is not None:
             return self._max_roe(live) + 1e-6 < arm
         max_roe = row.get("max_roe")
@@ -2325,7 +2349,7 @@ class Em6BybitStrategy:
         if pnl is None or pnl >= -0.01:
             return False
         max_roe = self._max_roe(live) if live else float(row.get("max_roe") or 0)
-        if max_roe + 1e-6 >= config.em6_bybit_be_plus_arm_roe():
+        if max_roe + 1e-6 >= config.em6_bybit_profit_lock_first_arm_roe():
             return False
         hard = config.em6_bybit_hard_stop_roe()
         roe = roe_val

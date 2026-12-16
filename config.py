@@ -217,7 +217,7 @@ def em6_bybit_nb1_entry_allowed() -> bool:
 # EMA6 Bybit Live: вход NW Smoothers (стрелки) или legacy Envelope на 1h.
 EM6_BYBIT_ENTRY_MODE = _env("EM6_BYBIT_ENTRY_MODE", "nw_smoother")
 EM6_BYBIT_MAX_OPEN_TRADES = _env_int("EM6_BYBIT_MAX_OPEN_TRADES", 50)
-EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 60.0)
+EM6_BYBIT_HARD_STOP_ROE = _env_float("EM6_BYBIT_HARD_STOP_ROE", 50.0)
 EM6_BYBIT_STATS_JOURNAL_ONLY = _env_int("EM6_BYBIT_STATS_JOURNAL_ONLY", 1)
 # 0 = не подхватывать чужие позиции с Demo при рестарте (только журнал e6b-).
 EM6_BYBIT_RECOVER_ADOPT_EXCHANGE = _env_int("EM6_BYBIT_RECOVER_ADOPT_EXCHANGE", 0)
@@ -240,7 +240,7 @@ EM6_BYBIT_NB1_STOCH_SHORT_MIN = _env_float("EM6_BYBIT_NB1_STOCH_SHORT_MIN", 75.0
 # Версия условий входа NB1 — пишется в entry_json / research; при смене правил bump для аналитики.
 EM6_BYBIT_EXIT_RULES_VERSION = _env(
     "EM6_BYBIT_EXIT_RULES_VERSION",
-    "nw_sl60_arm25_be10_trail50_20",
+    "sl50_lock10_3_25_10_trail35_15",
 )
 EM6_BYBIT_ENTRY_RULES_VERSION = _env(
     "EM6_BYBIT_ENTRY_RULES_VERSION",
@@ -294,10 +294,12 @@ EM6_BYBIT_ENTRY_M5_SETTLE_MS = _env_int("EM6_BYBIT_ENTRY_M5_SETTLE_MS", 10_000)
 EM6_BYBIT_FLIP_ACTION_DEADLINE_MS = _env_int(
     "EM6_BYBIT_FLIP_ACTION_DEADLINE_MS", 10_000
 )
-# NW smoother exit: −60% hard SL; +25% → SL +NET; +50% → trail PEAK_GAP% from peak (§ TZ 4).
-EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE", 50.0)
+# NW / НВ1+НВ2 exit: −50% hard; +10→SL+3%; +25→SL+10%; +35→trail PEAK_GAP pp from peak.
+EM6_BYBIT_PROFIT_LOCK_1_ARM_ROE = _env_float("EM6_BYBIT_PROFIT_LOCK_1_ARM_ROE", 10.0)
+EM6_BYBIT_PROFIT_LOCK_1_NET_ROE = _env_float("EM6_BYBIT_PROFIT_LOCK_1_NET_ROE", 3.0)
+EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_ARM_ROE", 35.0)
 EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE = _env_float(
-    "EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE", 20.0
+    "EM6_BYBIT_SMOOTHER_TRAIL_PEAK_GAP_ROE", 15.0
 )
 # Legacy env names (ignored for ladder; kept for old .env compatibility).
 EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE = _env_float("EM6_BYBIT_SMOOTHER_TRAIL_INITIAL_ROE", 20.0)
@@ -1010,6 +1012,29 @@ def em6_bybit_be_plus_arm_roe() -> float:
 
 def em6_bybit_be_plus_net_roe() -> float:
     return max(0.1, float(EM6_BYBIT_BE_PLUS_NET_ROE))
+
+
+def em6_bybit_profit_lock_milestones() -> list[tuple[float, float]]:
+    """(min_peak_roe, stop_net_roe) по возрастанию порога пика."""
+    return [
+        (
+            float(EM6_BYBIT_PROFIT_LOCK_1_ARM_ROE),
+            max(0.1, float(EM6_BYBIT_PROFIT_LOCK_1_NET_ROE)),
+        ),
+        (em6_bybit_be_plus_arm_roe(), em6_bybit_be_plus_net_roe()),
+    ]
+
+
+def em6_bybit_profit_lock_first_arm_roe() -> float:
+    return float(EM6_BYBIT_PROFIT_LOCK_1_ARM_ROE)
+
+
+def em6_bybit_profit_lock_net_roe_for_peak(max_roe: float) -> float | None:
+    net: float | None = None
+    for arm, stop_net in em6_bybit_profit_lock_milestones():
+        if max_roe + 1e-6 >= arm:
+            net = stop_net
+    return net
 
 
 def em6_bybit_trail_be_arm_roe() -> float:
